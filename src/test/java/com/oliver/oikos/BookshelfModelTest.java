@@ -31,6 +31,7 @@ import java.io.UncheckedIOException;
 import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.BitSet;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -52,7 +53,7 @@ class BookshelfModelTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"walnut", "mahogany", "oak"})
+    @ValueSource(strings = {"walnut", "oak"})
     void placedCaseAndDoubleSidedInventory(String wood) throws IOException {
         String block = wood + "_leather_bookshelf";
         var firstTile = new Identifier("oikos", "block/" + wood + "/0");
@@ -91,12 +92,18 @@ class BookshelfModelTest {
         // Facing north, the viewer's left is east. Only the two end panels disappear on joins.
         var counts = new HashMap<Integer, Integer>();
         var outer = new HashSet<Direction>();
+        var panels = new HashSet<Box>();
         for (var e : model.getElements()) {
             int marker = e.from.x == 15.25f ? 1 : e.to.x == 0.75f ? 2 : -1;
             assertEquals(marker == 1 ? 15.25f : 0, e.from.x);
             assertEquals(marker == 2 ? 0.75f : 16, e.to.x);
             assertTrue(e.from.y >= 0 && e.from.y < e.to.y && e.to.y <= 16);
             assertTrue(e.from.z >= 0 && e.from.z < e.to.z && e.to.z <= 16);
+            if (e.faces.containsKey(Direction.NORTH)) {
+                assertTrue(e.faces.containsKey(Direction.SOUTH));
+                panels.add(new Box(e.from.x * 4, e.from.y * 4, e.from.z * 4,
+                        e.to.x * 4, e.to.y * 4, e.to.z * 4));
+            }
             e.faces.forEach((side, face) -> {
                 assertEquals(marker, face.tintIndex, "wrong end marker on " + side);
                 counts.merge(marker, 1, Integer::sum);
@@ -114,6 +121,13 @@ class BookshelfModelTest {
         }
         assertEquals(Map.of(-1, 14, 1, 7, 2, 7), counts);
         assertEquals(Set.of(Direction.UP, Direction.DOWN, Direction.EAST, Direction.WEST), outer);
+        // Measure the boards and the removable uprights in native texels.
+        assertEquals(Set.of(
+                new Box(0, 0, 0, 64, 3, 64), new Box(0, 61, 0, 64, 64, 64),
+                new Box(0, 31, 0, 64, 33, 64), new Box(0, 1, 30, 64, 63, 34),
+                new Box(0, 3, 0, 3, 31, 64), new Box(0, 33, 0, 3, 61, 64),
+                new Box(61, 3, 0, 64, 31, 64), new Box(61, 33, 0, 64, 61, 64)
+        ), panels);
     }
 
     @Test
@@ -129,7 +143,7 @@ class BookshelfModelTest {
                 }
 
                 @Override public void removeIf(Predicate<Identifier> filter) {
-                    for (String dir : List.of("walnut", "mahogany", "oak", "leather")) {
+                    for (String dir : List.of("walnut", "oak", "leather")) {
                         for (int i = 0; i < (dir.equals("leather") ? 12 : 36); i++) {
                             var id = new Identifier("oikos", "block/" + dir + "/" + i);
                             assertFalse(filter.test(id));
@@ -145,9 +159,9 @@ class BookshelfModelTest {
     }
 
     @Test
-    void allThreeRepeatMapsHaveUniqueTilesAndPolishedWoodSpeculars() {
+    void bothRepeatMapsHaveUniqueTilesAndPolishedWoodSpeculars() {
         var pixels = new HashSet<IntBuffer>();
-        for (var wood : List.of("walnut", "mahogany", "oak")) {
+        for (var wood : List.of("walnut", "oak")) {
             for (int tile = 0; tile < 36; tile++) {
                 var id = new Identifier("oikos", "block/" + wood + "/" + tile);
                 try (var image = image(id)) {
@@ -171,47 +185,166 @@ class BookshelfModelTest {
         }
     }
 
-    @Test
-    void onlyTheTwelveSpinesAndTheirCoversCarryGoldTooling() {
-        var examples = new HashMap<Identifier, ModelElement>();
+    private record Size(int width, int height, int depth) {}
+
+    private Map<Identifier, Size> bindingSizes() {
+        record RowBinding(Identifier texture, boolean upper) {}
+        var sizes = new HashMap<Identifier, Size>();
+        var primary = new HashSet<Identifier>();
+        var alternate = new HashSet<Identifier>();
         for (int layout = 0; layout < 12; layout++) {
             var model = load(new Identifier("oikos", "block/books/" + layout));
+            var previous = new HashMap<RowBinding, Float>();
             for (var book : model.getElements()) {
                 var face = book.faces.get(Direction.NORTH);
-                examples.putIfAbsent(model.resolveSprite(face.textureId).getTextureId(), book);
+                var id = model.resolveSprite(face.textureId).getTextureId();
+                var uv = face.textureData.uvs;
+                assertTrue(uv[0] == 0 || uv[0] == 12, id::toString);
+                assertEquals(0, uv[1]);
+                (uv[0] == 0 ? primary : alternate).add(id);
+                var last = previous.put(new RowBinding(id, book.from.y >= 8), uv[0]);
+                assertNotEquals(last, uv[0], "repeated volume with identical tooling in layout " + layout);
+                boolean flat = face.textureData.rotation == 90;
+                float x = (book.to.x - book.from.x) * 4, y = (book.to.y - book.from.y) * 4;
+                var size = new Size(Math.round(flat ? y : x), Math.round(flat ? x : y),
+                        Math.round(4 * (book.to.z - book.from.z)));
+                assertEquals(size.width, 4 * (uv[2] - uv[0]), id::toString);
+                assertEquals(size.height, 4 * uv[3], id::toString);
+                assertEquals(size, sizes.computeIfAbsent(id, key -> size), id::toString);
+                // The binding shown on the spine must also supply the exposed cover and paper.
+                float u = uv[0] * 4, v = u == 0 ? 0 : 32;
+                book.faces.forEach((side, part) -> {
+                    assertEquals(id, model.resolveSprite(part.textureId).getTextureId());
+                    if (side == Direction.NORTH) return;
+                    if (flat == (side.getAxis() == Direction.Axis.Y)) {
+                        boolean flip = side == Direction.EAST;
+                        checkUv(book, side, flip ? 16 + size.depth : 16, v,
+                                flip ? 16 : 16 + size.depth, v + size.height);
+                    } else {
+                        checkUv(book, side, u, 32, u + size.width, 32 + size.depth);
+                    }
+                });
             }
         }
+        assertEquals(12, primary.size());
+        assertEquals(primary, alternate, "each binding needs both spine treatments in the book banks");
+        return sizes;
+    }
+
+    @Test
+    void allBindingsUseFlatGoldOnDistinctSpinesAndDecoratedCovers() {
         var masks = new HashSet<BitSet>();
-        examples.forEach((id, book) -> {
-            // Spine at (0,0), cover at (16,0), leaf edges at (0,32). UVs remain the same for flat books.
-            var uv = book.faces.get(Direction.NORTH).textureData.uvs;
-            int w = Math.round(4 * uv[2]), h = Math.round(4 * uv[3]), d = Math.round(4 * (book.to.z - book.from.z));
-            var spine = new BitSet();
-            boolean cover = false, leather = false, pages = false;
+        bindingSizes().forEach((id, size) -> {
+            int[] diffuse;
+            try (var image = image(id)) {
+                diffuse = image.copyPixelsRgba();
+            }
             int[] pixels = checkMaterials(id);
+            BitSet[] spines = {new BitSet(), new BitSet()};
+            var covers = new BitSet();
+            var leather = new BitSet();
+            var pages = new BitSet();
             for (int i = 0; i < pixels.length; i++) {
                 int p = pixels[i], x = i % 64, y = i / 64;
                 int r = p & 255, g = p >>> 8 & 255, b = p >>> 16 & 255;
                 assertTrue(b <= 64, id::toString);
+                // Spine and page islands share a column. Covers use the two middle rectangles.
+                boolean cover = x >= 16 && x < 48;
+                int variant = cover ? y / 32 : x / 48;
+                int u = x - (cover ? 16 : 48 * variant), v = y % 32;
+                int width = cover ? size.depth : size.width;
+                boolean leaf = !cover && y >= 32;
+                assertEquals(g == 231, diffuse[i] == 0xff57aede, id::toString); // RGB 222, 174, 87
                 if (g == 231) {
-                    // Only allow metal outside the sampled rectangle where its edge was replicated.
-                    int right = x < 16 ? w : 16 + d;
-                    assertTrue(r >= 215 && x < right + 4 && y < h + 4, id::toString);
-                    assertEquals(pixels[Math.min(y, h - 1) * 64 + Math.min(x, right - 1)], p, id::toString);
-                    if (y < h && x < w) spine.set(i);
-                    if (y < h && x >= 16 && x < right) cover = true;
+                    assertTrue(r >= 215 && !leaf && u < width + 4 && v < size.height + 4, id::toString);
+                    // Any gold in the gutter must be a copy of the closest sampled edge.
+                    int edge = i - Math.max(0, v - size.height + 1) * 64 - Math.max(0, u - width + 1);
+                    assertEquals(pixels[edge], p, id::toString);
+                    if (u < width && v < size.height) {
+                        if (cover) covers.set(variant);
+                        else spines[variant].set(v * 64 + u);
+                    }
                 } else if (g == 6) {
-                    assertTrue(r <= 60 && y >= 32 && y < 32 + d && x < w, id::toString);
-                    pages = true;
+                    assertTrue(r <= 60 && leaf && v < size.depth && u < width, id::toString);
+                    pages.set(variant);
                 } else {
                     assertTrue(r < 215 && (g == 9 || g == 10), id::toString);
-                    leather |= x < w && y < h;
+                    if (!cover && !leaf && u < width && v < size.height) leather.set(variant);
                 }
             }
-            assertTrue(leather && pages && cover && !spine.isEmpty(), id::toString);
-            assertTrue(masks.add(spine), "duplicate spine tooling " + id);
+            for (var parts : List.of(covers, pages, leather)) assertEquals(2, parts.cardinality(), id::toString);
+            for (var spine : spines) {
+                assertFalse(spine.isEmpty(), id::toString);
+                assertTrue(masks.add(spine), "duplicate spine tooling " + id);
+            }
         });
-        assertEquals(12, masks.size());
+        assertEquals(24, masks.size());
+    }
+
+    @Test
+    void joinedUprightsBecomeTwoCompleteBooksWithContinuousSpinesAndPageEdges() {
+        var sizes = bindingSizes();
+        for (int joint = 0; joint < 12; joint++) {
+            var left = halves(joint, "left");
+            var right = halves(joint, "right");
+            for (int row = 0; row < 2; row++) {
+                var a = left.get(row);
+                var b = right.get(row);
+                int y = row == 0 ? 3 : 33;
+                assertEquals(a.element.from.z, b.element.from.z);
+                assertEquals(a.element.to.z, b.element.to.z);
+                var size = sizes.get(a.texture);
+                assertNotNull(size);
+                assertTrue(size.width >= 5 && size.width <= 8, "binding too narrow or wide for a six-texel join");
+                // North reads from high X to low X. The top reads the other way.
+                float u = b.element.faces.get(Direction.NORTH).textureData.uvs[0] * 4;
+                assertTrue(u == 0 || u == 48);
+                float mid = u + size.width / 2f, end = u + size.width;
+                checkHalf(a, size, y, true);
+                checkHalf(b, size, y, false);
+                assertEquals(a.texture, b.texture);
+                checkUv(a.element, Direction.NORTH, mid, 0, end, size.height);
+                checkUv(b.element, Direction.NORTH, u, 0, mid, size.height);
+                checkUv(a.element, Direction.UP, u, 32, mid, 32 + size.depth);
+                checkUv(b.element, Direction.UP, mid, 32, end, 32 + size.depth);
+                int v = u == 0 ? 0 : 32;
+                checkUv(a.element, Direction.WEST, 16, v, 16 + size.depth, v + size.height);
+                checkUv(b.element, Direction.EAST, 16 + size.depth, v, 16, v + size.height);
+            }
+        }
+    }
+
+    private record Half(ModelElement element, Identifier texture) {}
+
+    private List<Half> halves(int joint, String side) {
+        var model = load(new Identifier("oikos", "block/join/" + joint + "_" + side));
+        for (int y = 0; y < 360; y += 90) bake(model, ModelRotation.get(0, y));
+        assertEquals(2, model.getElements().size());
+        return model.getElements().stream().sorted(Comparator.comparingDouble(e -> e.from.y)).map(e -> {
+            var texture = model.resolveSprite(e.faces.get(Direction.NORTH).textureId).getTextureId();
+            for (var face : e.faces.values()) {
+                assertEquals(texture, model.resolveSprite(face.textureId).getTextureId());
+                assertNull(face.cullFace);
+                assertEquals(0, face.textureData.rotation);
+            }
+            return new Half(e, texture);
+        }).toList();
+    }
+
+    private static void checkHalf(Half half, Size size, int y, boolean left) {
+        var e = half.element;
+        assertEquals(Set.of(Direction.NORTH, Direction.UP, left ? Direction.WEST : Direction.EAST), e.faces.keySet());
+        assertEquals(left ? 61 : 0, 4 * e.from.x);
+        assertEquals(left ? 64 : 3, 4 * e.to.x);
+        assertEquals(y, 4 * e.from.y);
+        assertEquals(y + size.height, 4 * e.to.y);
+        assertTrue(size.height <= 28 && e.from.z > 0 && e.to.z <= 7.5f);
+        assertEquals(size.depth, 4 * (e.to.z - e.from.z));
+    }
+
+    private static void checkUv(ModelElement book, Direction face, float u0, float v0, float u1, float v1) {
+        assertArrayEquals(new float[]{u0 / 4, v0 / 4, u1 / 4, v1 / 4}, book.faces.get(face).textureData.uvs,
+                face::asString);
     }
 
     @Test
@@ -225,23 +358,30 @@ class BookshelfModelTest {
             }
             assertTrue(faceCount(model) <= 68, "book quad budget per side");
             var books = new HashMap<Box, Identifier>();
-            var rows = new HashSet<Boolean>();
+            var westEnds = new HashSet<Boolean>();
+            var eastEnds = new HashSet<Boolean>();
             for (var book : model.getElements()) {
                 Box bounds = new Box(book.from.x, book.from.y, book.from.z, book.to.x, book.to.y, book.to.z);
                 assertTrue(bounds.minZ > 0 && bounds.maxZ <= 7.5 && bounds.getZLength() > 0);
                 assertTrue(bounds.minX >= 0.75 && bounds.maxX <= 15.25 && bounds.getXLength() > 0);
                 assertTrue(bounds.getYLength() > 0);
-                assertTrue((bounds.minY >= 0.75 && bounds.maxY <= 7.5)
-                        || (bounds.minY >= 8.5 && bounds.maxY <= 15.25));
+                assertTrue((bounds.minY >= 0.75 && bounds.maxY <= 7.75)
+                        || (bounds.minY >= 8.25 && bounds.maxY <= 15.25));
                 assertTrue(books.keySet().stream().noneMatch(bounds::intersects), "overlapping books in " + layout);
                 var spine = book.faces.get(Direction.NORTH);
                 assertNotNull(spine);
-                if (bounds.minX == 0.75) assertTrue(book.faces.containsKey(Direction.WEST));
-                if (bounds.maxX == 15.25) assertTrue(book.faces.containsKey(Direction.EAST));
+                if (bounds.minX == 0.75) {
+                    assertTrue(book.faces.containsKey(Direction.WEST));
+                    westEnds.add(bounds.minY >= 8);
+                }
+                if (bounds.maxX == 15.25) {
+                    assertTrue(book.faces.containsKey(Direction.EAST));
+                    eastEnds.add(bounds.minY >= 8);
+                }
                 books.put(bounds, model.resolveSprite(spine.textureId).getTextureId());
-                rows.add(bounds.minY >= 8);
             }
-            assertEquals(2, rows.size());
+            assertEquals(2, westEnds.size(), "both rows should reach the west upright");
+            assertEquals(2, eastEnds.size(), "both rows should reach the east upright");
             assertTrue(seen.add(books), "duplicated layout " + layout);
         }
         assertEquals(12, bindings.size());

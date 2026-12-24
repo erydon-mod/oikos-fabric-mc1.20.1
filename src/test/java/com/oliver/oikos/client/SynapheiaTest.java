@@ -50,7 +50,7 @@ class SynapheiaTest {
     }
 
     @Test
-    void libraryIllustrationShowsAllTwelveArrangementsAtTheDocumentedPositions() {
+    void libraryIllustrationShowsAllTwelveUpperRowsAtTheDocumentedPositions() {
         Set<Integer> designs = new HashSet<>();
         for (int x = 11; x <= 13; x++) {
             for (int y = 64; y <= 65; y++) {
@@ -60,6 +60,37 @@ class SynapheiaTest {
             }
         }
         assertEquals(12, designs.size());
+    }
+
+    @Test
+    void sixBlockRunsHaveNoRepeatedBayOnEitherSideOrAcrossReversedPlacements() {
+        record Bay(int upper, int lower) {}
+        var fronts = new HashSet<Bay>();
+        var backs = new HashSet<Bay>();
+        for (Direction axis : new Direction[]{Direction.EAST, Direction.UP, Direction.SOUTH}) {
+            for (int x = -10; x <= 10; x++) {
+                for (int y = -8; y <= 8; y++) {
+                    var run = new HashSet<Bay>();
+                    for (int step = 0; step < 6; step++) {
+                        int a = x + step * axis.getOffsetX();
+                        int b = y + step * axis.getOffsetY();
+                        int c = -3 + step * axis.getOffsetZ();
+                        var pair = Synapheia.books(a, b, c);
+                        int phase = Synapheia.rowPhase(a, b, c);
+                        var front = new Bay(pair.front(), Synapheia.lowerRow(pair.front(), phase));
+                        var back = new Bay(pair.back(), Synapheia.lowerRow(pair.back(), phase));
+                        assertEquals(front.upper / 6, front.lower / 6);
+                        assertEquals(back.upper / 6, back.lower / 6);
+                        assertTrue(run.add(front));
+                        assertTrue(run.add(back));
+                        fronts.add(front);
+                        backs.add(back);
+                    }
+                }
+            }
+        }
+        assertEquals(72, fronts.size());
+        assertEquals(fronts, backs);
     }
 
     @Test

@@ -1,11 +1,11 @@
 """Native 64 px artwork. Each veneer is a continuous six-block torus."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import tau
 
 import numpy as np
 from PIL import Image
 
-WOODS = ("walnut", "mahogany", "oak")
+WOODS = ("walnut", "oak")
 N = 6 * 64
 
 
@@ -14,8 +14,8 @@ def rgb(a):
 
 
 def veneer(wood):
-    """Quarter-cut ribbon, open-pore oak and figured walnut have distinct grain."""
-    seeds = {"walnut": 517, "mahogany": 86, "oak": 163}
+    """Open-pore oak and figured walnut have distinct grain."""
+    seeds = {"walnut": 517, "oak": 163}
     rng = np.random.default_rng(seeds[wood])
     y, x = np.mgrid[:N, :N] * (tau / N)
 
@@ -45,14 +45,6 @@ def veneer(wood):
         value = (11*np.cos(4*t+x) + 6*noise(4, 10) + 5*ribbon + 6*curl
                  - 12*np.maximum(0, curl)**6 + 3*np.sin(2.2*ring)
                  + 5*np.sin(7*heart) + fine - 13*pores)
-    elif wood == "mahogany":
-        base = (74, 46, 25)
-        grain = y + .36*warp + .054*np.sin(2*x+y)
-        stripe = 21*grain + .7*np.sin(4*x+2*y)
-        sheen = np.sin(8*grain+2*np.cos(x-y)) * np.sin(2*x+.7*np.sin(y))
-        value = (9*np.sin(6*grain) + 10*sheen + 7*np.sin(stripe)
-                 + 4*np.sin(49*grain+np.sin(8*grain)) + 3*noise(5, 82)
-                 + fine - 15*pores)
     else:
         base = (177, 119, 65)
         ring = 32*(y + .67*warp + .16*np.cos(2*x+y)) + 2*np.sin(7*t)
@@ -60,7 +52,7 @@ def veneer(wood):
         rays = np.maximum(0, noise(38, 208)-1.4)
         value = (10*np.cos(5*t) + 6*noise(4, 13) - 16*early**5
                  + 5*np.sin(2*ring) + 17*rays + fine - (12 + 30*early)*pores)
-    contrast = {"walnut": .65, "mahogany": .76, "oak": 1.0}[wood]
+    contrast = {"walnut": .65, "oak": 1.0}[wood]
     diffuse = rgb(base + contrast * value[:, :, None] * (1.04, .87, .61))
     # Compute the relief on the uncut torus so that neighbouring tiles share
     # their derivatives, including at the 6x6 repeat boundary.
@@ -160,17 +152,52 @@ BOOKS = (
 )
 
 
+# A companion volume for each binding. Change the tooling, title label,
+# tooling on the boards, dyed leather and raised bands without adding sprites.
+# The dimensions of each pair are identical so they can stand as a set.
+COMPANIONS = (
+    ("572322", (2, 6, 16, 21), ((4, "####"), (8, "!!!!/!**!/!!!!/****/!!!!"),
+                               (18, ".##./#..#/.##.")), "#####/..#../..#../..#../#####"),
+    ("3c4937", (3, 13, 19), ((4, "***/###/*#*/*#*/###/***"),
+                              (16, "#.#/.#./#.#")), "##.##/.#.#./..#../.#.#./##.##"),
+    ("925633", (3, 20), ((1, ".+++."), (6, "#...#/...../..#../...../#...#"),
+                          (14, "*****/***#*/*****/**##*/*****")), "...#.../..#.#../.#...#./#..#..#/.#...#./..#.#../...#..."),
+    ("384759", (1, 8, 18, 24), ((2, "****/*##*/*#**/*#**/*##*/****"),
+                                (10, "++++/+..+/+..+/++++"), (20, "####")), "####./#...#/#..../#...#/.###."),
+    ("764a29", (1, 9, 15), ((2, "##"), (5, ".!/!./.!"),
+                            (11, "**/##/**")), "..#../..#../#####/..#../..#.."),
+    ("a18857", (5, 14, 17), ((1, "***/###/***"), (7, ".*./*.*/*.*/.*."),
+                              (16, "###"), (19, "r.r/.r.")), ".###./#...#/#...#/#...#/.###."),
+    ("452429", (3, 9, 17, 22), ((1, ".####."), (4, "******/#*#*#*/#*#*#*/#*#*#*/******"),
+                                (11, "..++../.+..+./+....+/.+..+./..++.."), (19, "######")),
+     "#######/#.....#/#.#.#.#/#.....#/#######"),
+    ("26474e", (2, 11, 16), ((3, "rrrr/r##r/rrrr/r##r/rrrr/r#rr/rrrr"),
+                              (13, "#..#"), (18, ".##.")), "..#../..#../#####/.#.#./#...#"),
+    ("555934", (5, 15), ((1, ".#./###/.#."), (7, "rrr/r!!/rrr/r!r/rrr"),
+                          (17, "###")), "#####/#..#./..#../.#..#/#####"),
+    ("231f20", (2, 11, 21), ((3, "#...#/.#.#./..#../.#.#./#...#"),
+                              (13, "!!!!!/!***!/!!!!!/!!*!!/!!!!!"), (23, ".###.")),
+     "#.....#/.#...#./..#.#../...#.../..#.#../.#...#./#.....#"),
+    ("80392c", (4, 8, 15, 18), ((1, "##"), (9, "**/!!/**/!!/**"), (19, "##")),
+     "#####/#...#/#####/#..../#...."),
+    ("472136", (1, 10, 15), ((3, "++++/+#.+/+.#+/+#.+/++++"),
+                              (12, "#..#/.##.")), "...#.../.#####./#..#..#/.#####./...#..."),
+)
+
+
 def pattern(rows):
     lines = rows.split("/")
     assert len({len(line) for line in lines}) == 1
     return np.array([list(line) for line in lines])
 
 
-def leather(index):
-    """Spine at (0,0), cover at (16,0), and pages at (0,32). All UVs are in texels."""
+def paint_binding(index, alternate):
     b = BOOKS[index]
+    if alternate:
+        color, ribs, ornaments, motif = COMPANIONS[index]
+        b = replace(b, color=color, ribs=ribs, ornaments=ornaments, device=motif)
     w, h, d = b.width, b.height, b.depth
-    rng = np.random.default_rng(8000+index)
+    rng = np.random.default_rng(8000+index+100*alternate)
     pigment = np.array(tuple(bytes.fromhex(b.color)), dtype=float)
     grain = rng.normal(0, 1, (64, 64))
     diffuse = pigment + 5.5*grain[:, :, None]
@@ -212,10 +239,11 @@ def leather(index):
     x0, y0 = 16+(d-cols)//2+1, (h-rows)//2
     ink[y0:y0+rows, x0:x0+cols] = motif
     border = ink[:h, 16:16+d]
-    if index in (0, 2, 6, 7, 9):
+    border_style = (index+5*alternate) % len(BOOKS)
+    if border_style in (0, 2, 6, 7, 9):
         border[[2, -3], 3:-2] = "#"
         border[2:-2, [3, -3]] = "#"
-    elif index in (1, 3, 8, 11):
+    elif border_style in (1, 3, 8, 11):
         for y in (2, h-5):
             for x in (3, d-6):
                 border[y:y+3, x:x+3] = pattern(".#./#.#/.#.")
@@ -229,9 +257,8 @@ def leather(index):
         mask = ink == code
         diffuse[mask] = color + grain[mask, None]*5
     foil = ink == "#"
-    light = rng.uniform(.72, 1.04, (64, 64))
-    light[:h, :w] *= .4 + .6*roll
-    diffuse[foil] = np.array((245., 192., 96.))*light[foil, None]
+    # Flat leaf colour. The shader supplies all specular highlights.
+    diffuse[foil] = (222, 174, 87)
     spec[foil] = (231, 231, 0, 255)
     spec[ink == "+", 0] *= .72
     for channel, axis in enumerate((1, 0)):
@@ -253,4 +280,14 @@ def leather(index):
         for x, y, a, c in ((0, 0, w, h), (16, 0, d, h), (0, 32, w, d)):
             image[y:y+c, x+a:x+a+4] = image[y:y+c, x+a-1:x+a]
             image[y+c:y+c+4, x:x+a+4] = image[y+c-1:y+c, x:x+a+4]
-    return {key: rgb(image) for key, image in maps.items()}
+    return maps
+
+
+def leather(index):
+    """Two complete sets of UV islands on one 64px sheet with matching LabPBR maps."""
+    base = paint_binding(index, False)
+    other = paint_binding(index, True)
+    for key, image in base.items():
+        image[:, 48:64] = other[key][:, :16]        # spine above pages
+        image[32:64, 16:48] = other[key][:32, 16:48]  # cover
+    return {key: rgb(image) for key, image in base.items()}

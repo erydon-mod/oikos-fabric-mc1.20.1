@@ -22,7 +22,9 @@ import net.minecraft.util.math.random.Random;
 import net.minecraft.world.BlockRenderView;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 
 /** One model per placed cabinet orientation. No mesh construction during chunk builds. */
@@ -30,19 +32,20 @@ final class BookshelfModel extends ForwardingBakedModel {
     // Also the temporary tint indices on the two removable supports, seen from the front.
     private static final int LEFT = 1;
     private static final int RIGHT = 2;
-    private static final int[] REVERSE = {0, RIGHT, LEFT, LEFT | RIGHT};
+    private static final int ABOVE = 4;
+    private static final int BELOW = 8;
+    private static final float STEP = 2 / 64f;
     private static final Direction[] FACES = Direction.values();
     private static final ThreadLocal<BlockPos.Mutable> PROBE = ThreadLocal.withInitial(BlockPos.Mutable::new);
     private final Direction front;
     private final Direction back;
     private final Direction left;
-    private final Books[] frontBooks;
-    private final Books[] backBooks;
+    private final Bank frontBooks;
+    private final Bank backBooks;
     private final Panels[] cabinet;
     private final List<List<BakedQuad>> preview;
 
-    BookshelfModel(BakedModel frame, Direction front, Renderer renderer, Sprite[] tiles,
-                   Books[] frontBooks, Books[] backBooks) {
+    BookshelfModel(BakedModel frame, Direction front, Renderer renderer, Sprite[] tiles, Bank frontBooks, Bank backBooks) {
         wrapped = frame;
         this.front = front;
         this.back = front.getOpposite();
@@ -50,7 +53,7 @@ final class BookshelfModel extends ForwardingBakedModel {
         this.frontBooks = frontBooks;
         this.backBooks = backBooks;
         cabinet = renderer == null ? null : bakeCabinet(frame, renderer, tiles);
-        preview = preview(frame, frontBooks[0].model, backBooks[1].model);
+        preview = preview(frame, frontBooks.books[0].model, backBooks.books[1].model);
     }
 
     @Override
@@ -64,8 +67,8 @@ final class BookshelfModel extends ForwardingBakedModel {
         QuadEmitter out = context.getEmitter();
         if (pos == null) {
             for (Panels panels : cabinet) panels.emit(out, 0, 0);
-            frontBooks[0].widths[0].outputTo(out);
-            backBooks[1].widths[0].outputTo(out);
+            frontBooks.books[0].emit(out, false);
+            backBooks.books[1].emit(out, false);
             return;
         }
         int joins = connections(world, state, pos);
@@ -74,13 +77,24 @@ final class BookshelfModel extends ForwardingBakedModel {
             panels.emit(out, Synapheia.repeatTileIndex(x, y, z, panels.face), joins);
         }
         Synapheia.BookPair pair = Synapheia.books(x, y, z);
+        int phase = Synapheia.rowPhase(x, y, z);
         // A neighbour can leave a side view into a joined bay, even behind a solid wall.
-        if (joins != 0 || visible(world, pos, front, context)) {
-            frontBooks[pair.front()].widths[joins].outputTo(out);
+        var leftEdge = (joins & LEFT) == 0 ? null : joint(pos, left);
+        var rightEdge = (joins & RIGHT) == 0 ? null : joint(pos, left.getOpposite());
+        boolean open = leftEdge != null || rightEdge != null;
+        boolean lower = (joins & BELOW) != 0;
+        if (open || visible(world, pos, front, context)) {
+            frontBooks.emit(out, pair.front(), phase, front, leftEdge, rightEdge, lower);
         }
-        if (joins != 0 || visible(world, pos, back, context)) {
-            backBooks[pair.back()].widths[REVERSE[joins]].outputTo(out);
+        if (open || visible(world, pos, back, context)) {
+            backBooks.emit(out, pair.back(), phase, back, rightEdge, leftEdge, lower);
         }
+    }
+
+    private static Synapheia.BookPair joint(BlockPos pos, Direction end) {
+        int x = pos.getX() + Math.min(0, end.getOffsetX());
+        int z = pos.getZ() + Math.min(0, end.getOffsetZ());
+        return Synapheia.joint(x, pos.getY(), z);
     }
 
     // Read the render view at each rebuild. There is no world cache or saved connection state.
@@ -89,9 +103,21 @@ final class BookshelfModel extends ForwardingBakedModel {
             return 0;
         }
         BlockPos.Mutable probe = PROBE.get();
-        BlockState a = world.getBlockState(probe.set(pos, left));
-        BlockState b = world.getBlockState(probe.set(pos, left.getOpposite()));
-        return (joins(state, a) ? LEFT : 0) | (joins(state, b) ? RIGHT : 0);
+        boolean above = joins(state, world.getBlockState(probe.set(pos, Direction.UP)));
+        boolean below = joins(state, world.getBlockState(probe.set(pos, Direction.DOWN)));
+        int vertical = (above ? ABOVE : 0) | (below ? BELOW : 0);
+        boolean a = aligned(world, state, probe.set(pos, left), above, below);
+        boolean b = aligned(world, state, probe.set(pos, left.getOpposite()), above, below);
+        return vertical | (a ? LEFT : 0) | (b ? RIGHT : 0);
+    }
+
+    // Leave a solid end at a step in the wall. This seals the exposed board edges and
+    // guarantees the two halves of a binding rest on the same shelf.
+    private boolean aligned(BlockRenderView world, BlockState state, BlockPos.Mutable neighbour,
+                            boolean above, boolean below) {
+        return joins(state, world.getBlockState(neighbour))
+                && above == joins(state, world.getBlockState(neighbour.move(Direction.UP)))
+                && below == joins(state, world.getBlockState(neighbour.move(Direction.DOWN, 2)));
     }
 
     private boolean joins(BlockState state, BlockState other) {
@@ -131,40 +157,53 @@ final class BookshelfModel extends ForwardingBakedModel {
         return List.copyOf(lists);
     }
 
-    record Books(BakedModel model, Mesh[] widths) {
-        static Books bake(BakedModel model, Direction side, Renderer renderer) {
-            if (renderer == null) {
-                return new Books(model, null);
-            }
-            MeshBuilder builder = renderer.meshBuilder();
-            Mesh[] widths = new Mesh[4];
-            List<Face> surfaces = faces(model);
-            RenderMaterial material = material(model, renderer);
-            for (int joins = 0; joins < widths.length; joins++) {
-                QuadEmitter out = builder.getEmitter();
-                for (Face face : surfaces) {
-                    out.fromVanilla(face.quad, material, face.cullFace);
-                    if (joins != 0) {
-                        widen(out, side, joins);
-                    }
-                    out.emit();
-                }
-                widths[joins] = builder.build();
-            }
-            return new Books(model, widths);
+    record Bank(Books[] books, Books[] left, Books[] right) {
+        void emit(QuadEmitter out, int layout, int phase, Direction face,
+                  Synapheia.BookPair leftEdge, Synapheia.BookPair rightEdge, boolean lower) {
+            books[layout].upper.outputTo(out);
+            books[Synapheia.lowerRow(layout, phase)].bottom(lower).outputTo(out);
+            if (leftEdge != null) left[leftEdge.outward(face)].emit(out, lower);
+            if (rightEdge != null) right[rightEdge.outward(face)].emit(out, lower);
+        }
+    }
+
+    record Books(BakedModel model, Mesh upper, Mesh base, Mesh lowered) {
+        Mesh bottom(boolean lower) {
+            return lower ? lowered : base;
         }
 
-        // Map the original [3,61] opening to its new span without changing the binding UVs.
-        private static void widen(QuadEmitter out, Direction side, int joins) {
-            boolean alongX = side.getAxis() == Direction.Axis.Z;
-            int physical = side == Direction.NORTH || side == Direction.EAST ? REVERSE[joins] : joins;
-            float min = (physical & LEFT) != 0 ? 0 : 3 / 64f;
-            float max = (physical & RIGHT) != 0 ? 1 : 61 / 64f;
-            for (int i = 0; i < 4; i++) {
-                float source = alongX ? out.x(i) : out.z(i);
-                float target = min + (source * 64 - 3) / 58 * (max - min);
-                out.pos(i, alongX ? target : out.x(i), out.y(i), alongX ? out.z(i) : target);
+        void emit(QuadEmitter out, boolean lower) {
+            upper.outputTo(out);
+            bottom(lower).outputTo(out);
+        }
+
+        static Books bake(BakedModel model, Renderer renderer) {
+            if (renderer == null) {
+                return new Books(model, null, null, null);
             }
+            MeshBuilder builder = renderer.meshBuilder();
+            List<Face> surfaces = faces(model);
+            RenderMaterial material = material(model, renderer);
+            return new Books(model, bakeRow(surfaces, builder, material, true, 0),
+                    bakeRow(surfaces, builder, material, false, 0),
+                    bakeRow(surfaces, builder, material, false, STEP));
+        }
+
+        private static Mesh bakeRow(List<Face> surfaces, MeshBuilder builder, RenderMaterial material,
+                                    boolean upper, float drop) {
+            QuadEmitter out = builder.getEmitter();
+            for (Face surface : surfaces) {
+                out.fromVanilla(surface.quad, material, surface.cullFace);
+                if ((out.y(0) > .5f) != upper) continue;
+                // Retain every authored width, spine UV and gap. Only the lower row changes height.
+                if (drop != 0) {
+                    for (int i = 0; i < 4; i++) {
+                        out.pos(i, out.x(i), out.y(i) - drop, out.z(i));
+                    }
+                }
+                out.emit();
+            }
+            return builder.build();
         }
     }
 
@@ -192,43 +231,70 @@ final class BookshelfModel extends ForwardingBakedModel {
         return index == LEFT || index == RIGHT ? index : 0;
     }
 
-    // Each panel is baked only once per tile, shared across all four possible joins.
-    private record Panels(Direction face, Mesh[] fixed, Mesh[] left, Mesh[] right) {
+    private record Panel(int end, Mesh[][] heights) {}
+
+    private record Panels(Direction face, Panel[] parts) {
         void emit(QuadEmitter out, int tile, int joins) {
-            if (fixed != null) fixed[tile].outputTo(out);
-            if (left != null && (joins & LEFT) == 0) left[tile].outputTo(out);
-            if (right != null && (joins & RIGHT) == 0) right[tile].outputTo(out);
+            for (Panel part : parts) {
+                if ((joins & part.end) == 0) part.heights[joins >> 2][tile].outputTo(out);
+            }
         }
     }
 
+    private static int edge(float y) {
+        if (Math.abs(y - 3 / 64f) < .00001f) return BELOW;
+        if (Math.abs(y - 61 / 64f) < .00001f) return ABOVE;
+        return 0;
+    }
+
+    // Split only where the set of neighbours affecting a surface changes. A fixed
+    // panel has one mesh per tile, even though it appears in all 16 join patterns.
     private static Panels[] bakeCabinet(BakedModel frame, Renderer renderer, Sprite[] tiles) {
+        record Group(int end, int edges) {}
         Panels[] panels = new Panels[FACES.length];
         RenderMaterial material = material(frame, renderer);
         MeshBuilder builder = renderer.meshBuilder();
         List<Face> all = faces(frame);
         for (Direction face : FACES) {
-            List<Face> surfaces = all.stream().filter(f -> f.quad.getFace() == face).toList();
-            panels[face.getId()] = new Panels(face,
-                    bakePanel(surfaces, 0, tiles, material, builder),
-                    bakePanel(surfaces, LEFT, tiles, material, builder),
-                    bakePanel(surfaces, RIGHT, tiles, material, builder));
+            Map<Group, List<Face>> groups = new LinkedHashMap<>();
+            for (Face surface : all) {
+                if (surface.quad.getFace() != face) continue;
+                QuadEmitter source = builder.getEmitter().fromVanilla(surface.quad, material, surface.cullFace);
+                int edges = 0;
+                for (int i = 0; i < 4; i++) edges |= edge(source.y(i));
+                Group key = new Group(support(surface.quad), edges);
+                groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(surface);
+            }
+            List<Panel> parts = new ArrayList<>();
+            groups.forEach((group, surfaces) -> {
+                Mesh[][] heights = new Mesh[4][];
+                for (int i = 0; i < heights.length; i++) {
+                    int active = i & (group.edges >> 2);
+                    heights[i] = active == i ? bakePanel(surfaces, i << 2, tiles, material, builder)
+                            : heights[active];
+                }
+                parts.add(new Panel(group.end, heights));
+            });
+            panels[face.getId()] = new Panels(face, parts.toArray(Panel[]::new));
         }
         return panels;
     }
 
     // SynapheiaRepeatBakedModel.applySingleCellRepeat moved to bake time. Project from
     // the rotated surface normal, independently of the original quad's optional cull face.
-    private static Mesh[] bakePanel(List<Face> surfaces, int part, Sprite[] tiles,
+    private static Mesh[] bakePanel(List<Face> surfaces, int edges, Sprite[] tiles,
                                     RenderMaterial material, MeshBuilder builder) {
-        List<Face> selected = surfaces.stream().filter(s -> support(s.quad) == part).toList();
-        if (selected.isEmpty()) return null;
         Mesh[] meshes = new Mesh[tiles.length];
         for (int tile = 0; tile < tiles.length; tile++) {
             QuadEmitter out = builder.getEmitter();
-            for (Face surface : selected) {
+            for (Face surface : surfaces) {
                 Direction face = surface.quad.getFace();
                 out.fromVanilla(surface.quad, material, surface.cullFace).colorIndex(-1);
                 for (int i = 0; i < 4; i++) {
+                    int move = edge(out.y(i)) & edges;
+                    if (move != 0) {
+                        out.pos(i, out.x(i), out.y(i) + (move == ABOVE ? STEP : -STEP), out.z(i));
+                    }
                     out.uv(i, Synapheia.u(face, out.x(i), out.z(i)), Synapheia.v(face, out.y(i), out.z(i)));
                 }
                 out.spriteBake(tiles[tile], MutableQuadView.BAKE_NORMALIZED).emit();

@@ -24,7 +24,6 @@ public final class Oikos implements ModInitializer {
         FamilyCompatibility.check();
         List<Item> shelves = List.of(
                 bookshelf("walnut_leather_bookshelf"),
-                bookshelf("mahogany_leather_bookshelf"),
                 bookshelf("oak_leather_bookshelf"));
         Registry.register(Registries.ITEM_GROUP, new Identifier(MOD_ID, "furniture"),
                 FabricItemGroup.builder()

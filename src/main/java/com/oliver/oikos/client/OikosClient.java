@@ -27,12 +27,12 @@ public final class OikosClient implements ClientModInitializer {
     }
 
     private static void registerModels(ModelLoadingPlugin.Context context) {
-        // Each reload shares the 48 rotated book models and their four widths across all woods.
-        Map<Direction, BookshelfModel.Books[]> books = new ConcurrentHashMap<>();
+        // Each reload shares every rotated book bank and seam across both woods.
+        Map<Direction, BookshelfModel.Bank> books = new ConcurrentHashMap<>();
         Map<String, Sprite[]> tiles = new ConcurrentHashMap<>();
         Renderer renderer = RendererAccess.INSTANCE.getRenderer();
         for (int i = 0; i < Synapheia.LAYOUTS; i++) {
-            context.addModels(bookId(i));
+            context.addModels(bookId(i), jointId(i, "left"), jointId(i, "right"));
         }
         context.modifyModelAfterBake().register((model, bake) -> {
             if (model == null || !(bake.id() instanceof ModelIdentifier id)
@@ -56,6 +56,10 @@ public final class OikosClient implements ClientModInitializer {
         return new Identifier(Oikos.MOD_ID, "block/books/" + layout);
     }
 
+    private static Identifier jointId(int layout, String end) {
+        return new Identifier(Oikos.MOD_ID, "block/join/" + layout + "_" + end);
+    }
+
     private static Sprite[] loadTiles(String wood, Function<SpriteIdentifier, Sprite> textureGetter) {
         Sprite[] tiles = new Sprite[Synapheia.TILES];
         for (int i = 0; i < tiles.length; i++) {
@@ -75,11 +79,18 @@ public final class OikosClient implements ClientModInitializer {
         };
     }
 
-    private static BookshelfModel.Books[] bakeBooks(Direction side, Baker baker, Renderer renderer) {
-        BookshelfModel.Books[] books = new BookshelfModel.Books[Synapheia.LAYOUTS];
-        for (int i = 0; i < books.length; i++) {
-            books[i] = BookshelfModel.Books.bake(baker.bake(bookId(i), rotation(side)), side, renderer);
+    private static BookshelfModel.Bank bakeBooks(Direction side, Baker baker, Renderer renderer) {
+        var bank = new BookshelfModel.Books[Synapheia.LAYOUTS];
+        var left = new BookshelfModel.Books[Synapheia.LAYOUTS];
+        var right = new BookshelfModel.Books[Synapheia.LAYOUTS];
+        ModelRotation rotation = rotation(side);
+        for (int i = 0; i < bank.length; i++) {
+            bank[i] = BookshelfModel.Books.bake(baker.bake(bookId(i), rotation), renderer);
+            if (renderer != null) {
+                left[i] = BookshelfModel.Books.bake(baker.bake(jointId(i, "left"), rotation), renderer);
+                right[i] = BookshelfModel.Books.bake(baker.bake(jointId(i, "right"), rotation), renderer);
+            }
         }
-        return books;
+        return new BookshelfModel.Bank(bank, left, right);
     }
 }

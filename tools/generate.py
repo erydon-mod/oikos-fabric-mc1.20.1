@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from bookshelf import DIRECTIONS, ROWS, bindings, cabinet, layout, reverse
+from bookshelf import DIRECTIONS, JOINTS, ROWS, bindings, cabinet, joint, layout, reverse
 from materials import BOOKS, WOODS, leather, veneer
 
 ROOT = Path(__file__).resolve().parents[1] / "src/main/resources"
@@ -38,6 +38,12 @@ def generate():
         textures = bindings(books)
         textures["particle"] = next(iter(textures.values()))
         model(f"block/books/{i}", "minecraft:block/block", textures, books)
+    for i in range(len(JOINTS)):
+        for side in ("left", "right"):
+            books = joint(i, side)
+            textures = bindings(books)
+            textures["particle"] = next(iter(textures.values()))
+            model(f"block/join/{i}_{side}", "minecraft:block/block", textures, books)
     model("block/bookshelf", "minecraft:block/block", {"particle": "#wood"}, cabinet())
     item = cabinet(placed=False) + layout(0) + list(reverse(layout(1)))
     model("block/leather_bookshelf_inventory", "minecraft:block/block",

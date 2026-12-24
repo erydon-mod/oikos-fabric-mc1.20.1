@@ -2,7 +2,7 @@
 
 A furniture mod for **Minecraft 1.20.1 on Fabric**. The first collection is a double-sided bookshelf filled with leather-bound books.
 
-![Polished walnut, mahogany and oak shelves with all twelve bindings](docs/bookshelf.png)
+![Polished walnut and oak shelves with all twelve pairs of leather bindings](docs/bookshelf.png)
 
 ## Building a library
 
@@ -11,22 +11,21 @@ Look for **ERYDON Oikos** or **Functional Blocks** in Creative. Search for `book
 | Finish | Give command |
 | --- | --- |
 | Walnut | `/give @s oikos:walnut_leather_bookshelf` |
-| Mahogany | `/give @s oikos:mahogany_leather_bookshelf` |
 | Oak | `/give @s oikos:oak_leather_bookshelf` |
 
-All three styles count towards enchanting power. The books are decorative. There is no book storage or crafting recipe in this first version. An axe mines the shelf quickly and it drops intact.
+Both finishes count towards enchanting power. The books are decorative. There is no book storage or crafting recipe in this first version. An axe mines the shelf quickly and it drops intact.
 
-Each of the [twelve arrangements](docs/arrangements.png) combines individual 3D books. Look for the star and crescent on the indigo spine, the gold vine on green leather and the red label on the buff binding. Some volumes lie flat, exposing their decorated covers. A block keeps its arrangement when you reload the world. Reversing its facing swaps the two sides.
+The [shelf arrangements](docs/arrangements.png) combine individual 3D books. Each of the twelve binding designs has a companion volume with different tooling, raised bands and title labels. Some volumes lie flat, exposing their decorated covers. A block keeps its arrangement when you reload the world. Reversing its facing swaps the two main book selections.
 
-Build a continuous row by placing shelves of the same wood side by side. Only the two outer uprights remain. The books fill the space between them, even if you place some shelves from the other side. Break the row and the exposed ends regain their uprights. Changing wood or turning a corner starts a separate case.
+Place matching shelves side by side to build [one continuous case](docs/bookwall.png). Individual books span the joins, even if you place some shelves from the other side. The outer frame is three pixels thick at 64×. Each inner shelf is two pixels thick, including where blocks stack. Break the row and the exposed ends regain their uprights. A change of wood, a corner or a step in the shelf height keeps a solid end where the cases meet.
 
 ![Front and reverse of six connected walnut shelves](docs/library.png)
 
-The illustrations use the actual models and material maps with simulated studio lighting. This divider uses north-facing shelves at X 11–13, Y 64–65, Z 3 to show all twelve arrangements across six blocks.
+The illustrations render the actual models and textures offline. This divider uses north-facing shelves at X 11–13, Y 64–65, Z 3 to show all twelve upper rows across six blocks.
 
 ## Materials
 
-Walnut has a deep chocolate grain, mahogany is a warmer dark brown and oak is light honey. With a [LabPBR](https://shaderlabs.org/wiki/LabPBR_Material_Standard) shader, the gold lettering and ornament catch the light, the leather has a soft sheen, the wood has a polished surface and the pages stay matte. Select LabPBR in your shader's resource pack settings to see these reflections.
+Walnut has a deep chocolate grain and oak is light honey. The gold lettering and ornament use a single flat gold colour. A [LabPBR](https://shaderlabs.org/wiki/LabPBR_Material_Standard) shader supplies the reflections on the gold, soft sheen on the leather and polish on the wood. The pages stay matte. Select LabPBR in your shader's resource pack settings to see these reflections.
 
 The specular and normal maps use the same texel grid as the colour artwork. The normals round the book spines and pick out the ribs and tooling. The height channel stays flat to keep the lettering and grain aligned. A namespace-specific atlas filter keeps the shader maps out of the base colour atlas.
 
@@ -38,15 +37,15 @@ The specular and normal maps use the same texel grid as the colour artwork. The 
 
 ## How it works
 
-The cabinet and book banks are separate. All three cases share 12 north-facing book models, baked in four rotations. The 12 placed states are just the three wood choices and four facings. Synapheia selects the books from the block position alone. During a chunk rebuild, the renderer checks the two immediate side neighbours to choose the uprights and shelf width. There are no saved join flags, block entities or ticks.
+Both woods share 12 north-facing book models baked in four rotations. Two woods and four facings give eight placed states. During a chunk rebuild, the renderer checks above, below and to either side. A matching side neighbour gets up to two diagonal checks so the shelf heights line up. There are no saved join flags, block entities or ticks.
 
-Oikos uses the single-cell portion of ERYDON's Synapheia code. `SynapheiaRepeatSelection.STAGGERED_RANDOM` selects between two pools of six by position. One hash selects a precomputed pair of distinct layouts from the chosen pool. Adjacent blocks along any axis use opposite pools, including when one is reversed. The 60 possible ordered pairs reuse the same baked models.
+Oikos uses the single-cell portion of ERYDON's Synapheia code. `SynapheiaRepeatSelection.STAGGERED_RANDOM` selects a pair of upper rows from two pools of six by position. The six-cell grid shifts the lower row within the same pool. This gives 72 arrangements per face. Adjacent blocks along any axis use opposite pools. A complete arrangement cannot repeat within a straight six-block run, even when a shelf is reversed.
 
 Each wood starts as one continuous 384×384 grain map cut into 36 tiles. The world-aligned grid and surface projection from ERYDON's `ErydonCtmService` and `SpiralStairCtmGeometry` operate on the final rotated cabinet. The texture phase follows the world, including at negative coordinates. Book covers keep their own UVs.
 
-The loader bakes four widths for each book layout and rotation at resource reload. Both sides expand towards the same physical join. The two removable panels use temporary tint indices 1 and 2 in the placed template. The renderer removes these markers from the finished geometry. The inventory template is unmarked.
+Each join uses one shared Synapheia selection for both faces. The two neighbours draw matching halves of a book within their own block boundaries. The page edges and spine meet at the same texture coordinates. Upper rows are baked once and lower rows have two heights. The two removable panels use temporary tint indices 1 and 2 in the placed template. The renderer removes these markers from the finished geometry. The inventory template is unmarked.
 
-The case uses 28 quads alone, 21 at the end of a run and 14 in the middle. Each bank uses 57–62 quads. Including both banks, a middle block uses 131–138 quads before ordinary face culling. A fully occluded bank on a standalone case can be skipped. Joined cases keep both banks visible from adjacent openings.
+The case uses 28 quads alone, 21 at the end of a run and 14 in the middle. The two main book selections together use 119–133 quads. Each open end adds 12 quads for the shared books across both faces. A fully occluded bank on a standalone case can be skipped. Joined cases keep both banks visible from adjacent openings.
 
 ## Development
 
@@ -54,7 +53,7 @@ Use a JDK 17 toolchain and the Gradle wrapper. Run `./gradlew check` or `.\gradl
 
 The checked-in resources are ready to use. To edit the native artwork and geometry, use Python with NumPy and Pillow as listed in `tools/requirements.txt`.
 
-- `tools/materials.py` defines the bindings and the three periodic wood grains.
+- `tools/materials.py` defines the bindings and the two periodic wood grains.
 - `tools/bookshelf.py` defines the cabinet, book shapes and shelf layouts.
 - `python tools/generate.py` rebuilds the block textures, models, states, tags and loot.
 - `python tools/preview.py` renders the illustrations from the generated assets.

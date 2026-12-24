@@ -29,7 +29,9 @@ class BookshelfBlockTest {
         Bootstrap.initialize();
         new Oikos().onInitialize();
         assertTrue(Registries.ITEM_GROUP.containsId(new Identifier("oikos", "furniture")));
-        for (String wood : List.of("walnut", "mahogany", "oak")) {
+        assertEquals(2, Registries.BLOCK.getIds().stream().filter(id -> id.getNamespace().equals("oikos")).count());
+        assertEquals(2, Registries.ITEM.getIds().stream().filter(id -> id.getNamespace().equals("oikos")).count());
+        for (String wood : List.of("walnut", "oak")) {
             Identifier id = new Identifier("oikos", wood + "_leather_bookshelf");
             var block = assertInstanceOf(BookshelfBlock.class, Registries.BLOCK.get(id));
             var item = assertInstanceOf(BlockItem.class, Registries.ITEM.get(id));

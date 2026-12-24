@@ -19,6 +19,14 @@ ROWS = (
 )
 DIRECTIONS = ("north", "east", "south", "west")
 
+# One continuous volume across the former end panels. Upper and lower
+# bindings deliberately differ in pattern, height and distance to the front.
+# Indices 12..23 are alternate treatments on the same twelve texture sheets.
+JOINTS = (
+    (7, 14), (13, 0), (11, 15), (21, 17), (2, 19), (12, 6),
+    (3, 20), (23, 9), (8, 18), (5, 13), (18, 7), (14, 23),
+)
+
 
 def units(values):
     return [v/4 for v in values]
@@ -42,14 +50,14 @@ def cabinet(placed=True):
     elements = [
         wood(0, 0, 0, 64, 64, 64, "up down", "up down"),
         wood(0, 0, 0, 64, 3, 64, "north south up", rim),
-        wood(0, 30, 0, 64, 4, 64, "north south up down", rim),
+        wood(0, 31, 0, 64, 2, 64, "north south up down", rim),
         wood(0, 61, 0, 64, 3, 64, "north south down", rim),
-        wood(0, 3, 30, 64, 58, 4, rim),
+        wood(0, 1, 30, 64, 62, 4, rim),
     ]
     for x, end, outer, inner in ((0, 1, "east", "west"), (61, 2, "west", "east")):
         elements.append(wood(x, 0, 0, 3, 64, 64, outer, outer, end))
-        for y in (3, 34):
-            elements.append(wood(x, y, 0, 3, 27, 64, f"north south {inner}", rim, end))
+        for y in (3, 33):
+            elements.append(wood(x, y, 0, 3, 28, 64, f"north south {inner}", rim, end))
     return elements
 
 
@@ -58,11 +66,16 @@ def bindings(elements):
     return {f"b{i}": f"oikos:block/leather/{i}" for i in range(len(BOOKS)) if f"b{i}" in used}
 
 
-def volume(index, x, y, z, flat=False):
+def volume(index, x, y, z, flat=False, alternate=False):
     b = BOOKS[index]
     w, h, d = b.width, b.height, b.depth
 
     def face(a, c, width, height, angle=0):
+        if alternate:
+            if a >= 16:
+                c += 32   # second cover
+            else:
+                a += 48   # second spine or page edges
         f = {"texture": f"#b{index}", "uv": units((a, c, a+width, c+height))}
         if angle:
             f["rotation"] = angle
@@ -82,6 +95,25 @@ def volume(index, x, y, z, flat=False):
     })
 
 
+def joint(number, side):
+    """Keep both halves inside their cells. The UV cut is shared exactly."""
+    left = side == "left"
+    books = []
+    for treatment, y in zip(JOINTS[number], (33, 3)):
+        index = treatment % len(BOOKS)
+        book = BOOKS[index]
+        z = 24 + (number+y) % 3 - book.depth
+        faces = volume(index, 0, y, z, alternate=treatment >= len(BOOKS))["faces"]
+        # At the left edge of the block we see the right half of the
+        # spine. The texture axis on the head of the book runs in reverse.
+        del faces["east" if left else "west"]
+        for face, half in (("north", left), ("up", not left)):
+            uv = faces[face]["uv"]
+            uv[0 if half else 2] = (uv[0] + uv[2])/2
+        books.append(box(0 if left else 61, y, z, 3, book.height, book.depth, faces))
+    return books
+
+
 def row(spec, y, seed):
     import re
     groups = re.findall(r"\[[0-9ab]+\]|[0-9ab]", spec)
@@ -91,17 +123,26 @@ def row(spec, y, seed):
         spans.append(max(BOOKS[int(c, 16)].height for c in group[1:-1])
                      if group.startswith("[") else BOOKS[int(group, 16)].width)
     assert sum(spans) <= 58, (spec, sum(spans))
-    # A shelf of books pushed back against the same line keeps matching
-    # volumes together, without needing hidden geometry between each pair.
+    # Put the available space between groups *inside* the shelf, never as
+    # a systematic margin along the left and right block boundaries.
     breaks = [i for i in range(1, len(groups)) if groups[i] != groups[i-1]]
     spare = 58-sum(spans)
-    split = breaks[seed % len(breaks)] if spare > 2 else None
-    gap = spare/(3 if split else 2)
-    x = 3+gap
+    split = breaks[seed % len(breaks)]
+    second = breaks[(seed+len(breaks)//2) % len(breaks)]
+    x = 3
     books = []
+    used = {}
+
+    def treatment(index):
+        use = used.get(index, (seed*7 + index*3 + len(books)//2) % 5 < 2)
+        used[index] = not use
+        return use
+
     for i, group in enumerate(groups):
         if i == split:
-            x += gap
+            x += min(spare, (spare+1)//2)
+        if i == second:
+            x += spare//2
         offset = round(4*x)/4
         if group.startswith("["):
             bottom = y
@@ -111,19 +152,20 @@ def row(spec, y, seed):
                 dx = (spans[i]-b.height)/2
                 # Centre the stack in both axes. Larger books support the
                 # smaller ones and fully buried undersides can be discarded.
-                book = volume(idx, offset+dx, bottom, 16-b.depth/2, True)
+                book = volume(idx, offset+dx, bottom, 16-b.depth/2, True, treatment(idx))
                 # The upper book rests on the lower one. An overhanging
                 # cover needs its underside, even when the gap is tiny.
                 if j:
                     book["faces"]["down"] = dict(book["faces"]["up"])
                 books.append(book)
                 bottom += b.width
-            assert bottom-y <= 27
+            assert bottom-y <= 28
         else:
             idx = int(group, 16)
             z = max(3, 24 + seed % 2 - BOOKS[idx].depth)
-            books.append(volume(idx, offset, y, z))
+            books.append(volume(idx, offset, y, z, alternate=treatment(idx)))
         x += spans[i]
+    assert x == 61
     # Closed joints: discard an end only if another volume covers it
     # completely. Preserve the visible sliver of every protruding cover.
     for book in books:
@@ -149,7 +191,7 @@ def row(spec, y, seed):
 
 def layout(number):
     top, lower = ROWS[number]
-    return row(top, 34, number*3) + row(lower, 3, number*3+1)
+    return row(top, 33, number*3) + row(lower, 3, number*3+1)
 
 
 def reverse(books):

@@ -1,6 +1,0 @@
-{
-  "parent": "oikos:block/leather_bookshelf_inventory",
-  "textures": {
-    "wood": "oikos:block/mahogany/0"
-  }
-}

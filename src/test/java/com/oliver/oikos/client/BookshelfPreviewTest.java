@@ -34,77 +34,139 @@ import java.io.UncheckedIOException;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class BookshelfPreviewTest {
+
+    private static final int SLOTS = 256;
+    private static final int LEFT = 1, RIGHT = 2, ABOVE = 4, BELOW = 8;
+    private final Map<Direction, BookshelfModel.Bank> books = new EnumMap<>(Direction.class);
+    private final Map<Direction, BookshelfModel> shelves = new EnumMap<>(Direction.class);
+    private final Set<Integer> jointDesigns = new HashSet<>();
+
     @Test
     void indigoEmitsOnlyTheChosenBooksAndWorldAlignedWood() {
         SharedConstants.createGameVersion();
         Bootstrap.initialize();
         var renderer = IndigoRenderer.INSTANCE;
         var atlas = new Identifier("oikos", "render_test");
-        // An atlas strip lets us identify each emitted tile from its U coordinate.
+        // One atlas strip identifies 36 tiles, 12 layouts, then the 12 bindings of each joint design.
         try (var data = new SpriteContents(atlas, new SpriteDimensions(64, 64), new NativeImage(64, 64, false),
                 AnimationResourceMetadata.EMPTY)) {
-            var tiles = new Sprite[36];
-            for (int i = 0; i < 36; i++) {
-                tiles[i] = new Sprite(atlas, data, 4096, 64, 64*i, 0) {};
+            var sprites = new Sprite[SLOTS];
+            for (int i = 0; i < SLOTS; i++) {
+                sprites[i] = new Sprite(atlas, data, 64 * SLOTS, 64, 64 * i, 0) {};
             }
-            var books = new EnumMap<Direction, BookshelfModel.Books[]>(Direction.class);
             for (Direction facing : Direction.Type.HORIZONTAL) {
-                var bank = new BookshelfModel.Books[12];
-                for (int i = 0; i < bank.length; i++) {
-                    var ink = new Sprite(atlas, data, 4096, 64, 64*(36+i), 0) {};
-                    bank[i] = BookshelfModel.Books.bake(bake("books/"+i, facing, ink), facing, renderer);
-                }
-                books.put(facing, bank);
+                books.put(facing, new BookshelfModel.Bank(bank(facing, "", sprites),
+                        bank(facing, "_left", sprites), bank(facing, "_right", sprites)));
             }
             var other = new BookshelfBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF));
-            for (String wood : List.of("walnut", "mahogany", "oak")) {
+            for (String wood : List.of("walnut", "oak")) {
                 var block = new BookshelfBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF));
                 for (Direction front : Direction.Type.HORIZONTAL) {
-                    var frame = bake(wood + "_leather_bookshelf", front, tiles[0]);
-                    var shelf = new BookshelfModel(frame, front, renderer, tiles,
-                            books.get(front), books.get(front.getOpposite()));
+                    var frame = bake(wood + "_leather_bookshelf", front, sprites[0]);
+                    Direction back = front.getOpposite();
+                    var shelf = new BookshelfModel(frame, front, renderer, Arrays.copyOf(sprites, 36),
+                            books.get(front), books.get(back));
                     assertFalse(shelf.isVanillaAdapter());
+                    shelves.put(front, shelf);
+                }
+                for (Direction front : Direction.Type.HORIZONTAL) {
                     var state = block.getDefaultState().with(HorizontalFacingBlock.FACING, front);
-                    var reversed = state.with(HorizontalFacingBlock.FACING, front.getOpposite());
-                    var across = state.with(HorizontalFacingBlock.FACING, front.rotateYClockwise());
-                    var different = other.getDefaultState().with(HorizontalFacingBlock.FACING, front);
-                    var air = Blocks.AIR.getDefaultState();
-                    // Rebuild the same positions with changing neighbours. Include a chunk boundary.
-                    for (var pos : List.of(BlockPos.ORIGIN, new BlockPos(-17, 64, -1), new BlockPos(4, -12, 7),
-                            new BlockPos(11, 64, 3), new BlockPos(12, 64, 3), new BlockPos(13, 64, 3),
-                            new BlockPos(11, 65, 3), new BlockPos(12, 65, 3), new BlockPos(13, 65, 3))) {
-                        check(shelf, books, state, pos, state, air, 1, false, false);
-                        check(shelf, books, state, pos, air, reversed, 2, false, false);
-                        check(shelf, books, state, pos, reversed, state, 3, true, false);
-                        check(shelf, books, state, pos, different, across, 0, false, false);
-                        check(shelf, books, state, pos, air, air, 0, true, false);
-                        check(shelf, books, state, pos, air, air, 0, true, true);
-                    }
+                    checkWall(state, other.getDefaultState().with(HorizontalFacingBlock.FACING, front));
                 }
             }
         }
+        assertEquals(12, jointDesigns.size());
     }
 
-    private void check(BookshelfModel shelf, EnumMap<Direction, BookshelfModel.Books[]> books,
-                       BlockState state, BlockPos pos, BlockState left, BlockState right,
-                       int mask, boolean covered, boolean transformed) {
+    private BookshelfModel.Books[] bank(Direction facing, String suffix, Sprite[] sprites) {
+        var result = new BookshelfModel.Books[12];
+        for (int i = 0; i < result.length; i++) {
+            int slot = 48 + i * 12;
+            var source = suffix.isEmpty() ? bake("books/" + i, facing, sprites[36 + i])
+                    : bake("join/" + i + suffix, facing, sprites[slot], texture -> {
+                        assertTrue(texture.startsWith("block/leather/"), texture);
+                        return sprites[slot + Integer.parseInt(texture.substring("block/leather/".length()))];
+                    });
+            result[i] = BookshelfModel.Books.bake(source, IndigoRenderer.INSTANCE);
+        }
+        return result;
+    }
+
+    private void checkWall(BlockState state, BlockState differentWood) {
+        var front = state.get(HorizontalFacingBlock.FACING);
+        var left = front.rotateYClockwise();
+        var right = left.getOpposite();
+        var reversed = state.with(HorizontalFacingBlock.FACING, front.getOpposite());
+        var across = state.with(HorizontalFacingBlock.FACING, left);
+        var wall = new HashMap<BlockPos, BlockState>();
+        // Cross both signed chunk edges and exercise every layout in the sample library.
+        for (var pos : List.of(new BlockPos(15, 63, 15), new BlockPos(-16, -16, -16),
+                new BlockPos(11, 64, 3), new BlockPos(12, 64, 3), new BlockPos(13, 64, 3),
+                new BlockPos(11, 65, 3), new BlockPos(12, 65, 3), new BlockPos(13, 65, 3))) {
+            BlockPos a = pos.offset(left), b = pos.offset(right);
+            for (int vertical : List.of(0, ABOVE, BELOW, ABOVE | BELOW)) {
+                wall.clear();
+                wall.put(a, reversed);
+                wall.put(pos, state);
+                wall.put(b, state);
+                for (var cell : List.of(a, pos, b)) {
+                    if ((vertical & ABOVE) != 0) wall.put(cell.up(), state);
+                    if ((vertical & BELOW) != 0) wall.put(cell.down(), reversed);
+                }
+                var center = check(wall, pos, LEFT | RIGHT | vertical, true, false);
+                // On the reversed shelf, its screen-left end meets the centre's screen-left end.
+                var first = check(wall, a, LEFT | vertical, false, false);
+                var last = check(wall, b, LEFT | vertical, false, false);
+                assertEquals(center.get(left), first.get(right));
+                assertEquals(center.get(right), last.get(left));
+                wall.remove(a);
+                var end = check(wall, pos, RIGHT | vertical, false, false);
+                assertEquals(end.get(right), last.get(left));
+            }
+            wall.clear();
+            wall.put(pos, state);
+            wall.put(a, reversed);
+            wall.put(b, state);
+            wall.put(a.up(), state);
+            wall.put(b.down(), state);
+            // Stepped stacks must retain both uprights where shelf heights differ.
+            check(wall, pos, 0, false, false);
+            check(wall, a, ABOVE, false, false);
+            check(wall, b, BELOW, false, false);
+            check(Map.of(pos, state, a, differentWood, b, across,
+                    pos.down(), differentWood, pos.up(), across), pos, 0, false, false);
+            wall.clear();
+            wall.put(pos, state);
+            check(wall, pos, 0, true, false);
+            check(wall, pos, 0, true, true);
+        }
+    }
+
+    private Map<Direction, Set<Edge>> check(Map<BlockPos, BlockState> wall, BlockPos pos, int mask,
+                                            boolean covered, boolean transformed) {
+        var state = wall.get(pos);
         Direction front = state.get(HorizontalFacingBlock.FACING);
         Direction leftSide = front.rotateYClockwise(), rightSide = front.rotateYCounterclockwise();
-        int[] reads = new int[1];
+        var reads = new HashSet<BlockPos>();
         var world = (BlockRenderView) Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> {
                     assertEquals("getBlockState", method.getName());
-                    reads[0]++;
-                    if (pos.offset(leftSide).equals(args[0])) return left;
-                    if (pos.offset(rightSide).equals(args[0])) return right;
-                    assertEquals(pos.offset(front.getOpposite()), args[0]);
-                    return Blocks.STONE.getDefaultState();
+                    var at = ((BlockPos) args[0]).toImmutable();
+                    assertTrue(reads.add(at), "repeated neighbour lookup");
+                    if (at.equals(pos.offset(front.getOpposite()))) return Blocks.STONE.getDefaultState();
+                    return wall.getOrDefault(at, Blocks.AIR.getDefaultState());
                 });
         var sink = IndigoRenderer.INSTANCE.meshBuilder();
         var context = (RenderContext) Proxy.newProxyInstance(getClass().getClassLoader(),
@@ -117,20 +179,30 @@ class BookshelfPreviewTest {
                     }
                     default -> throw new AssertionError(method);
                 });
-        shelf.emitBlockQuads(world, state, pos, null, context);
-        boolean skipBack = mask == 0 && covered && !transformed;
-        assertEquals(skipBack ? 3 : 2, reads[0]);
+        shelves.get(front).emitBlockQuads(world, state, pos, null, context);
+        int joins = Integer.bitCount(mask & (LEFT | RIGHT));
+        boolean skipBack = joins == 0 && covered && !transformed;
+        assertTrue(reads.size() >= 4 && reads.size() <= 8 + (skipBack ? 1 : 0));
         var pair = Synapheia.books(pos.getX(), pos.getY(), pos.getZ());
-        var a = books.get(front)[pair.front()].model().getQuads(null, null, Random.create(0));
-        var b = books.get(front.getOpposite())[pair.back()].model().getQuads(null, null, Random.create(0));
-        int[] counts = new int[5];
+        int phase = Synapheia.rowPhase(pos.getX(), pos.getY(), pos.getZ());
+        var a = expectedRows(front, pair.front(), phase);
+        var b = expectedRows(front.getOpposite(), pair.back(), phase);
+        var edges = new EnumMap<Direction, Set<Edge>>(Direction.class);
+        var heights = new HashSet<Integer>();
+        int[] counts = new int[6];
         sink.build().forEach(q -> {
             assertEquals(-1, q.colorIndex());
-            int slot = (int) ((q.u(0) + q.u(1) + q.u(2) + q.u(3)) * 16);
+            int slot = (int) ((q.u(0) + q.u(1) + q.u(2) + q.u(3)) * SLOTS / 4);
+            if (slot >= 48) {
+                counts[5]++;
+                checkJoint(q, pos, front, slot, mask, edges);
+                return;
+            }
             if (slot >= 36) {
-                if (slot == 36 + pair.front()) checkBook(q, a.get(counts[1]++), front, mask);
-                else if (slot == 36 + pair.back()) checkBook(q, b.get(counts[2]++), front, mask);
-                else fail("Unexpected book model " + slot);
+                // Each side can reuse the opposite side's upper artwork in its lower row.
+                float depth = front.getAxis() == Direction.Axis.X ? q.x(0) : q.z(0);
+                boolean onFront = (depth < .5f) == (front.getDirection() == Direction.AxisDirection.NEGATIVE);
+                checkBook(q, onFront ? a.get(counts[1]++) : b.get(counts[2]++), mask);
                 return;
             }
             counts[0]++;
@@ -139,33 +211,77 @@ class BookshelfPreviewTest {
             Direction face = q.lightFace();
             assertEquals(Synapheia.repeatTileIndex(pos.getX(), pos.getY(), pos.getZ(), face), slot);
             for (int i = 0; i < 4; i++) {
-                assertEquals(Synapheia.u(face, q.x(i), q.z(i)), q.u(i) * 64 - slot, .002);
+                assertEquals(Synapheia.u(face, q.x(i), q.z(i)), q.u(i) * SLOTS - slot, .002);
                 assertEquals(Synapheia.v(face, q.y(i), q.z(i)), q.v(i), .002);
+                int y = Math.round(q.y(i) * 64);
+                // The solid centre divider extends into the unjoined outer boards.
+                if (q.cullFace() == null && face.getAxis() == front.getAxis()) assertTrue(y == 1 || y == 63);
+                else heights.add(y);
             }
         });
-        assertArrayEquals(new int[]{28 - 7 * Integer.bitCount(mask), a.size(), skipBack ? 0 : b.size(),
-                (mask & 1) == 0 ? 1 : 0, (mask & 2) == 0 ? 1 : 0}, counts);
-        assertTrue(a.size() <= 63 && b.size() <= 63);
-        assertTrue(a.size() + b.size() <= 124);
-        assertTrue(counts[0] + counts[1] + counts[2] <= 152);
+        assertEquals(Set.of(0, (mask & BELOW) != 0 ? 1 : 3, 31, 33, (mask & ABOVE) != 0 ? 63 : 61, 64), heights);
+        assertArrayEquals(new int[]{28 - 7 * joins, a.size(), skipBack ? 0 : b.size(),
+                (mask & LEFT) == 0 ? 1 : 0, (mask & RIGHT) == 0 ? 1 : 0, 12 * joins}, counts);
+        assertEquals(joins, edges.size());
+        edges.values().forEach(points -> assertEquals(16, points.size()));
+        assertTrue(a.size() <= 68 && b.size() <= 68);
+        assertTrue(a.size() + b.size() <= 133);
+        assertTrue(counts[0] + counts[1] + counts[2] + counts[5] <= 171);
+        return edges;
     }
 
-    private void checkBook(QuadView q, BakedQuad original, Direction front, int mask) {
-        // Measure both banks in the front view. The reverse bank must expand on the same physical side.
-        float left = (mask & 1) == 0 ? 3 : 0;
-        float right = (mask & 2) == 0 ? 61 : 64;
+    private List<BakedQuad> expectedRows(Direction side, int upper, int phase) {
+        var originals = books.get(side).books();
+        int lower = Synapheia.lowerRow(upper, phase);
+        var result = new ArrayList<BakedQuad>(68);
+        for (var quad : originals[upper].model().getQuads(null, null, Random.create(0))) {
+            if (Float.intBitsToFloat(quad.getVertexData()[1]) > .5f) result.add(quad);
+        }
+        for (var quad : originals[lower].model().getQuads(null, null, Random.create(0))) {
+            if (Float.intBitsToFloat(quad.getVertexData()[1]) < .5f) result.add(quad);
+        }
+        return result;
+    }
+
+    private void checkBook(QuadView q, BakedQuad original, int mask) {
+        // Main volumes retain every original X/Z coordinate and UV, including at both joined ends.
         int[] vertices = original.getVertexData();
         assertEquals(original.getFace(), q.lightFace());
         for (int i = 0; i < 4; i++) {
-            float x = Float.intBitsToFloat(vertices[8 * i]);
-            float z = Float.intBitsToFloat(vertices[8 * i + 2]);
-            float width = (Synapheia.u(front, x, z) * 64 - 3) / 58;
-            assertEquals(left + width * (right - left), Synapheia.u(front, q.x(i), q.z(i)) * 64, .0001);
-            assertEquals(front.getAxis() == Direction.Axis.X ? x : z,
-                    front.getAxis() == Direction.Axis.X ? q.x(i) : q.z(i));
-            assertEquals(Float.intBitsToFloat(vertices[8 * i + 1]), q.y(i));
+            float y = Float.intBitsToFloat(vertices[8 * i + 1]);
+            if ((mask & BELOW) != 0 && y <= 31 / 64f) y -= 2 / 64f;
+            assertEquals(Float.intBitsToFloat(vertices[8 * i]), q.x(i));
+            assertEquals(y, q.y(i));
+            assertEquals(Float.intBitsToFloat(vertices[8 * i + 2]), q.z(i));
             assertEquals(Float.intBitsToFloat(vertices[8 * i + 4]), q.u(i));
             assertEquals(Float.intBitsToFloat(vertices[8 * i + 5]), q.v(i));
+        }
+    }
+
+    // Compare both the spines and the page tops across the world boundary, to 1/16 of one texel.
+    private record Edge(int binding, Direction face, int depth, int y, int u, int v) {}
+
+    private void checkJoint(QuadView q, BlockPos pos, Direction front, int slot, int mask,
+                            Map<Direction, Set<Edge>> edges) {
+        boolean alongX = front.getAxis() == Direction.Axis.Z;
+        for (int i = 0; i < 4; i++) {
+            int across = Math.round(Synapheia.u(front, q.x(i), q.z(i)) * 1024);
+            assertTrue(across <= 3 * 16 || across >= 61 * 16);
+            if (across != 0 && across != 1024) continue;
+            var side = across == 0 ? front.rotateYClockwise() : front.rotateYCounterclockwise();
+            float depth = alongX ? q.z(i) : q.x(i);
+            var outward = alongX ? (depth < .5 ? Direction.NORTH : Direction.SOUTH)
+                    : (depth < .5 ? Direction.WEST : Direction.EAST);
+            assertTrue(q.lightFace() == outward || q.lightFace() == Direction.UP);
+            BlockPos anchor = side.getDirection() == Direction.AxisDirection.NEGATIVE ? pos.offset(side) : pos;
+            int design = Synapheia.joint(anchor.getX(), anchor.getY(), anchor.getZ()).outward(outward);
+            assertEquals(design, (slot - 48) / 12);
+            jointDesigns.add(design);
+            int height = Math.round(1024 * q.y(i));
+            assertTrue(height >= 33 * 16 || height <= 31 * 16);
+            if (q.lightFace() == outward && height < 10 * 16) assertEquals((mask & BELOW) != 0 ? 16 : 48, height);
+            edges.computeIfAbsent(side, unused -> new HashSet<>()).add(new Edge(slot, q.lightFace(),
+                    Math.round(depth * 1024), height, Math.round((q.u(i) * SLOTS - slot) * 1024), Math.round(q.v(i) * 1024)));
         }
     }
 
@@ -182,8 +298,8 @@ class BookshelfPreviewTest {
                 var a = bake("books/0", facing, front);
                 var b = bake("books/1", facing.getOpposite(), back);
                 var shelf = new BookshelfModel(frame, facing, null, null,
-                        new BookshelfModel.Books[]{BookshelfModel.Books.bake(a, facing, null)},
-                        new BookshelfModel.Books[]{null, BookshelfModel.Books.bake(b, facing.getOpposite(), null)});
+                        new BookshelfModel.Bank(new BookshelfModel.Books[]{BookshelfModel.Books.bake(a, null)}, null, null),
+                        new BookshelfModel.Bank(new BookshelfModel.Books[]{null, BookshelfModel.Books.bake(b, null)}, null, null));
                 assertTrue(shelf.isVanillaAdapter());
                 Random random = Random.create(0);
                 for (int i = 0; i <= ModelHelper.NULL_FACE_ID; i++) {
@@ -202,6 +318,10 @@ class BookshelfPreviewTest {
     }
 
     private BakedModel bake(String path, Direction facing, Sprite sprite) {
+        return bake(path, facing, sprite, ignored -> sprite);
+    }
+
+    private BakedModel bake(String path, Direction facing, Sprite sprite, Function<String, Sprite> resolve) {
         var id = new Identifier("oikos", "block/" + path);
         var model = read(id);
         model.setParents(BookshelfPreviewTest::read);
@@ -217,7 +337,8 @@ class BookshelfPreviewTest {
             element.faces.forEach((side, face) -> {
                 var list = face.cullFace == null ? free :
                         culled.get(Direction.transform(rotation.getRotation().getMatrix(), face.cullFace));
-                list.add(factory.bake(element.from, element.to, face, sprite, side, rotation,
+                var texture = resolve.apply(model.resolveSprite(face.textureId).getTextureId().getPath());
+                list.add(factory.bake(element.from, element.to, face, texture, side, rotation,
                         element.rotation, element.shade, id));
             });
         }

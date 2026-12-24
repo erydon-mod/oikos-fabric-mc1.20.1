@@ -1,4 +1,5 @@
-"""Orthographic design proofs of the shipped Minecraft elements, with studio lighting."""
+"""Orthographic design proofs of the shipped Minecraft elements."""
+from functools import cache
 from math import cos, radians, sin
 import json
 from pathlib import Path
@@ -13,6 +14,7 @@ OUT = Path(__file__).resolve().parents[1]/"docs"
 PAPER, INK, COPPER = "#f6f2e9", "#302a24", "#885c36"
 
 
+@cache
 def resource(key):
     return json.loads((ASSETS/"models/block"/(key+".json")).read_text(encoding="utf8"))
 
@@ -21,6 +23,7 @@ def texture(key):
     return np.array(Image.open(ASSETS/"textures/block"/(key+".png")), dtype=float)
 
 
+@cache
 def material(key):
     return tuple(texture(key+suffix) for suffix in ("", "_s", "_n"))
 
@@ -30,9 +33,9 @@ def studio(maps, face, tx, ty, lx, ly, lz, light):
     address = ty.astype(int).clip(0, 63), tx.astype(int).clip(0, 63)
     color, spec, normal = (image[address] for image in maps)
     gloss = spec[:, 0] / 255
-    metal = spec[:, 1] == 231
-    tint = np.where(metal[:, None], color / 255, np.array((1., .96, .87)))
-    fresnel = np.where(metal, .74, spec[:, 1] / 255)
+    # Leave reflections on gold leaf to the in-game shader.
+    tint = np.array((1., .96, .87))
+    fresnel = np.where(spec[:, 1] == 231, 0., spec[:, 1] / 255)
     nx, ny = (normal[:, :2].T-128) / 128
     # A long rectangular window reflected in the upper left of the case.
     location = {"up": (lx-.63*lz+5)/64, "west": (lz+.25*ly-9)/64,
@@ -44,12 +47,13 @@ def studio(maps, face, tx, ty, lx, ly, lz, light):
     return (color+190*tint*shine[:, None])*np.asarray(light).reshape(-1, 1)
 
 
-def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0):
+def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, reverse=False, lower=None):
     """Depth-test the three visible orientations using their actual UV rectangles."""
     cabinet = resource("bookshelf")
-    books = resource(f"books/{layout}")
+    upper_books = resource(f"books/{layout}")["elements"]
+    lower_books = resource(f"books/{layout if lower is None else lower}")["elements"]
     x, y, z = position
-    phases = {"north": (-x-1, -y), "up": (x, z), "west": (z, -y)}
+    phases = {"north": (x if reverse else -x-1, -y), "up": (x, z), "west": (z, -y)}
     boards = {f: material(f"{wood}/{(v%6)*6+u%6}") for f, (u, v) in phases.items()}
     art = {f"#b{i}": material(f"leather/{i}") for i in range(len(BOOKS))}
     lo, hi = (0 if joins & 1 else 3), (64 if joins & 2 else 61)
@@ -59,13 +63,24 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0):
     w, h = np.ceil(size*np.sum(abs(basis[:2]), axis=1)).astype(int)+2
     pixels = np.zeros((h, w, 4), dtype=np.uint8)
     depth = np.full((h, w), -np.inf)
-    for e in cabinet["elements"] + books["elements"]:
+    elements = cabinet["elements"] + [e for e in upper_books if e["from"][1] > 8]
+    elements.extend(e for e in lower_books if e["from"][1] < 8)
+    for flag, end in ((1, "left"), (2, "right")):
+        if joins & flag:
+            lesser = x - int((end == "right") != reverse)
+            variant = pair(lesser, y ^ 0x7813, z)[int(reverse)]
+            elements.extend(resource(f"join/{variant}_{end}")["elements"])
+    top = 63 if joins & 4 else 61
+    bottom_board = 1 if joins & 8 else 3
+    edges = {3: bottom_board, 61: top}
+    for e in elements:
         x0, y0, z0 = np.array(e["from"])*4
         x1, y1, z1 = np.array(e["to"])*4
         left, right = 64-x1, 64-x0
-        if joins and "north" in e["faces"] and e["faces"]["north"]["texture"] != "#wood":
-            left = lo + (left-3)*(hi-lo)/58
-            right = lo + (right-3)*(hi-lo)/58
+        if next(iter(e["faces"].values()))["texture"] == "#wood":
+            y0, y1 = edges.get(y0, y0), edges.get(y1, y1)
+        elif y1 <= 31:
+            y0, y1 = y0+bottom_board-3, y1+bottom_board-3
         for face, data in e["faces"].items():
             if data.get("tintindex", 0) & joins:
                 continue
@@ -109,7 +124,7 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0):
             light = {"north": 1.09, "west": .84, "up": 1.21}[face]
             inside = not is_wood or (face=="up" and y1<64) or (face=="west" and right<64) or (face=="north" and z0>0)
             if inside:
-                ceiling = np.where(ly>31, 61, 30)
+                ceiling = np.where(ly>32, top, 31)
                 cut = ceiling-ly
                 if lo:
                     cut = np.minimum(cut, lx-lo)
@@ -120,14 +135,21 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0):
                 if is_wood and face == "north":
                     light *= .55
             elif face == "north":
-                edge = np.minimum.reduce([ly, 64-ly, abs(ly-30), abs(ly-61)])
+                edge = np.minimum(abs(ly-31), abs(ly-top))
+                if not joins & 4:
+                    edge = np.minimum(edge, 64-ly)
+                if not joins & 8:
+                    edge = np.minimum(edge, ly)
                 if lo:
                     edge = np.minimum(edge, lx)
                 if hi < 64:
                     edge = np.minimum(edge, 64-lx)
                 light = light + .18*np.exp(-edge/.42)
             target = pixels[t:bottom, l:r]
-            color = studio(tex, face, tx, ty, lx, ly, lz, light)
+            if pitch or yaw:
+                color = studio(tex, face, tx, ty, lx, ly, lz, light)
+            else:
+                color = tex[0][ty.astype(int), tx.astype(int)]*np.asarray(light).reshape(-1, 1)
             target[visible, :3] = np.clip(color, 0, 255)
             target[visible, 3] = 255
     return Image.fromarray(pixels)
@@ -148,34 +170,36 @@ def put(canvas, image, x, y):
 
 
 def proof():
-    page = Image.new("RGB", (1680, 1080), PAPER)
+    page = Image.new("RGB", (1680, 1110), PAPER)
     draw = ImageDraw.Draw(page)
     draw.text((70, 36), "E R Y D O N    /    O I K O S", fill=COPPER, font=font(23))
     draw.text((67, 75), "The leather-bound bookshelf", fill=INK, font=font(53, True))
     draw.text((1608, 115), "64×     /     Double-sided     /     Design study", fill=COPPER, font=font(23), anchor="rs")
     draw.line((70, 162, 1610, 162), fill="#cdbba6", width=2)
     for i, wood in enumerate(WOODS):
-        x = 313 + i*527
+        x = 443 + i*794
         layer = Image.new("L", page.size)
-        ImageDraw.Draw(layer).ellipse((x-206, 596, x+200, 683), 92)
+        ImageDraw.Draw(layer).ellipse((x-240, 630, x+230, 733), 92)
         page.paste("#593825", mask=layer.filter(ImageFilter.GaussianBlur(25)))
-        view = render(wood, (0, 4, 10)[i], 714, 23, 16)
-        put(page, view.resize((view.width//2, view.height//2), Image.Resampling.LANCZOS), x, 211)
-        draw.text((x, 704), "Polished "+wood, fill=INK, font=font(31, True), anchor="mt")
-    draw.line((70, 779, 1610, 779), fill="#cdbba6", width=2)
+        view = render(wood, (0, 10)[i], 820, 23, 16)
+        put(page, view.resize((view.width//2, view.height//2), Image.Resampling.LANCZOS), x, 191)
+        draw.text((x, 767), "Polished "+wood, fill=INK, font=font(31, True), anchor="mt")
+    draw.line((70, 831, 1610, 831), fill="#cdbba6", width=2)
     for i, book in enumerate(BOOKS):
         x = 133 + i*128
-        spine = Image.fromarray(texture(f"leather/{i}").astype(np.uint8)[:book.height, :book.width])
-        spine = spine.resize((book.width*7, book.height*7), Image.Resampling.NEAREST)
-        page.paste(spine, (x-spine.width//2, 994-spine.height))
-        draw.text((x, 1013), book.name, fill=INK, font=font(21), anchor="mt")
+        sheet = material(f"leather/{i}")[0].astype(np.uint8)
+        for offset, u in enumerate((0, 48)):
+            spine = Image.fromarray(sheet[:book.height, u:u+book.width])
+            spine = spine.resize((book.width*6, book.height*6), Image.Resampling.NEAREST)
+            page.paste(spine, (x+3 if offset else x-3-spine.width, 1020-spine.height))
+        draw.text((x, 1040), book.name, fill=INK, font=font(21), anchor="mt")
     page.save(OUT/"bookshelf.png")
 
 
 def selections():
     page = Image.new("RGB", (1520, 1222), PAPER)
     draw = ImageDraw.Draw(page)
-    draw.text((58, 36), "Oikos    /    The twelve shelf arrangements", font=font(39, True), fill=INK)
+    draw.text((58, 36), "Oikos    /    Twelve of the 72 shelf arrangements", font=font(39, True), fill=INK)
     for i in range(12):
         x, y = 220 + (i % 4)*360, 121 + (i//4)*362
         view = render("walnut", i, 616, 0, 0, (i%4, 2-i//4, 0))
@@ -195,6 +219,23 @@ def pair(x, y, z):
     return base + slot%6, base + (slot%6 + 1 + slot//6)%6
 
 
+def bank(wood, width, height, reverse=False):
+    """North-facing blocks at X 11 onward, Y 64 upward, Z 3. Look from either side."""
+    panel = Image.new("RGB", (width*256, height*256))
+    for column in range(width):
+        for row in range(height):
+            x = 11+column if reverse else 10+width-column
+            y, z = 63+height-row, 3
+            design = pair(x, y, z)[int(reverse)]
+            lower = design//6*6 + (design+x+2*y+z) % 6
+            joins = (column>0) + 2*(column+1<width) + 4*(row>0) + 8*(row+1<height)
+            view = render(wood, design, 256, 0, 0, (x, y, z), joins, reverse, lower)
+            tile = view.crop((1, 1, 257, 257))
+            assert tile.getchannel("A").getextrema() == (255, 255)
+            panel.paste(tile, (column*256, row*256))
+    return panel
+
+
 def wall():
     assert pair(4, -12, 7) == (9, 8)
     assert pair(-17, 64, -1) == (5, 4)
@@ -205,18 +246,14 @@ def wall():
     for side, label in enumerate(("Front", "Reverse")):
         left = 58+816*side
         draw.text((left, 132), label, font=font(27, True), fill=COPPER)
-        for column in range(3):
-            for row in range(2):
-                # This location displays all twelve designs across the two sides.
-                x = 11+column if side else 13-column
-                y, z = 65-row, 3
-                design = pair(x, y, z)[side]
-                # Viewed from the south, the horizontal tile coordinate is +x.
-                pos = (-x-1 if side else x, y, z)
-                view = render("walnut", design, 512, 0, 0, pos, joins=(2, 3, 1)[column])
-                panel = view.crop((1, 1, 513, 513)).resize((256, 256), Image.Resampling.LANCZOS)
-                page.paste(panel, (left+column*256, 194+row*256))
+        page.paste(bank("walnut", 3, 2, bool(side)), (left, 194))
     page.save(OUT/"library.png")
+    page = Image.new("RGB", (1664, 978), PAPER)
+    draw = ImageDraw.Draw(page)
+    draw.text((64, 44), "Oikos    /    The walnut library", font=font(44, True), fill=INK)
+    draw.text((1600, 81), "Six blocks wide     /     Three high", fill=COPPER, font=font(24), anchor="rs")
+    page.paste(bank("walnut", 6, 3), (64, 146))
+    page.save(OUT/"bookwall.png")
 
 
 if __name__ == "__main__":

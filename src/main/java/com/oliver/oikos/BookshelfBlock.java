@@ -17,7 +17,7 @@ import net.minecraft.world.BlockView;
 public final class BookshelfBlock extends HorizontalFacingBlock {
     private static final VoxelShape BOARDS = VoxelShapes.union(
             Block.createCuboidShape(0, 0, 0, 16, 0.75, 16),
-            Block.createCuboidShape(0, 7.5, 0, 16, 8.5, 16),
+            Block.createCuboidShape(0, 7.75, 0, 16, 8.25, 16),
             Block.createCuboidShape(0, 15.25, 0, 16, 16, 16));
     private static final VoxelShape NORTH_SOUTH = VoxelShapes.union(BOARDS,
             Block.createCuboidShape(0, 0, 0, 0.75, 16, 16),

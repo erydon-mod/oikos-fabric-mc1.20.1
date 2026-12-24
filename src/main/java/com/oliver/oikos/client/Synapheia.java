@@ -59,7 +59,33 @@ final class Synapheia {
         return PAIRS[pool][Integer.remainderUnsigned(hash, PAIRS[pool].length)];
     }
 
-    record BookPair(int front, int back) {}
+    // Shift within the same staggered pool using the six-cell grid. Moving two
+    // or four cells along any axis changes this phase, so a whole bay cannot
+    // repeat within six blocks even if the hash picks the same top row again.
+    static int rowPhase(int x, int y, int z) {
+        return Math.floorMod(x + 2 * y + z, POOL_SIZE);
+    }
+
+    static int lowerRow(int upper, int phase) {
+        int shifted = upper + phase;
+        return shifted % POOL_SIZE + (upper < POOL_SIZE ? 0 : POOL_SIZE);
+    }
+
+    record BookPair(int front, int back) {
+        int outward(Direction face) {
+            return switch (face) {
+                case NORTH, WEST -> front;
+                case SOUTH, EAST -> back;
+                default -> throw new IllegalArgumentException("Book spines face horizontally");
+            };
+        }
+    }
+
+    // The lesser X/Z block owns a seam. The two halves use the world face rather than
+    // the facing of either block, so turning one block cannot mismatch the bindings.
+    static BookPair joint(int x, int y, int z) {
+        return books(x, y ^ 0x7813, z);
+    }
 
     private static BookPair[][] pairs() {
         BookPair[][] pairs = new BookPair[2][POOL_SIZE * (POOL_SIZE - 1)];
