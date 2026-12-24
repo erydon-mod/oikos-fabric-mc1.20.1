@@ -6,16 +6,16 @@ from materials import BOOKS
 ROWS = (
     ("0031a52948",    "7484611a23"),
     ("3a6073b22",     "8548[920]11"),
-    ("[9364]26745",   "78601411a9"),
+    ("[9364]26745",   "78601111a9"),
     ("48b8251661",    "1a0021a935"),
-    ("941370025",     "4422[9301]a5"),
+    ("941700725",     "4422[9301]a5"),
     ("a14b728803",    "6918b6305"),
     ("5bb3160842",    "47[6028]61a"),
     ("97604211a5",    "3304121a24"),
-    ("89007[325]",    "2a1bb12864"),
-    ("121294741b",    "5973aa8360"),
+    ("89337[325]",    "2a1bb12864"),
+    ("121294741b",    "597aaa8360"),
     ("6a37448265",    "[967]a80b44"),
-    ("2b41167345",    "45a0138972"),
+    ("2b41167345",    "45a3338972"),
 )
 DIRECTIONS = ("north", "east", "south", "west")
 
@@ -131,7 +131,8 @@ def row(spec, y, seed):
     second = breaks[(seed+len(breaks)//2) % len(breaks)]
     x = 3
     books = []
-    used = {}
+    # When shelved together, the numbered oxblood pair reads I, II.
+    used = {0: False} if "00" in spec else {}
 
     def treatment(index):
         use = used.get(index, (seed*7 + index*3 + len(books)//2) % 5 < 2)

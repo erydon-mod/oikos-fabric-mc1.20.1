@@ -15,7 +15,7 @@ Look for **ERYDON Oikos** or **Functional Blocks** in Creative. Search for `book
 
 Both finishes count towards enchanting power. The books are decorative. There is no book storage or crafting recipe in this first version. An axe mines the shelf quickly and it drops intact.
 
-The [shelf arrangements](docs/arrangements.png) combine individual 3D books. Each of the twelve binding designs has a companion volume with different tooling, raised bands and title labels. Some volumes lie flat, exposing their decorated covers. A block keeps its arrangement when you reload the world. Reversing its facing swaps the two main book selections.
+The [shelf arrangements](docs/arrangements.png) mix individual 3D books with short runs of matching volumes. Look for the numbered oxblood pair, the blind-stamped vine on tobacco leather and the crescent on espresso. Each of the twelve designs has a companion binding. Some volumes lie flat, exposing their decorated covers. A block keeps its arrangement when you reload the world. Reversing its facing swaps the two main book selections.
 
 Place matching shelves side by side to build [one continuous case](docs/bookwall.png). Individual books span the joins, even if you place some shelves from the other side. The outer frame is three pixels thick at 64×. Each inner shelf is two pixels thick, including where blocks stack. Break the row and the exposed ends regain their uprights. A change of wood, a corner or a step in the shelf height keeps a solid end where the cases meet.
 
@@ -45,7 +45,7 @@ Each wood starts as one continuous 384×384 grain map cut into 36 tiles. The wor
 
 Each join uses one shared Synapheia selection for both faces. The two neighbours draw matching halves of a book within their own block boundaries. The page edges and spine meet at the same texture coordinates. Upper rows are baked once and lower rows have two heights. The two removable panels use temporary tint indices 1 and 2 in the placed template. The renderer removes these markers from the finished geometry. The inventory template is unmarked.
 
-The case uses 28 quads alone, 21 at the end of a run and 14 in the middle. The two main book selections together use 119–133 quads. Each open end adds 12 quads for the shared books across both faces. A fully occluded bank on a standalone case can be skipped. Joined cases keep both banks visible from adjacent openings.
+The case uses 28 quads alone, 21 at the end of a run and 14 in the middle. The two main book selections together use 118–133 quads. Each open end adds 12 quads for the shared books across both faces. A fully occluded bank on a standalone case can be skipped. Joined cases keep both banks visible from adjacent openings.
 
 ## Development
 

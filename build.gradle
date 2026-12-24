@@ -43,6 +43,8 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 tasks.named('processResources') {
+    // Synced worktrees can retain empty texture folders after a finish is retired.
+    includeEmptyDirs = false
     def metadata = [
         version: project.version.toString(),
         minecraft_version: minecraft_version,
@@ -70,6 +72,7 @@ tasks.named('test') {
 }
 
 tasks.named('jar') {
+    includeEmptyDirs = false
     from('LICENSE', 'THIRD_PARTY_NOTICES.md')
     from('LICENSES') { into 'LICENSES' }
 }

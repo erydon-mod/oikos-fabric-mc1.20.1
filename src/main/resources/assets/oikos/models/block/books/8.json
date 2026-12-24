@@ -1,7 +1,6 @@
 {
   "parent": "minecraft:block/block",
   "textures": {
-    "b0": "oikos:block/leather/0",
     "b1": "oikos:block/leather/1",
     "b2": "oikos:block/leather/2",
     "b3": "oikos:block/leather/3",
@@ -13,7 +12,7 @@
     "b9": "oikos:block/leather/9",
     "b10": "oikos:block/leather/10",
     "b11": "oikos:block/leather/11",
-    "particle": "oikos:block/leather/0"
+    "particle": "oikos:block/leather/1"
   },
   "elements": [
     {
@@ -120,30 +119,30 @@
       "from": [
         10.5,
         8.25,
-        1.0
+        0.75
       ],
       "to": [
         12.0,
-        14.5,
+        14.75,
         6.0
       ],
       "faces": {
         "north": {
-          "texture": "#b0",
+          "texture": "#b3",
           "uv": [
             0.0,
             0.0,
             1.5,
-            6.25
+            6.5
           ]
         },
         "up": {
-          "texture": "#b0",
+          "texture": "#b3",
           "uv": [
             0.0,
             8.0,
             1.5,
-            13.0
+            13.25
           ]
         }
       }
@@ -152,39 +151,39 @@
       "from": [
         9.0,
         8.25,
-        1.0
+        0.75
       ],
       "to": [
         10.5,
-        14.5,
+        14.75,
         6.0
       ],
       "faces": {
         "north": {
-          "texture": "#b0",
+          "texture": "#b3",
           "uv": [
             12.0,
             0.0,
             13.5,
-            6.25
+            6.5
           ]
         },
         "up": {
-          "texture": "#b0",
+          "texture": "#b3",
           "uv": [
             12.0,
             8.0,
             13.5,
-            13.0
+            13.25
           ]
         },
         "west": {
-          "texture": "#b0",
+          "texture": "#b3",
           "uv": [
             4.0,
             8.0,
-            9.0,
-            14.25
+            9.25,
+            14.5
           ]
         }
       }
