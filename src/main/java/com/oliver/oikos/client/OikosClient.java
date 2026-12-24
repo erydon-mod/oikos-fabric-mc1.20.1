@@ -27,7 +27,7 @@ public final class OikosClient implements ClientModInitializer {
     }
 
     private static void registerModels(ModelLoadingPlugin.Context context) {
-        // These caches belong to this reload. All woods share the same 48 rotated book models.
+        // Each reload shares the 48 rotated book models and their four widths across all woods.
         Map<Direction, BookshelfModel.Books[]> books = new ConcurrentHashMap<>();
         Map<String, Sprite[]> tiles = new ConcurrentHashMap<>();
         Renderer renderer = RendererAccess.INSTANCE.getRenderer();
@@ -78,7 +78,7 @@ public final class OikosClient implements ClientModInitializer {
     private static BookshelfModel.Books[] bakeBooks(Direction side, Baker baker, Renderer renderer) {
         BookshelfModel.Books[] books = new BookshelfModel.Books[Synapheia.LAYOUTS];
         for (int i = 0; i < books.length; i++) {
-            books[i] = BookshelfModel.Books.bake(baker.bake(bookId(i), rotation(side)), renderer);
+            books[i] = BookshelfModel.Books.bake(baker.bake(bookId(i), rotation(side)), side, renderer);
         }
         return books;
     }

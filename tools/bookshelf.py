@@ -4,18 +4,18 @@ from materials import BOOKS
 # Two rows per selection, top first. Runs of volumes and small horizontal stacks
 # are intentional. No runtime layout generation or random blockstate variants.
 ROWS = (
-    ("0031855994",    "74422611a3"),
-    ("33a776220",     "8584[920]11"),
-    ("[6934]5511a",   "086671114a"),
-    ("488b125661",    "1100aa2935"),
-    ("977330045",     "4422[3091]55"),
-    ("2144b77880",    "699116335"),
-    ("556bb33180",    "4a[6208]677"),
-    ("17a0966a15",    "3300112244"),
-    ("89007[325]",    "2a1128bb64"),
-    ("1122997441",    "580333aa76"),
-    ("63a7455264",    "[976]a88044"),
-    ("2bb1167345",    "45a0933778"),
+    ("0031a52948",    "7484611a23"),
+    ("3a6073b22",     "8548[920]11"),
+    ("[9364]26745",   "78601411a9"),
+    ("48b8251661",    "1a0021a935"),
+    ("941370025",     "4422[9301]a5"),
+    ("a14b728803",    "6918b6305"),
+    ("5bb3160842",    "47[6028]61a"),
+    ("97604211a5",    "3304121a24"),
+    ("89007[325]",    "2a1bb12864"),
+    ("121294741b",    "5973aa8360"),
+    ("6a37448265",    "[967]a80b44"),
+    ("2b41167345",    "45a0138972"),
 )
 DIRECTIONS = ("north", "east", "south", "west")
 
@@ -28,26 +28,29 @@ def box(x, y, z, w, h, d, faces):
     return {"from": units((64-x-w, y, z)), "to": units((64-x, y+h, z+d)), "faces": faces}
 
 
-def cabinet():
-    def wood(x, y, z, w, h, d, faces, outer=""):
+def cabinet(placed=True):
+    def wood(x, y, z, w, h, d, faces, outer="", end=0):
         return box(x, y, z, w, h, d, {
-            face: {"texture": "#wood", **({"cullface": face} if face in outer.split() else {})}
+            face: {"texture": "#wood", **({"cullface": face} if face in outer.split() else {}),
+                   **({"tintindex": end} if placed and end else {})}
             for face in faces.split()
         })
 
-    # One quad per outer panel. Each inner shelf is closed at the back by the
-    # same solid centre divider. Exclude all permanently buried end faces.
-    panels = "up down west east"
+    # Boards span the entire run. The model loader consumes the two tint
+    # indices as end-panel identifiers before the renderer sees the quads.
     rim = "north south"
-    return [
-        wood(0, 0, 0, 64, 64, 64, panels, panels),
-        wood(0, 0, 0, 3, 64, 64, "north south west", rim),
-        wood(61, 0, 0, 3, 64, 64, "north south east", rim),
-        wood(3, 0, 0, 58, 3, 64, "north south up", rim),
-        wood(3, 30, 0, 58, 4, 64, "north south up down", rim),
-        wood(3, 61, 0, 58, 3, 64, "north south down", rim),
-        wood(3, 3, 30, 58, 58, 4, rim),
+    elements = [
+        wood(0, 0, 0, 64, 64, 64, "up down", "up down"),
+        wood(0, 0, 0, 64, 3, 64, "north south up", rim),
+        wood(0, 30, 0, 64, 4, 64, "north south up down", rim),
+        wood(0, 61, 0, 64, 3, 64, "north south down", rim),
+        wood(0, 3, 30, 64, 58, 4, rim),
     ]
+    for x, end, outer, inner in ((0, 1, "east", "west"), (61, 2, "west", "east")):
+        elements.append(wood(x, 0, 0, 3, 64, 64, outer, outer, end))
+        for y in (3, 34):
+            elements.append(wood(x, y, 0, 3, 27, 64, f"north south {inner}", rim, end))
+    return elements
 
 
 def bindings(elements):
@@ -91,8 +94,9 @@ def row(spec, y, seed):
     # A shelf of books pushed back against the same line keeps matching
     # volumes together, without needing hidden geometry between each pair.
     breaks = [i for i in range(1, len(groups)) if groups[i] != groups[i-1]]
-    split = breaks[seed % len(breaks)]
-    gap = (58-sum(spans))/3
+    spare = 58-sum(spans)
+    split = breaks[seed % len(breaks)] if spare > 2 else None
+    gap = spare/(3 if split else 2)
     x = 3+gap
     books = []
     for i, group in enumerate(groups):
@@ -105,7 +109,9 @@ def row(spec, y, seed):
                 idx = int(c, 16)
                 b = BOOKS[idx]
                 dx = (spans[i]-b.height)/2
-                book = volume(idx, offset+dx, bottom, 5+j%2, True)
+                # Centre the stack in both axes. Larger books support the
+                # smaller ones and fully buried undersides can be discarded.
+                book = volume(idx, offset+dx, bottom, 16-b.depth/2, True)
                 # The upper book rests on the lower one. An overhanging
                 # cover needs its underside, even when the gap is tiny.
                 if j:
@@ -122,10 +128,7 @@ def row(spec, y, seed):
     # completely. Preserve the visible sliver of every protruding cover.
     for book in books:
         a, b = book["from"], book["to"]
-        if a[0] == .75:
-            book["faces"].pop("west", None)
-        if b[0] == 15.25:
-            book["faces"].pop("east", None)
+        # Even the two outer covers can be exposed when the end panels join.
         for other in books:
             if book is other:
                 continue

@@ -1,0 +1,11 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:filter",
+      "pattern": {
+        "namespace": "^oikos$",
+        "path": "^block/(walnut|mahogany|oak|leather)/[0-9]+_(n|s)$"
+      }
+    }
+  ]
+}

@@ -38,7 +38,7 @@ def veneer(wood):
     fine = 3.7*noise(60, N) + 3.2*noise(15, 254) + 3.6*noise(N, N)
     pores = np.maximum(0, noise(122, N)-1.04)
     if wood == "walnut":
-        base = (112, 65, 40)
+        base = (61, 36, 23)
         heart = np.sqrt(.04 + (1-np.cos(4*t+.56*np.sin(2*x))) + .63*(1-np.cos(2*x+y)))
         ring = 53*heart + 1.2*noise(3, 8)
         curl = np.sin(ring + .25*np.sin(ring*2))
@@ -46,7 +46,7 @@ def veneer(wood):
                  - 12*np.maximum(0, curl)**6 + 3*np.sin(2.2*ring)
                  + 5*np.sin(7*heart) + fine - 13*pores)
     elif wood == "mahogany":
-        base = (133, 53, 34)
+        base = (74, 46, 25)
         grain = y + .36*warp + .054*np.sin(2*x+y)
         stripe = 21*grain + .7*np.sin(4*x+2*y)
         sheen = np.sin(8*grain+2*np.cos(x-y)) * np.sin(2*x+.7*np.sin(y))
@@ -60,7 +60,17 @@ def veneer(wood):
         rays = np.maximum(0, noise(38, 208)-1.4)
         value = (10*np.cos(5*t) + 6*noise(4, 13) - 16*early**5
                  + 5*np.sin(2*ring) + 17*rays + fine - (12 + 30*early)*pores)
-    return rgb(base + value[:, :, None] * (1.04, .87, .61))
+    contrast = {"walnut": .65, "mahogany": .76, "oak": 1.0}[wood]
+    diffuse = rgb(base + contrast * value[:, :, None] * (1.04, .87, .61))
+    # Compute the relief on the uncut torus so that neighbouring tiles share
+    # their derivatives, including at the 6x6 repeat boundary.
+    spec = np.full((N, N, 4), (198, 10, 4, 255), dtype=float)
+    spec[:, :, 0] = np.clip(198 + .32*value - 5*pores, 166, 217)
+    normal = np.full((N, N, 4), (128, 128, 255, 255), dtype=float)
+    for channel, axis in enumerate((1, 0)):
+        slope = np.roll(value, 1, axis=axis)-np.roll(value, -1, axis=axis)
+        normal[:, :, channel] += np.clip(.11*slope, -6, 6)
+    return {"": diffuse, "_s": rgb(spec), "_n": rgb(normal)}
 
 
 @dataclass(frozen=True)
@@ -71,85 +81,176 @@ class Binding:
     height: int
     depth: int
     ribs: tuple
-    label: str
-    stamp: str
+    # Tuples of (y, pixel pattern). Each pattern is centred on the spine.
+    # # is gold leaf, + is a blind stamp, ! a light inlay, * a dark onlay,
+    # r dyed red leather, and . leaves the grain exposed.
+    ornaments: tuple
+    device: str
 
 
-# One texel is 1/64 of a block. Each entry is an authored binding, not a tint.
+# The twelve spines are drawn individually on the native texel grid. A volume's
+# largest motif is repeated on the cover for books laid flat.
 BOOKS = (
-    Binding("Oxblood",  "932d28", 6, 25, 20, (2, 9, 19, 22), "351e18", "lozenge"),
-    Binding("Malachite","275246", 5, 22, 17, (1, 4, 12, 19), "792c1a", "bud"),
-    Binding("Saddle",   "a85b29", 7, 24, 19, (2, 10, 17, 21), "42221b", "star"),
-    Binding("Indigo",   "293c63", 6, 26, 21, (1, 3, 12, 22, 24), "762621", "fleuron"),
-    Binding("Umber",    "61311d", 4, 19, 16, (2, 8, 16), "974727", "dots"),
-    Binding("Honey",    "c28643", 5, 21, 16, (2, 11, 18), "583723", "lozenge"),
-    Binding("Cordovan", "59202b", 8, 25, 20, (1, 4, 11, 19, 22), "27221e", "star"),
-    Binding("Peacock",  "1e545e", 6, 23, 19, (1, 9, 18, 21), "342122", "bud"),
-    Binding("Olive",    "626034", 5, 24, 18, (2, 10, 20, 22), "66301d", "fleuron"),
-    Binding("Ebony",    "352e2a", 7, 26, 22, (1, 4, 13, 21, 24), "873320", "lozenge"),
-    Binding("Russet",   "aa442a", 4, 22, 15, (2, 5, 12, 19), "4f231a", "dots"),
-    Binding("Aubergine","623147", 6, 20, 16, (1, 8, 17), "362232", "star"),
+    Binding("Oxblood", "862621", 6, 25, 20, (2, 10, 19, 22), (
+        (2, "####"),
+        (4, "#**#/*##*/*##*/#**#/****"),
+        (10, "####"),
+        (13, ".##./#..#/.##."),
+        (19, "####/..../..../####"),
+    ), "..#../.###./##.##/.###./..#.."),
+    Binding("Malachite", "245847", 5, 24, 17, (1, 21), (
+        (2, ".#./#.#/.#./.#./##./.#./.##/.#./##./.#./.##/.#./##./.#./.##/.#./.#."),
+        (20, "###"),
+    ), "..#../.#.#./..#../###../..###/.##../..#.."),
+    Binding("Saddle", "b9743b", 7, 24, 19, (3, 18, 21), (
+        (0, "*******/*******/+#####+"),
+        (5, "+++++/+!!!+/+!*!+/+***+/+!*!+/+!*!+/+++++"),
+        (14, "#.+.#/.#+#./..#.."),
+        (20, "*******/+#...#+/*******/*******"),
+    ), "..#../.#.#./#...#/#####/#...#/#...#"),
+    Binding("Indigo", "27334f", 6, 26, 21, (23,), (
+        (1, "#..#/...."),
+        (4, "..##/.##./.##./..##"),
+        (10, "#.../...#/..../.#../###./.#../..../...#/#..."),
+        (22, "####"),
+        (24, ".##."),
+    ), "#.....#/...#.../...#.../.#####./...#.../...#.../#.....#"),
+    Binding("Umber", "633522", 4, 17, 16, (2, 5, 11, 14), (
+        (6, "rr/rr/##/rr/rr"),
+        (13, "++"),
+    ), "#...#/.#.#./..#../.#.#./#...#"),
+    Binding("Buff", "d3b17a", 5, 23, 16, (1, 12, 20), (
+        (2, "rrrrr/r#r#r/r#r#r/r#r#r/rr#rr/rrrrr"),
+        (9, "+.+/.+./+.+"),
+        (16, "..*/.*./*.."),
+        (20, "rrrrr"),
+    ), "#...#/#...#/#...#/.#.#./..#.."),
+    Binding("Cordovan", "591d2c", 8, 25, 20, (2, 20), (
+        (1, "######"),
+        (3, "#....#/.#..#./..##.."),
+        (7, "#.##.#/######/....../.####./.#..#./.#..#./.#..#./..##.."),
+        (16, "..##../.#..#./#....#"),
+        (20, "######/....../.####."),
+    ), "#..#..#/.#####./......./.#####./.##.##./.#...#./.##.##./..###../...#..."),
+    Binding("Peacock", "21545a", 6, 21, 19, (), (
+        (1, "#..#/#..#/####/#..#/#..#/.##./.##./.++./.++./.++./.++./.++./.++./.##./.##./#..#/#..#/####/#..#"),
+    ), "#..#..#/.#.#.#./..###../...#.../..###../.#.#.#./#..#..#"),
+    Binding("Olive", "797545", 5, 20, 18, (2, 16), (
+        (1, "###"),
+        (4, ".+./+.+/.+./+.+/.+./+.+/.+."),
+        (12, "!!!/!*!/!*!/!*!/!!!"),
+        (18, ".#."),
+    ), "..#../.#.#./#...#/.#.#./..#.."),
+    Binding("Ebony", "302821", 7, 26, 22, (1, 7, 18, 24), (
+        (1, "#####/...../#.#.#/#.#.#/.#.#./..#.."),
+        (8, "rrrrr/r#r#r/r#r#r/r#r#r/rrrrr"),
+        (14, "..#../.###./#.#.#/..#.."),
+        (19, "+++++/+...+/+.#.+/+...+/+++++"),
+    ), "#.#.#/#.#.#/#.#.#/#.#.#/#.#.#"),
+    Binding("Russet", "ad4224", 4, 22, 15, (3, 17), (
+        (0, "****/****/****"),
+        (5, "#./.#/../!./../.!/../!./../.!/../#."),
+        (18, "****/*##*/****/****"),
+    ), ".#.#./#...#/.#.#./..#../.#.#./#...#/.#.#."),
+    Binding("Aubergine", "58334b", 6, 18, 16, (7, 14), (
+        (1, "#..#/.##./#..#/.##./#..#"),
+        (8, "!!!!/!**!/!!!!/!**!/!!!!"),
+        (15, ".##./#..#"),
+    ), "##.##/#.#.#/.#.#./#.#.#/##.##"),
 )
-STAMPS = {
-    "lozenge": (".#.", "#.#", ".#."),
-    "bud":     ("#.#", ".#.", ".#."),
-    "star":    (".#.", "###", ".#."),
-    "fleuron": ("#.#", ".#.", "#.#"),
-    "dots":    ("##", "..", "##"),
-}
+
+
+def pattern(rows):
+    lines = rows.split("/")
+    assert len({len(line) for line in lines}) == 1
+    return np.array([list(line) for line in lines])
 
 
 def leather(index):
-    """Spine at (0,0), tooled cover at (16,0) and page head at (0,32)."""
+    """Spine at (0,0), cover at (16,0), and pages at (0,32). All UVs are in texels."""
     b = BOOKS[index]
     w, h, d = b.width, b.height, b.depth
     rng = np.random.default_rng(8000+index)
     pigment = np.array(tuple(bytes.fromhex(b.color)), dtype=float)
-    leather = np.full((64, 64, 3), pigment) + rng.normal(0, 5.5, (64, 64, 1))
-    gold = np.array([241., 188., 98.]) if index % 3 != 1 else np.array([219., 168., 86.])
-    spine = leather[:h, :w]
-    # Rounded binding with a dark joint at each edge and off-centre reflection.
+    grain = rng.normal(0, 1, (64, 64))
+    diffuse = pigment + 5.5*grain[:, :, None]
+    spec = np.full((64, 64, 4), (113, 9, 14, 255), dtype=float)
+    spec[:, :, 0] = np.clip(108 + (index % 4)*5 + 7*grain, 85, 144)
+    normal = np.full((64, 64, 4), (128, 128, 255, 255), dtype=float)
+    normal[:, :, :2] += rng.normal(0, 1.25, (64, 64, 2))
+    ink = np.full((64, 64), ".", dtype="U1")
+
+    # Broad highlights follow the spine's rounded cross-section. Relief stays
+    # in the normal channels so a shader cannot displace the tiny UV islands.
+    spine = diffuse[:h, :w]
     u = np.linspace(0, 1, w)
-    roll = .53 + .65*np.sin(u*np.pi)**.56 - .18*u
+    roll = .54 + .61*np.sin(u*np.pi)**.58 - .14*u
     spine *= roll[None, :, None]
-    spine[:, 1] += (27, 18, 12)
-    spine[0] += 24
+    spine[:, 1] += (18, 12, 9)
+    spine[0] += 22
     spine[-1] *= .6
-    first = next(r for r in b.ribs if r >= 8)
-    start = max(r for r in b.ribs if r < first) + 1
-    spine[start:first, 1:-1] = tuple(bytes.fromhex(b.label))
-    for row in (start+1, first-2):
-        spine[row, 1:-1] = gold * rng.uniform(.62, 1.06, (w-2, 1))
-    if first-start >= 6:
-        spine[first-3, w//2-1:w//2+1] = gold*.78
-    for n, r in enumerate(b.ribs):
+    normal[:h, :w, 0] += (u-.5)*61
+    for r in b.ribs:
+        spine[r] *= 1.28
         spine[r+1] *= .56
-        spine[r] *= 1.24
-        if (n+index) % 4 != 3 or w > 5:
-            spine[r, 1:-1] = gold * roll[1:-1, None] * rng.uniform(.82, 1.02)
-    stamp = STAMPS[b.stamp]
-    top = (first + b.ribs[b.ribs.index(first)+1]) // 2 - 1
-    for j, line in enumerate(stamp):
-        for k, ch in enumerate(line):
-            if ch == "#":
-                spine[top+j, (w-len(line))//2+k] = gold*rng.uniform(.72, 1.05)
-    # Board, hinge and double ruled border.
-    cover = leather[:h, 16:16+d]
+        normal[r-1, :w, 1] -= 11
+        normal[r+1, :w, 1] += 11
+    for row, stamp in b.ornaments:
+        mask = pattern(stamp)
+        rows, cols = mask.shape
+        assert row+rows <= h and cols <= w, b.name
+        left = (w-cols)//2
+        ink[row:row+rows, left:left+cols] = mask
+
+    cover = diffuse[:h, 16:16+d]
     cover[:, 1] *= .52
     cover[:, 2] += (20, 15, 8)
     cover[[0, -1]] *= .67
     cover[:, -1] *= .67
-    cover[[2, -3], 3:-2] = gold*.7
-    cover[2:-2, [3, -3]] = gold*.7
-    cover[h//2-2:h//2+3, d//2] = gold*.8
-    cover[h//2, d//2-2:d//2+3] = gold*.8
-    # Visible ends of the leaves, framed by a slightly overhanging cover.
-    pages = leather[32:32+d, :w]
-    pages[1:-1, 1:-1] = (201, 165, 112) + rng.normal(0, 14, (1, w-2, 1))
-    pages[1, 1:-1] *= .70
-    pages[-2, 1:-1] *= .77
-    # Padding limits bleed when the atlas builds lower mip levels.
-    for x, y, a, c in ((0, 0, w, h), (16, 0, d, h), (0, 32, w, d)):
-        leather[y:y+c, x+a:x+a+4] = leather[y:y+c, x+a-1:x+a]
-        leather[y+c:y+c+4, x:x+a+4] = leather[y+c-1:y+c, x:x+a+4]
-    return rgb(leather)
+    motif = pattern(b.device)
+    rows, cols = motif.shape
+    x0, y0 = 16+(d-cols)//2+1, (h-rows)//2
+    ink[y0:y0+rows, x0:x0+cols] = motif
+    border = ink[:h, 16:16+d]
+    if index in (0, 2, 6, 7, 9):
+        border[[2, -3], 3:-2] = "#"
+        border[2:-2, [3, -3]] = "#"
+    elif index in (1, 3, 8, 11):
+        for y in (2, h-5):
+            for x in (3, d-6):
+                border[y:y+3, x:x+3] = pattern(".#./#.#/.#.")
+    else:
+        border[[2, -3], 3:-2] = "+"
+        border[2:-2, [3, -3]] = "+"
+
+    # One mask drives both the inlay colour and the LabPBR material.
+    diffuse[ink == "+"] *= .54
+    for code, color in (("*", (54, 30, 21)), ("!", (219, 188, 134)), ("r", (116, 28, 20))):
+        mask = ink == code
+        diffuse[mask] = color + grain[mask, None]*5
+    foil = ink == "#"
+    light = rng.uniform(.72, 1.04, (64, 64))
+    light[:h, :w] *= .4 + .6*roll
+    diffuse[foil] = np.array((245., 192., 96.))*light[foil, None]
+    spec[foil] = (231, 231, 0, 255)
+    spec[ink == "+", 0] *= .72
+    for channel, axis in enumerate((1, 0)):
+        emboss = foil.astype(float) - (ink == "+")*.7
+        normal[:, :, channel] += 5*(np.roll(emboss, 1, axis) - np.roll(emboss, -1, axis))
+
+    # Matte leaves are separate from the leather boards and the gilding.
+    paper = (201, 165, 112) if index % 3 else (216, 189, 142)
+    pages = diffuse[33:31+d, 1:w-1]
+    pages[:] = paper + rng.normal(0, 12, (1, w-2, 1))
+    pages[[0, -1]] *= .72
+    spec[33:31+d, 1:w-1] = (36, 6, 36, 255)
+    normal[33:31+d, 1:w-1] = (128, 128, 255, 255)
+
+    # Replicate edge texels across the padding so colour and materials stay
+    # registered through the game's lower atlas mip levels.
+    maps = {"": diffuse, "_s": spec, "_n": normal}
+    for image in maps.values():
+        for x, y, a, c in ((0, 0, w, h), (16, 0, d, h), (0, 32, w, d)):
+            image[y:y+c, x+a:x+a+4] = image[y:y+c, x+a-1:x+a]
+            image[y+c:y+c+4, x:x+a+4] = image[y+c-1:y+c, x:x+a+4]
+    return {key: rgb(image) for key, image in maps.items()}

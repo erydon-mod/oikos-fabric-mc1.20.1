@@ -21,14 +21,38 @@ def texture(key):
     return np.array(Image.open(ASSETS/"textures/block"/(key+".png")), dtype=float)
 
 
-def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0)):
+def material(key):
+    return tuple(texture(key+suffix) for suffix in ("", "_s", "_n"))
+
+
+def studio(maps, face, tx, ty, lx, ly, lz, light):
+    """Softbox study using the shipped material channels, independent of a shader preset."""
+    address = ty.astype(int).clip(0, 63), tx.astype(int).clip(0, 63)
+    color, spec, normal = (image[address] for image in maps)
+    gloss = spec[:, 0] / 255
+    metal = spec[:, 1] == 231
+    tint = np.where(metal[:, None], color / 255, np.array((1., .96, .87)))
+    fresnel = np.where(metal, .74, spec[:, 1] / 255)
+    nx, ny = (normal[:, :2].T-128) / 128
+    # A long rectangular window reflected in the upper left of the case.
+    location = {"up": (lx-.63*lz+5)/64, "west": (lz+.25*ly-9)/64,
+                "north": (lx+.44*ly-31)/64}[face]
+    spread = .07 + .52*(1-gloss)
+    falloff = np.exp(-((location+1.8*nx-.75*ny)/spread)**2)
+    energy = {"north": .65, "up": 2.25, "west": 1.05}[face]
+    shine = np.sqrt(fresnel)*gloss*energy*(.07+.52*falloff)
+    return (color+190*tint*shine[:, None])*np.asarray(light).reshape(-1, 1)
+
+
+def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0):
     """Depth-test the three visible orientations using their actual UV rectangles."""
     cabinet = resource("bookshelf")
     books = resource(f"books/{layout}")
     x, y, z = position
     phases = {"north": (-x-1, -y), "up": (x, z), "west": (z, -y)}
-    boards = {f: texture(f"{wood}/{(v%6)*6+u%6}") for f, (u, v) in phases.items()}
-    art = {f"#b{i}": texture(f"leather/{i}") for i in range(len(BOOKS))}
+    boards = {f: material(f"{wood}/{(v%6)*6+u%6}") for f, (u, v) in phases.items()}
+    art = {f"#b{i}": material(f"leather/{i}") for i in range(len(BOOKS))}
+    lo, hi = (0 if joins & 1 else 3), (64 if joins & 2 else 61)
     a, b = radians(yaw), radians(pitch)
     ca, sa, cb, sb = cos(a), sin(a), cos(b), sin(b)
     basis = np.array([[ca, 0, sa], [sa*sb, -cb, -ca*sb], [sa*cb, sb, -ca*cb]])
@@ -39,7 +63,12 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0)):
         x0, y0, z0 = np.array(e["from"])*4
         x1, y1, z1 = np.array(e["to"])*4
         left, right = 64-x1, 64-x0
+        if joins and "north" in e["faces"] and e["faces"]["north"]["texture"] != "#wood":
+            left = lo + (left-3)*(hi-lo)/58
+            right = lo + (right-3)*(hi-lo)/58
         for face, data in e["faces"].items():
+            if data.get("tintindex", 0) & joins:
+                continue
             if face == "north":
                 start = (left, y1, z0)
                 axes = ((right-left, 0, 0), (0, y0-y1, 0))
@@ -77,20 +106,29 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0)):
                     s, q = q, 1-s
                 p0, p1, p2, p3 = np.array(data["uv"])*4
                 tx, ty = p0+(p2-p0)*s, p1+(p3-p1)*q
-            color = tex[ty.astype(int).clip(0, 63), tx.astype(int).clip(0, 63)]
             light = {"north": 1.09, "west": .84, "up": 1.21}[face]
             inside = not is_wood or (face=="up" and y1<64) or (face=="west" and right<64) or (face=="north" and z0>0)
             if inside:
                 ceiling = np.where(ly>31, 61, 30)
-                cut = np.minimum.reduce([lx-3, 61-lx, ceiling-ly]).clip(0)
+                cut = ceiling-ly
+                if lo:
+                    cut = np.minimum(cut, lx-lo)
+                if hi < 64:
+                    cut = np.minimum(cut, hi-lx)
+                cut = cut.clip(0)
                 light = light*(1-.47*np.exp(-cut/2.3))*np.exp(-.026*(lz-4))
                 if is_wood and face == "north":
                     light *= .55
             elif face == "north":
-                edge = np.minimum.reduce([lx, 64-lx, ly, 64-ly, abs(ly-30), abs(ly-61)])
+                edge = np.minimum.reduce([ly, 64-ly, abs(ly-30), abs(ly-61)])
+                if lo:
+                    edge = np.minimum(edge, lx)
+                if hi < 64:
+                    edge = np.minimum(edge, 64-lx)
                 light = light + .18*np.exp(-edge/.42)
             target = pixels[t:bottom, l:r]
-            target[visible, :3] = np.clip(color*np.asarray(light).reshape(-1, 1), 0, 255)
+            color = studio(tex, face, tx, ty, lx, ly, lz, light)
+            target[visible, :3] = np.clip(color, 0, 255)
             target[visible, 3] = 255
     return Image.fromarray(pixels)
 
@@ -175,7 +213,7 @@ def wall():
                 design = pair(x, y, z)[side]
                 # Viewed from the south, the horizontal tile coordinate is +x.
                 pos = (-x-1 if side else x, y, z)
-                view = render("walnut", design, 512, 0, 0, pos)
+                view = render("walnut", design, 512, 0, 0, pos, joins=(2, 3, 1)[column])
                 panel = view.crop((1, 1, 513, 513)).resize((256, 256), Image.Resampling.LANCZOS)
                 page.paste(panel, (left+column*256, 194+row*256))
     page.save(OUT/"library.png")

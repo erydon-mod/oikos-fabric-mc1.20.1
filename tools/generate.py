@@ -16,10 +16,11 @@ def write(path, obj):
         out.write("\n")
 
 
-def art(folder, index, image):
-    path = ASSETS / "textures/block" / folder / f"{index}.png"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    image.save(path)
+def art(folder, index, maps):
+    directory = ASSETS / "textures/block" / folder
+    directory.mkdir(parents=True, exist_ok=True)
+    for suffix, image in maps.items():
+        image.save(directory / f"{index}{suffix}.png")
 
 
 def model(name, parent, textures, elements=None):
@@ -38,7 +39,7 @@ def generate():
         textures["particle"] = next(iter(textures.values()))
         model(f"block/books/{i}", "minecraft:block/block", textures, books)
     model("block/bookshelf", "minecraft:block/block", {"particle": "#wood"}, cabinet())
-    item = cabinet() + layout(0) + list(reverse(layout(1)))
+    item = cabinet(placed=False) + layout(0) + list(reverse(layout(1)))
     model("block/leather_bookshelf_inventory", "minecraft:block/block",
           {"particle": "#wood", **bindings(item)}, item)
     ids = []
@@ -46,7 +47,7 @@ def generate():
         plank = veneer(wood)
         for i in range(36):
             x, y = i % 6 * 64, i // 6 * 64
-            art(wood, i, plank.crop((x, y, x+64, y+64)))
+            art(wood, i, {key: image.crop((x, y, x+64, y+64)) for key, image in plank.items()})
         name = f"{wood}_leather_bookshelf"
         bid = f"oikos:{name}"
         ids.append(bid)
