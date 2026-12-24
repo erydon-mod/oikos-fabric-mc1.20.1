@@ -48,15 +48,17 @@ def studio(maps, face, tx, ty, lx, ly, lz, light):
 
 
 def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, reverse=False, lower=None,
-           *, narrow=0, opening=False, handle=False, hinge=None):
+           *, narrow=0, opening=False, handle=False, hinge=None, study=None):
     """Depth-test the three visible orientations using their actual UV rectangles."""
     cabinet = resource("bookshelf")
-    upper_books = resource(f"books/{layout}")["elements"]
-    lower_books = resource(f"books/{layout if lower is None else lower}")["elements"]
+    def volumes(number):
+        return resource(f"books/{number}")["elements"] if study is None else study.layouts[number]
+    upper_books = volumes(layout)
+    lower_books = volumes(layout if lower is None else lower)
     x, y, z = position
     phases = {"north": (x if reverse else -x-1, -y), "up": (x, z), "west": (z, -y), "east": (-z-1, -y)}
     boards = {f: material(f"{wood}/{(v%6)*6+u%6}") for f, (u, v) in phases.items()}
-    art = {f"#b{i}": material(f"leather/{i}") for i in range(len(BOOKS))}
+    art = {f"#b{i}": material(f"leather/{i}") for i in range(len(BOOKS))} if study is None else dict(study.art)
     if handle:
         art["#pull"] = material("door_pull")
     lo, hi = (0 if joins & 1 else 3), (64 if joins & 2 else 61)
@@ -289,7 +291,7 @@ def pair(x, y, z):
     return base + slot%6, base + (slot%6 + 1 + slot//6)%6
 
 
-def bank(wood, width, height, reverse=False):
+def bank(wood, width, height, reverse=False, *, study=None):
     """North-facing blocks at X 11 onward, Y 64 upward, Z 3. Look from either side."""
     panel = Image.new("RGB", (width*256, height*256))
     for column in range(width):
@@ -299,7 +301,7 @@ def bank(wood, width, height, reverse=False):
             design = pair(x, y, z)[int(reverse)]
             lower = design//6*6 + (design+x+2*y+z) % 6
             joins = (column>0) + 2*(column+1<width) + 4*(row>0) + 8*(row+1<height)
-            view = render(wood, design, 256, 0, 0, (x, y, z), joins, reverse, lower)
+            view = render(wood, design, 256, 0, 0, (x, y, z), joins, reverse, lower, study=study)
             tile = view.crop((1, 1, 257, 257))
             assert tile.getchannel("A").getextrema() == (255, 255)
             panel.paste(tile, (column*256, row*256))
