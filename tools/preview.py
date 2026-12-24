@@ -1,4 +1,4 @@
-"""Orthographic design proofs of the shipped Minecraft elements."""
+"""Design proofs of the shipped Minecraft elements, including the hinged leaves."""
 from functools import cache
 from math import cos, radians, sin
 import json
@@ -48,13 +48,13 @@ def studio(maps, face, tx, ty, lx, ly, lz, light):
 
 
 def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, reverse=False, lower=None,
-           *, narrow=0, opening=False, handle=False):
+           *, narrow=0, opening=False, handle=False, hinge=None):
     """Depth-test the three visible orientations using their actual UV rectangles."""
     cabinet = resource("bookshelf")
     upper_books = resource(f"books/{layout}")["elements"]
     lower_books = resource(f"books/{layout if lower is None else lower}")["elements"]
     x, y, z = position
-    phases = {"north": (x if reverse else -x-1, -y), "up": (x, z), "west": (z, -y)}
+    phases = {"north": (x if reverse else -x-1, -y), "up": (x, z), "west": (z, -y), "east": (-z-1, -y)}
     boards = {f: material(f"{wood}/{(v%6)*6+u%6}") for f, (u, v) in phases.items()}
     art = {f"#b{i}": material(f"leather/{i}") for i in range(len(BOOKS))}
     if handle:
@@ -64,6 +64,21 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
     ca, sa, cb, sb = cos(a), sin(a), cos(b), sin(b)
     basis = np.array([[ca, 0, sa], [sa*sb, -cb, -ca*sb], [sa*cb, sb, -ca*cb]])
     w, h = np.ceil(size*np.sum(abs(basis[:2]), axis=1)).astype(int)+2
+    if hinge is not None:
+        right_leaf, span, eye_height = hinge
+        split = span == 1
+        width = 29 if split else 61
+        sign = -1 if right_leaf else 1
+        yaw = sign * (74 if split else 60)
+        ca, sa = cos(radians(yaw)), sin(radians(yaw))
+        basis = np.array([[ca, 0, sa], [0, -1, 0], [sa, 0, -ca]])
+        pivot = (61 - ca*width if right_leaf else 3) - sa*16
+        w = h = 2*size+2
+        # Perspective projected onto the plane of the shelf fronts.
+        focus = 1+size//2 + size*np.array([1-span/2 if right_leaf else span/2, 1-eye_height])
+        camera = 5.0*size
+        zoff = ca*16 + (width*abs(sa) if right_leaf else 0)
+        hi = width - 3
     pixels = np.zeros((h, w, 4), dtype=np.uint8)
     depth = np.full((h, w), -np.inf)
     if opening:
@@ -86,6 +101,21 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
         x1, y1, z1 = np.array(e["to"])*4
         left, right = 64-x1, 64-x0
         first = next(iter(e["faces"].values()))
+        s0, s1 = 0, 1
+        if hinge is not None:
+            z0, z1 = z0/4, z1/4
+            if first["texture"] == "#wood":
+                left = left if left <= 32 else left-64+width
+                right = right if right <= 32 else right-64+width
+            else:
+                low = 32 if split and right_leaf else 3
+                high = 32 if split and not right_leaf else 61
+                if left >= high or right <= low:
+                    continue
+                s0, s1 = max(0, (low-left)/(right-left)), min(1, (high-left)/(right-left))
+                factor = (width-6)/(high-low)
+                left = 3 + (max(low, left)-low)*factor
+                right = 3 + (min(high, right)-low)*factor
         if opening and first.get("tintindex") in (1, 2):
             y0, y1 = (0 if joins & 8 else 3), (64 if joins & 4 else 61)
         elif not opening and first["texture"] == "#wood":
@@ -98,23 +128,46 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
             if face == "north":
                 start = (left, y1, z0)
                 axes = ((right-left, 0, 0), (0, y0-y1, 0))
-            elif face == "west" and yaw:
+            elif face == "west" and yaw > 0:
                 start = (right, y1, z0)
                 axes = ((0, 0, z1-z0), (0, y0-y1, 0))
-            elif face == "up" and pitch:
+            elif face == "east" and yaw < 0:
+                start = (left, y1, z1)
+                axes = ((0, 0, z0-z1), (0, y0-y1, 0))
+            elif face == "up" and (pitch or (hinge is not None and y1 < 64*eye_height)):
+                if y1 == 64 and joins & 4:
+                    continue
                 start = (right, y1, z0)
                 axes = ((left-right, 0, 0), (0, 0, z1-z0))
+            elif face == "down" and hinge is not None and y0 > 64*eye_height:
+                if y0 == 0 and joins & 8:
+                    continue
+                start = (right, y0, z1)
+                axes = ((left-right, 0, 0), (0, 0, z0-z1))
             else:
                 continue
-            origin = basis @ (np.array(start)-32) * size/64 + (w/2, h/2, 0)
+            if hinge is None:
+                origin = basis @ (np.array(start)-32) * size/64 + (w/2, h/2, 0)
+            else:
+                origin = basis @ np.array(start) * size/64 + (1+size//2+pivot*size/64, 1+size*1.5, zoff*size/64)
             u, v = np.array(axes) @ basis.T * size/64
             corners = np.array([origin, origin+u, origin+v, origin+u+v])
+            if hinge is not None:
+                corners[:, :2] = focus + (corners[:, :2]-focus)/(1-corners[:, 2:]/camera)
             l, t = np.floor(corners.min(axis=0)[:2]).astype(int)
             r, bottom = np.ceil(corners.max(axis=0)[:2]).astype(int)
             j, i = np.mgrid[t:bottom, l:r] + .5
-            inv = np.linalg.inv(np.column_stack((u[:2], v[:2])))
-            s = inv[0, 0]*(i-origin[0])+inv[0, 1]*(j-origin[1])
-            q = inv[1, 0]*(i-origin[0])+inv[1, 1]*(j-origin[1])
+            if hinge is None:
+                inv = np.linalg.inv(np.column_stack((u[:2], v[:2])))
+                s = inv[0, 0]*(i-origin[0])+inv[0, 1]*(j-origin[1])
+                q = inv[1, 0]*(i-origin[0])+inv[1, 1]*(j-origin[1])
+            else:
+                dx, dy = (i-focus[0])/camera, (j-focus[1])/camera
+                ux, uy = u[0]+dx*u[2], u[1]+dy*u[2]
+                vx, vy = v[0]+dx*v[2], v[1]+dy*v[2]
+                rx, ry = i-origin[0]-dx*origin[2], j-origin[1]-dy*origin[2]
+                det = ux*vy-uy*vx
+                s, q = (rx*vy-ry*vx)/det, (ry*ux-rx*uy)/det
             d = origin[2]+s*u[2]+q*v[2]
             visible = (s>=0)&(s<1)&(q>=0)&(q<1)&(d>depth[t:bottom, l:r])
             if not np.any(visible):
@@ -124,16 +177,25 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
             lx, ly, lz = [start[k]+s*axes[0][k]+q*axes[1][k] for k in range(3)]
             is_wood = data["texture"] == "#wood"
             if is_wood:
-                tex = boards[face]
-                tx, ty = {"north": (lx, 64-ly), "west": (lz, 64-ly), "up": (64-lx, lz)}[face]
+                tex = boards["up" if face == "down" else face]
+                tx, ty = {"north": (lx if hinge is None else lx+64-width, 64-ly),
+                          "west": (lz, 64-ly), "east": (64-lz, 64-ly), "up": (64-lx, lz),
+                          "down": (width-lx if hinge is not None else 64-lx, 64-lz)}[face]
             else:
                 tex = art[data["texture"]]
+                if face in ("up", "down") and hinge is not None:
+                    s = 1-s1+(s1-s0)*s
+                elif face == "north":
+                    s = s0+(s1-s0)*s
                 for _ in range(data.get("rotation", 0)//90):
                     s, q = q, 1-s
                 p0, p1, p2, p3 = np.array(data["uv"])*4
                 tx, ty = p0+(p2-p0)*s, p1+(p3-p1)*q
-            light = {"north": 1.09, "west": .84, "up": 1.21}[face]
+            light = {"north": 1.09, "west": .84, "east": .84, "up": 1.21, "down": .66}[face]
             inside = not is_wood or (face=="up" and y1<64) or (face=="west" and right<64) or (face=="north" and z0>0)
+            if hinge is not None:
+                inside = not is_wood or (face=="west" and right<width) or (face=="east" and left>0) or (face=="north" and z0>0)
+                light *= 1.04 if face == "north" else 1.19
             if data["texture"] == "#pull":
                 light = 1.05
             elif inside:
@@ -159,10 +221,10 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
                     edge = np.minimum(edge, 64-lx)
                 light = light + .18*np.exp(-edge/.42)
             target = pixels[t:bottom, l:r]
-            if pitch or yaw:
+            if (pitch or yaw) and hinge is None:
                 color = studio(tex, face, tx, ty, lx, ly, lz, light)
             else:
-                color = tex[0][ty.astype(int), tx.astype(int)]*np.asarray(light).reshape(-1, 1)
+                color = tex[0][ty.astype(int).clip(0, 63), tx.astype(int).clip(0, 63)]*np.asarray(light).reshape(-1, 1)
             target[visible, :3] = np.clip(color, 0, 255)
             target[visible, 3] = 255
     return Image.fromarray(pixels)
@@ -271,7 +333,7 @@ def wall():
 
 def door_wall(wood, width, height, span, rise, opened, scale):
     """Show the same north-facing wall before and after the panel retracts."""
-    page = Image.new("RGBA", (width*scale, height*scale))
+    page = Image.new("RGBA", (width*scale, height*scale+scale//3))
     first, start = (width-span)//2, height-rise
 
     def door(i, j):
@@ -298,6 +360,17 @@ def door_wall(wood, width, height, span, rise, opened, scale):
             view = render(wood, a, scale, 0, 0, (x, y, z), joins, False, b,
                           narrow=narrow, opening=opening, handle=pull)
             page.paste(view.crop((1, 1, scale+1, scale+1)), (i*scale, j*scale))
+    if opened:
+        for right in (False, True):
+            i = first+span-1 if right else first
+            for j in range(start, height):
+                x, y, z = 10+width-i, 63+height-j, 3
+                a = pair(x, y, z)[0]
+                b = a//6*6 + (a+x+2*y+z) % 6
+                joins = 4*(j>start) + 8*(j+1<height)
+                leaf = render(wood, a, scale, 0, 0, (x, y, z), joins, False, b,
+                              hinge=(right, span, 1.19-(height-j-1)))
+                page.alpha_composite(leaf, (i*scale-scale//2-1, j*scale-scale//2-1))
     return page
 
 
@@ -329,7 +402,7 @@ def passage(wood, width, height, scale):
 
 def secret():
     scale = 192
-    page = Image.new("RGB", (1700, 895), PAPER)
+    page = Image.new("RGB", (1700, 947), PAPER)
     draw = ImageDraw.Draw(page)
     draw.text((58, 34), "E R Y D O N    /    O I K O S", font=font(21), fill=COPPER)
     draw.text((56, 73), "The hidden bookshelf door", font=font(46, True), fill=INK)
@@ -338,12 +411,13 @@ def secret():
     for i, title in enumerate(("Closed", "Open")):
         left, top = 58+i*816, 230
         draw.text((left, 170), title, fill=INK, font=font(29, True))
-        panel = door_wall("walnut", 4, 3, 2, 2, bool(i), scale)
+        panel = door_wall("walnut", 4, 3, 2, 2, bool(i), scale*2)
+        panel = panel.resize((panel.width//2, panel.height//2), Image.Resampling.LANCZOS)
         if i:
             page.paste(passage("walnut", 2, 2, scale), (left+scale, top+scale))
         page.paste(panel, (left, top), panel)
-        hint = "Use any door section to open." if not i else "Use the frame or the brass pull to close."
-        draw.text((left, 825), hint, font=font(22), fill=COPPER)
+        hint = "Use any door section to open." if not i else "Each hinged bookcase is 25 cm deep."
+        draw.text((left, 876), hint, font=font(22), fill=COPPER)
     page.save(OUT/"hidden-door.png")
 
 

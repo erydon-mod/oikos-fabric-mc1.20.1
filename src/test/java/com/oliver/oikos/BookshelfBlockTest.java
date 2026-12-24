@@ -49,12 +49,13 @@ class BookshelfBlockTest {
             var door = registered(wood + "_leather_bookshelf_door", BookshelfDoorBlock.class);
             assertTrue(door.matches(shelf));
             assertEquals(4, shelf.getStateManager().getStates().size());
-            assertEquals(8, door.getStateManager().getStates().size());
+            assertEquals(16, door.getStateManager().getStates().size());
             for (var block : List.of(shelf, door)) {
                 for (Direction player : Direction.Type.HORIZONTAL) {
                     var placed = block.placedFacing(player);
                     assertEquals(player.getOpposite(), placed.get(FACING));
                     assertFalse(BookshelfDoorBlock.isOpen(placed));
+                    if (block == door) assertFalse(placed.get(BookshelfDoorBlock.SWING_BACK));
                 }
                 for (var state : block.getStateManager().getStates()) {
                     var facing = state.get(FACING);

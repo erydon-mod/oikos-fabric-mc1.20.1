@@ -96,10 +96,12 @@ class BookshelfModelTest {
         var pull = new Identifier("oikos", "block/door_pull");
         try (var reader = reader("/assets/oikos/blockstates/" + shelf + "_door.json")) {
             var states = ModelVariantMap.fromJson(new ModelVariantMap.DeserializationContext(), reader);
-            assertEquals(8, states.getVariantMap().size());
+            assertEquals(16, states.getVariantMap().size());
             for (Direction facing : Direction.Type.HORIZONTAL) {
                 for (boolean open : List.of(false, true)) {
-                    var variants = states.getVariant("facing=" + facing.asString() + ",open=" + open).getVariants();
+                    String key = "facing=" + facing.asString() + ",open=" + open;
+                    var variants = states.getVariant(key + ",swing_back=false").getVariants();
+                    assertEquals(variants, states.getVariant(key + ",swing_back=true").getVariants());
                     assertEquals(1, variants.size());
                     var variant = variants.get(0);
                     assertEquals(new Identifier("oikos", "block/" + shelf + (open ? "_door_open" : "")),

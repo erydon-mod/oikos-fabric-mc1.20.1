@@ -90,8 +90,10 @@ def generate():
         model("item/" + door, "oikos:block/leather_bookshelf_door_inventory", texture)
         states = {}
         for facing, case in variants.items():
-            states[facing+",open=false"] = case
-            states[facing+",open=true"] = {"model": case["model"]+"_door_open", "y": case["y"]}
+            for swing in ("false", "true"):
+                states[f"{facing},open=false,swing_back={swing}"] = case
+                states[f"{facing},open=true,swing_back={swing}"] = {
+                    "model": case["model"]+"_door_open", "y": case["y"]}
         doors.append(register(door, states))
     for tag in ("minecraft/tags/blocks/mineable/axe", "oikos/tags/blocks/bookshelves",
                 "oikos/tags/items/bookshelves"):

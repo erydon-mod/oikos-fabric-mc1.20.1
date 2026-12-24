@@ -34,6 +34,8 @@ public final class OikosClient implements ClientModInitializer {
         Map<String, Sprite[]> tiles = new ConcurrentHashMap<>();
         record Case(String wood, Direction facing) {}
         Map<Case, BookshelfModel> closed = new ConcurrentHashMap<>();
+        Map<Case, OpenDoorModel> open = new ConcurrentHashMap<>();
+        Map<String, DoorLeaves> leaves = new ConcurrentHashMap<>();
         Map<Direction, BakedModel> pulls = new ConcurrentHashMap<>();
         Renderer renderer = RendererAccess.INSTANCE.getRenderer();
         context.addModels(PULL, jointId(Synapheia.LAYOUTS, "left"), jointId(Synapheia.LAYOUTS, "right"));
@@ -58,8 +60,15 @@ public final class OikosClient implements ClientModInitializer {
             Sprite[] grain = tiles.computeIfAbsent(wood, key -> loadTiles(key, bake.textureGetter()));
             BakedModel pull = pulls.computeIfAbsent(OpenDoorModel.canonical(front),
                     axis -> bake.baker().bake(PULL, rotation(axis)));
-            if (door && id.getVariant().endsWith(",open=true")) {
-                return new OpenDoorModel(model, front, renderer, grain, pull);
+            if (door && id.getVariant().contains(",open=true")) {
+                return open.computeIfAbsent(new Case(wood, front), key -> {
+                    DoorLeaves panels = renderer == null ? null : leaves.computeIfAbsent(wood, species ->
+                            new DoorLeaves(bake.baker().bake(new Identifier(Oikos.MOD_ID, "block/" + species + SUFFIX),
+                                    ModelRotation.X0_Y0), renderer, grain,
+                                    books.computeIfAbsent(Direction.NORTH, side -> bakeBooks(side, bake.baker(), renderer)),
+                                    books.computeIfAbsent(Direction.SOUTH, side -> bakeBooks(side, bake.baker(), renderer))));
+                    return new OpenDoorModel(model, front, renderer, grain, pull, panels);
+                });
             }
             // A closed door uses the very same cabinet and book meshes as the shelf.
             return closed.computeIfAbsent(new Case(wood, front), key -> new BookshelfModel(model, front, renderer, grain,

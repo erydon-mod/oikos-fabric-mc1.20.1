@@ -1,6 +1,7 @@
 package com.oliver.oikos.client;
 
 import com.oliver.oikos.BookshelfDoorBlock;
+import com.oliver.oikos.DoorSwing;
 import net.fabricmc.fabric.api.renderer.v1.Renderer;
 import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
 import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
@@ -263,7 +264,7 @@ final class BookshelfModel extends ForwardingBakedModel {
         return index == LEFT || index == RIGHT || index == ABOVE || index == BELOW ? index : 0;
     }
 
-    private record Panel(int end, Mesh[][] heights) {}
+    record Panel(int end, Mesh[][] heights) {}
 
     record Panels(Direction face, Panel[] parts) {
         void emit(QuadEmitter out, int tile, int joins) {
@@ -299,6 +300,10 @@ final class BookshelfModel extends ForwardingBakedModel {
     // Split only where the set of neighbours affecting a surface changes. A fixed
     // panel has one mesh per tile, even though it appears in all 16 join patterns.
     static Panels[] bakeCabinet(BakedModel frame, Renderer renderer, Sprite[] tiles, boolean opening) {
+        return bakeCabinet(frame, renderer, tiles, opening, null);
+    }
+
+    static Panels[] bakeCabinet(BakedModel frame, Renderer renderer, Sprite[] tiles, boolean opening, DoorSwing leaf) {
         record Group(int end, int edges) {}
         Panels[] panels = new Panels[FACES.length];
         RenderMaterial material = material(frame, renderer);
@@ -321,7 +326,8 @@ final class BookshelfModel extends ForwardingBakedModel {
                 Mesh[][] heights = new Mesh[4][];
                 for (int i = 0; i < heights.length; i++) {
                     int active = i & (group.edges >> 2);
-                    heights[i] = active == i ? bakePanel(surfaces, i << 2, tiles, material, builder, opening ? 3/64f : STEP)
+                    heights[i] = active == i ? bakePanel(surfaces, i << 2, tiles, material, builder,
+                            opening ? 3/64f : STEP, leaf)
                             : heights[active];
                 }
                 parts.add(new Panel(group.end, heights));
@@ -334,7 +340,7 @@ final class BookshelfModel extends ForwardingBakedModel {
     // SynapheiaRepeatBakedModel.applySingleCellRepeat moved to bake time. Project from
     // the rotated surface normal, independently of the original quad's optional cull face.
     private static Mesh[] bakePanel(List<Face> surfaces, int edges, Sprite[] tiles,
-                                    RenderMaterial material, MeshBuilder builder, float step) {
+                                    RenderMaterial material, MeshBuilder builder, float step, DoorSwing leaf) {
         Mesh[] meshes = new Mesh[tiles.length];
         for (int tile = 0; tile < tiles.length; tile++) {
             QuadEmitter out = builder.getEmitter();
@@ -345,6 +351,12 @@ final class BookshelfModel extends ForwardingBakedModel {
                     int move = edge(out.y(i)) & edges;
                     if (move != 0) {
                         out.pos(i, out.x(i), out.y(i) + (move == ABOVE ? step : -step), out.z(i));
+                    }
+                    if (leaf != null) {
+                        // Project the flat board at its physical dimensions, before
+                        // the hinge rotates it beyond the owning texture cell.
+                        float x = out.x(i) > .5f ? out.x(i) - 1 + (float) leaf.width : out.x(i);
+                        out.pos(i, x, out.y(i), out.z(i) * (float) DoorSwing.DEPTH);
                     }
                     out.uv(i, Synapheia.u(face, out.x(i), out.z(i)), Synapheia.v(face, out.y(i), out.z(i)));
                 }

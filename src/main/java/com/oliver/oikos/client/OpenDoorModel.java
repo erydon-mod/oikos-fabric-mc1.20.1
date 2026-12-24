@@ -19,19 +19,22 @@ import net.minecraft.world.BlockRenderView;
 import java.util.List;
 import java.util.function.Supplier;
 
-/** When the panel retracts, only the walkable opening's perimeter is rendered. */
+/** Frame and outward-swinging bookcases. Interior blocks add no geometry. */
 final class OpenDoorModel extends ForwardingBakedModel {
     private static final int ALL = BookshelfDoorBlock.LEFT | BookshelfDoorBlock.RIGHT
             | BookshelfDoorBlock.TOP | BookshelfDoorBlock.BOTTOM;
     private final BookshelfModel.Panels[] frame;
     private final Mesh pull;
+    private final DoorLeaves leaves;
     private final int pullCorner;
     private final List<List<BakedQuad>> preview;
 
-    OpenDoorModel(BakedModel model, Direction front, Renderer renderer, Sprite[] tiles, BakedModel handle) {
+    OpenDoorModel(BakedModel model, Direction front, Renderer renderer, Sprite[] tiles,
+                  BakedModel handle, DoorLeaves leaves) {
         wrapped = model;
         frame = renderer == null ? null : BookshelfModel.bakeCabinet(model, renderer, tiles, true);
         pull = BookshelfModel.bakePull(handle, renderer);
+        this.leaves = leaves;
         pullCorner = BookshelfDoorBlock.BOTTOM
                 | (canonical(front) == front ? BookshelfDoorBlock.RIGHT : BookshelfDoorBlock.LEFT);
         preview = BookshelfModel.preview(model, handle);
@@ -56,6 +59,7 @@ final class OpenDoorModel extends ForwardingBakedModel {
         QuadEmitter out = context.getEmitter();
         BookshelfModel.emitPanels(frame, out, pos, ALL ^ mask);
         if ((mask & pullCorner) == pullCorner) pull.outputTo(out);
+        if (pos != null && state != null && leaves != null) leaves.emit(out, state, pos, mask);
     }
 
     @Override
