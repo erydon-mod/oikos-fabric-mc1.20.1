@@ -1,4 +1,4 @@
-"""Design study only. Render in memory, without writing game resources."""
+"""Native alum-tawed bindings, shelf layouts and illustrations for both woods."""
 from collections import namedtuple
 from types import SimpleNamespace
 
@@ -7,7 +7,8 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from bookshelf import joint, row
 from materials import BOOKS as ORIGINAL, pattern, rgb
-from preview import COPPER, INK, OUT, PAPER, bank, door_wall, font, pair, passage, put, render
+from preview import (COPPER, INK, OUT, PAPER, bank, door_wall, font, material,
+                     pair, passage, put, render, resource)
 
 
 # Bindings c through n span thin booklets to large folios. The original
@@ -259,6 +260,15 @@ def collection():
                            art={f"#b{i}": sheet(i) for i in range(len(BOOKS))})
 
 
+def packaged():
+    """Render the same model files and material layers shipped in the mod."""
+    layouts = [resource(f"alum_tawed/books/{i}")["elements"] for i in range(len(ROWS))]
+    joints = {(i, end): resource(f"alum_tawed/join/{i}_{end}")["elements"]
+              for i in (*range(len(JOINTS)), "edge") for end in ("left", "right")}
+    return SimpleNamespace(layouts=layouts, joints=joints,
+                           art={f"#b{i}": material(f"alum_tawed/{i}") for i in range(len(BOOKS))})
+
+
 def page(height, note):
     sheet = Image.new("RGB", (1664, height), PAPER)
     draw = ImageDraw.Draw(sheet)
@@ -328,7 +338,7 @@ def doors(books):
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    books = collection()
+    books = packaged()
     study(books)
     library(books)
     doors(books)

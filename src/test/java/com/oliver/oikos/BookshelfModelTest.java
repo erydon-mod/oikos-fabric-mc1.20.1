@@ -22,7 +22,9 @@ import net.minecraft.util.math.Direction;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -38,11 +40,37 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Test the shipped assets with Minecraft's model parser and quad baker, without a client or GPU. */
 class BookshelfModelTest {
+    // NativeImage stores the diffuse gold colour in ABGR order.
+    private enum Binding {
+        LEATHER("leather", 12, 68, 0xff57aede),
+        ALUM_TAWED("alum_tawed", 24, 69, 0xff338bc1);
+
+        final String id;
+        final int count, maxQuads, gold;
+
+        Binding(String id, int count, int maxQuads, int gold) {
+            this.id = id;
+            this.count = count;
+            this.maxQuads = maxQuads;
+            this.gold = gold;
+        }
+
+        Identifier model(String path) {
+            return new Identifier("oikos", "block/" + (this == LEATHER ? "" : id + "/") + path);
+        }
+    }
+
+    private static Stream<Arguments> shelves() {
+        return Stream.of(Binding.values()).flatMap(binding ->
+                Stream.of("walnut", "oak").map(wood -> Arguments.of(wood, binding)));
+    }
+
     private final Map<Identifier, JsonUnbakedModel> models = new HashMap<>();
     private final Map<Identifier, Sprite> sprites = new HashMap<>();
     private final BakedQuadFactory factory = new BakedQuadFactory();
@@ -53,9 +81,9 @@ class BookshelfModelTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"walnut", "oak"})
-    void placedCaseAndDoubleSidedInventory(String wood) throws IOException {
-        String block = wood + "_leather_bookshelf";
+    @MethodSource("shelves")
+    void placedCaseAndDoubleSidedInventory(String wood, Binding binding) throws IOException {
+        String block = wood + "_" + binding.id + "_bookshelf";
         var firstTile = new Identifier("oikos", "block/" + wood + "/0");
         ModelVariantMap states;
         try (var reader = reader("/assets/oikos/blockstates/" + block + ".json")) {
@@ -66,32 +94,42 @@ class BookshelfModelTest {
             var variants = states.getVariant("facing=" + front.asString()).getVariants();
             assertEquals(1, variants.size(), "Synapheia selects the books");
             var state = variants.get(0);
+            assertEquals(new Identifier("oikos", "block/" + block), state.getLocation());
             assertEquals(front, Direction.transform(state.getRotation().getMatrix(), Direction.NORTH));
             var model = load(state.getLocation());
             assertEquals(Set.of(firstTile), bake(model, state));
             checkCabinet(model);
         }
 
+        var inventory = checkInventory(block, binding, false);
+        assertTrue(inventory.remove(firstTile));
+        assertTrue(inventory.stream().allMatch(id -> id.getPath().startsWith("block/" + binding.id + "/")));
+    }
+
+    private Set<Identifier> checkInventory(String block, Binding binding, boolean door) {
         var item = load(new Identifier("oikos", "item/" + block));
-        assertTrue(bake(item, ModelRotation.X0_Y0).contains(firstTile));
+        var parent = new Identifier("oikos", "block/" + binding.id + "_bookshelf" + (door ? "_door" : "") + "_inventory");
+        assertTrue(item.getModelDependencies().contains(parent), block);
         assertTrue(item.getElements().stream().flatMap(e -> e.faces.values().stream())
                 .allMatch(face -> face.tintIndex == -1), "inventory contains a removable-panel marker");
         for (Direction side : List.of(Direction.NORTH, Direction.SOUTH)) {
             var rows = new HashSet<Boolean>();
             for (var element : item.getElements()) {
                 var face = element.faces.get(side);
-                if (face != null && item.resolveSprite(face.textureId).getTextureId().getPath().startsWith("block/leather/")) {
+                if (face != null && item.resolveSprite(face.textureId).getTextureId().getPath()
+                        .startsWith("block/" + binding.id + "/")) {
                     rows.add(element.from.y >= 8);
                 }
             }
             assertEquals(2, rows.size(), "item book rows on " + side);
         }
+        return bake(item, ModelRotation.X0_Y0);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"walnut", "oak"})
-    void doorStatesReuseTheClosedShelfAndBakeTheOpenFrameAndInventory(String wood) throws IOException {
-        String shelf = wood + "_leather_bookshelf";
+    @MethodSource("shelves")
+    void doorStatesReuseTheClosedShelfAndBakeTheOpenFrameAndInventory(String wood, Binding binding) throws IOException {
+        String shelf = wood + "_" + binding.id + "_bookshelf";
         var tile = new Identifier("oikos", "block/" + wood + "/0");
         var pull = new Identifier("oikos", "block/door_pull");
         try (var reader = reader("/assets/oikos/blockstates/" + shelf + "_door.json")) {
@@ -111,13 +149,11 @@ class BookshelfModelTest {
                 }
             }
         }
-        var item = load(new Identifier("oikos", "item/" + shelf + "_door"));
         var original = load(new Identifier("oikos", "item/" + shelf));
         var inventory = bake(original, ModelRotation.X0_Y0);
         assertTrue(inventory.add(pull));
-        assertEquals(inventory, bake(item, ModelRotation.X0_Y0));
-        assertTrue(item.getElements().stream().flatMap(e -> e.faces.values().stream()).allMatch(f -> f.tintIndex == -1));
-        for (int pixel : checkMaterials(pull)) {
+        assertEquals(inventory, checkInventory(shelf + "_door", binding, true));
+        for (int pixel : checkMaterials(pull).specular) {
             assertEquals(255, pixel >>> 8 & 255);
             assertEquals(183, pixel & 255);
         }
@@ -178,19 +214,20 @@ class BookshelfModelTest {
                 }
 
                 @Override public void removeIf(Predicate<Identifier> filter) {
-                    for (String dir : List.of("walnut", "oak", "leather")) {
-                        for (int i = 0; i < (dir.equals("leather") ? 12 : 36); i++) {
+                    var directories = Map.of("walnut", 36, "oak", 36, "leather", 12, "alum_tawed", 24);
+                    directories.forEach((dir, count) -> {
+                        for (int i = 0; i < count; i++) {
                             var id = new Identifier("oikos", "block/" + dir + "/" + i);
                             assertFalse(filter.test(id));
                             assertTrue(filter.test(id.withSuffixedPath("_s")));
                             assertTrue(filter.test(id.withSuffixedPath("_n")));
                         }
-                    }
+                        assertFalse(filter.test(new Identifier("oikos", "block/" + dir + "/trim_s")));
+                    });
                     assertFalse(filter.test(new Identifier("oikos", "block/door_pull")));
                     assertTrue(filter.test(new Identifier("oikos", "block/door_pull_s")));
                     assertTrue(filter.test(new Identifier("oikos", "block/door_pull_n")));
                     assertFalse(filter.test(new Identifier("erydon", "block/walnut/0_s")));
-                    assertFalse(filter.test(new Identifier("oikos", "block/leather/trim_s")));
                 }
             });
         }
@@ -205,7 +242,7 @@ class BookshelfModelTest {
                 try (var image = image(id)) {
                     assertTrue(pixels.add(IntBuffer.wrap(image.copyPixelsRgba())), "duplicate tile " + id);
                 }
-                for (int pixel : checkMaterials(id)) {
+                for (int pixel : checkMaterials(id).specular) {
                     int r = pixel & 255, g = pixel >>> 8 & 255, b = pixel >>> 16 & 255;
                     assertTrue(r >= 160 && r <= 220 && g == 10 && b <= 12, id::toString);
                 }
@@ -213,25 +250,27 @@ class BookshelfModelTest {
         }
     }
 
-    // NativeImage packs RGBA as 0xAABBGGRR. Blue and alpha in the normals keep AO and height neutral.
-    private static int[] checkMaterials(Identifier id) {
+    private record Maps(int[] normal, int[] specular) {}
+
+    // Blue and alpha in the normals keep AO and height neutral.
+    private static Maps checkMaterials(Identifier id) {
         try (var normal = image(id.withSuffixedPath("_n")); var spec = image(id.withSuffixedPath("_s"))) {
-            for (int p : normal.copyPixelsRgba()) assertEquals(0xffff, p >>> 16, id::toString);
-            int[] pixels = spec.copyPixelsRgba();
-            for (int p : pixels) assertEquals(255, p >>> 24, id::toString);
-            return pixels;
+            var maps = new Maps(normal.copyPixelsRgba(), spec.copyPixelsRgba());
+            for (int p : maps.normal) assertEquals(0xffff, p >>> 16, id::toString);
+            for (int p : maps.specular) assertEquals(255, p >>> 24, id::toString);
+            return maps;
         }
     }
 
     private record Size(int width, int height, int depth) {}
 
-    private Map<Identifier, Size> bindingSizes() {
+    private Map<Identifier, Size> bindingSizes(Binding binding) {
         record RowBinding(Identifier texture, boolean upper) {}
         var sizes = new HashMap<Identifier, Size>();
         var primary = new HashSet<Identifier>();
         var alternate = new HashSet<Identifier>();
         for (int layout = 0; layout < 12; layout++) {
-            var model = load(new Identifier("oikos", "block/books/" + layout));
+            var model = load(binding.model("books/" + layout));
             var previous = new HashMap<RowBinding, Float>();
             for (var book : model.getElements()) {
                 var face = book.faces.get(Direction.NORTH);
@@ -246,6 +285,9 @@ class BookshelfModelTest {
                 float x = (book.to.x - book.from.x) * 4, y = (book.to.y - book.from.y) * 4;
                 var size = new Size(Math.round(flat ? y : x), Math.round(flat ? x : y),
                         Math.round(4 * (book.to.z - book.from.z)));
+                assertEquals(size.width, flat ? y : x, id::toString);
+                assertEquals(size.height, flat ? x : y, id::toString);
+                assertEquals(size.depth, 4 * (book.to.z - book.from.z), id::toString);
                 assertEquals(size.width, 4 * (uv[2] - uv[0]), id::toString);
                 assertEquals(size.height, 4 * uv[3], id::toString);
                 assertEquals(size, sizes.computeIfAbsent(id, key -> size), id::toString);
@@ -253,6 +295,8 @@ class BookshelfModelTest {
                 float u = uv[0] * 4, v = u == 0 ? 0 : 32;
                 book.faces.forEach((side, part) -> {
                     assertEquals(id, model.resolveSprite(part.textureId).getTextureId());
+                    assertEquals(flat ? (side == Direction.EAST ? 270 : 90) : 0, part.textureData.rotation);
+                    assertNull(part.cullFace);
                     if (side == Direction.NORTH) return;
                     if (flat == (side.getAxis() == Direction.Axis.Y)) {
                         boolean flip = side == Direction.EAST;
@@ -264,26 +308,28 @@ class BookshelfModelTest {
                 });
             }
         }
-        assertEquals(12, primary.size());
+        assertEquals(binding.count, primary.size());
         assertEquals(primary, alternate, "each binding needs both spine treatments in the book banks");
         return sizes;
     }
 
-    @Test
-    void allBindingsUseFlatGoldOnDistinctSpinesAndDecoratedCovers() {
+    @ParameterizedTest
+    @EnumSource(Binding.class)
+    void allBindingsUseFlatGoldOnDistinctSpinesAndDecoratedCovers(Binding binding) {
         var masks = new HashSet<BitSet>();
-        bindingSizes().forEach((id, size) -> {
+        bindingSizes(binding).forEach((id, size) -> {
             int[] diffuse;
             try (var image = image(id)) {
                 diffuse = image.copyPixelsRgba();
             }
-            int[] pixels = checkMaterials(id);
+            var maps = checkMaterials(id);
             BitSet[] spines = {new BitSet(), new BitSet()};
             var covers = new BitSet();
             var leather = new BitSet();
             var pages = new BitSet();
-            for (int i = 0; i < pixels.length; i++) {
-                int p = pixels[i], x = i % 64, y = i / 64;
+            int[] pale = new int[2];
+            for (int i = 0; i < maps.specular.length; i++) {
+                int p = maps.specular[i], x = i % 64, y = i / 64;
                 int r = p & 255, g = p >>> 8 & 255, b = p >>> 16 & 255;
                 assertTrue(b <= 64, id::toString);
                 // Spine and page islands share a column. Covers use the two middle rectangles.
@@ -292,13 +338,21 @@ class BookshelfModelTest {
                 int u = x - (cover ? 16 : 48 * variant), v = y % 32;
                 int width = cover ? size.depth : size.width;
                 boolean leaf = !cover && y >= 32;
-                assertEquals(g == 231, diffuse[i] == 0xff57aede, id::toString); // RGB 222, 174, 87
+                int height = leaf ? size.depth : size.height;
+                boolean inside = u < width && v < height;
+                // Four texels of padding keep each colour and shader crop aligned when mipmapped.
+                if (!inside && u < width + 4 && v < height + 4) {
+                    int edge = i - Math.max(0, v - height + 1) * 64 - Math.max(0, u - width + 1);
+                    assertEquals(diffuse[edge], diffuse[i], id::toString);
+                    assertEquals(maps.normal[edge], maps.normal[i], id::toString);
+                    assertEquals(maps.specular[edge], p, id::toString);
+                }
+                assertEquals(g == 231, diffuse[i] == binding.gold, id::toString);
+                assertEquals(leaf && u > 0 && u < width - 1 && v > 0 && v < height - 1, g == 6, id::toString);
                 if (g == 231) {
-                    assertTrue(r >= 215 && !leaf && u < width + 4 && v < size.height + 4, id::toString);
-                    // Any gold in the gutter must be a copy of the closest sampled edge.
-                    int edge = i - Math.max(0, v - size.height + 1) * 64 - Math.max(0, u - width + 1);
-                    assertEquals(pixels[edge], p, id::toString);
-                    if (u < width && v < size.height) {
+                    assertEquals(0xff00e7e7, p, id::toString);
+                    assertTrue(!leaf && u < width + 4 && v < height + 4, id::toString);
+                    if (inside) {
                         if (cover) covers.set(variant);
                         else spines[variant].set(v * 64 + u);
                     }
@@ -307,24 +361,34 @@ class BookshelfModelTest {
                     pages.set(variant);
                 } else {
                     assertTrue(r < 215 && (g == 9 || g == 10), id::toString);
-                    if (!cover && !leaf && u < width && v < size.height) leather.set(variant);
+                    if (cover && inside && (diffuse[i] & 255) >= 170 && (diffuse[i] >>> 8 & 255) >= 145
+                            && (diffuse[i] >>> 16 & 255) >= 110) pale[variant]++;
+                    if (!cover && !leaf && inside) {
+                        leather.set(variant);
+                        // Several pale volumes share gilt rules but have different ink stamps.
+                        if (binding == Binding.ALUM_TAWED && r == 56) spines[variant].set((32 + v) * 64 + u);
+                    }
                 }
             }
             for (var parts : List.of(covers, pages, leather)) assertEquals(2, parts.cardinality(), id::toString);
+            if (binding == Binding.ALUM_TAWED) {
+                for (int count : pale) assertTrue(count > size.depth * size.height / 3, id::toString);
+            }
             for (var spine : spines) {
-                assertFalse(spine.isEmpty(), id::toString);
+                assertFalse(spine.get(0, 32 * 64).isEmpty(), id::toString);
                 assertTrue(masks.add(spine), "duplicate spine tooling " + id);
             }
         });
-        assertEquals(24, masks.size());
+        assertEquals(2 * binding.count, masks.size());
     }
 
-    @Test
-    void joinedUprightsBecomeTwoCompleteBooksWithContinuousSpinesAndPageEdges() {
-        var sizes = bindingSizes();
+    @ParameterizedTest
+    @EnumSource(Binding.class)
+    void joinedUprightsBecomeTwoCompleteBooksWithContinuousSpinesAndPageEdges(Binding binding) {
+        var sizes = bindingSizes(binding);
         for (int joint = 0; joint < 12; joint++) {
-            var left = halves(joint, "left");
-            var right = halves(joint, "right");
+            var left = halves(binding, joint + "_left");
+            var right = halves(binding, joint + "_right");
             for (int row = 0; row < 2; row++) {
                 var a = left.get(row);
                 var b = right.get(row);
@@ -334,6 +398,7 @@ class BookshelfModelTest {
                 var size = sizes.get(a.texture);
                 assertNotNull(size);
                 assertTrue(size.width >= 5 && size.width <= 8, "binding too narrow or wide for a six-texel join");
+                if (binding == Binding.ALUM_TAWED) assertEquals(6, size.width);
                 // North reads from high X to low X. The top reads the other way.
                 float u = b.element.faces.get(Direction.NORTH).textureData.uvs[0] * 4;
                 assertTrue(u == 0 || u == 48);
@@ -352,10 +417,32 @@ class BookshelfModelTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(Binding.class)
+    void doorEdgesUseWholeSpinesAndPageEdgesOnTheThreeTexelStrip(Binding binding) {
+        var sizes = bindingSizes(binding);
+        for (boolean left : List.of(true, false)) {
+            var books = halves(binding, left ? "edge_left" : "edge_right");
+            for (int row = 0; row < 2; row++) {
+                var book = books.get(row);
+                var size = sizes.get(book.texture);
+                assertNotNull(size);
+                checkHalf(book, size, row == 0 ? 3 : 33, left);
+                float u = book.element.faces.get(Direction.NORTH).textureData.uvs[0] * 4;
+                assertTrue(u == 0 || u == 48);
+                int v = u == 0 ? 0 : 32;
+                checkUv(book.element, Direction.NORTH, u, 0, u + size.width, size.height);
+                checkUv(book.element, Direction.UP, u, 32, u + size.width, 32 + size.depth);
+                if (left) checkUv(book.element, Direction.WEST, 16, v, 16 + size.depth, v + size.height);
+                else checkUv(book.element, Direction.EAST, 16 + size.depth, v, 16, v + size.height);
+            }
+        }
+    }
+
     private record Half(ModelElement element, Identifier texture) {}
 
-    private List<Half> halves(int joint, String side) {
-        var model = load(new Identifier("oikos", "block/join/" + joint + "_" + side));
+    private List<Half> halves(Binding binding, String name) {
+        var model = load(binding.model("join/" + name));
         for (int y = 0; y < 360; y += 90) bake(model, ModelRotation.get(0, y));
         assertEquals(2, model.getElements().size());
         return model.getElements().stream().sorted(Comparator.comparingDouble(e -> e.from.y)).map(e -> {
@@ -385,16 +472,18 @@ class BookshelfModelTest {
                 face::asString);
     }
 
-    @Test
-    void twelveDifferentLayoutsFitOneHalfOfTheCaseAndRotateInPlace() {
+    @ParameterizedTest
+    @EnumSource(Binding.class)
+    void twelveDifferentLayoutsFitOneHalfOfTheCaseAndRotateInPlace(Binding binding) {
         var seen = new HashSet<Map<Box, Identifier>>();
         var bindings = new HashSet<Identifier>();
+        var stacks = new HashSet<Integer>();
         for (int layout = 0; layout < 12; layout++) {
-            var model = load(new Identifier("oikos", "block/books/" + layout));
+            var model = load(binding.model("books/" + layout));
             for (int y = 0; y < 360; y += 90) {
                 bindings.addAll(bake(model, ModelRotation.get(0, y)));
             }
-            assertTrue(faceCount(model) <= 68, "book quad budget per side");
+            assertTrue(faceCount(model) <= binding.maxQuads, "book quad budget per side in " + model.id);
             var books = new HashMap<Box, Identifier>();
             var westEnds = new HashSet<Boolean>();
             var eastEnds = new HashSet<Boolean>();
@@ -408,6 +497,20 @@ class BookshelfModelTest {
                 assertTrue(books.keySet().stream().noneMatch(bounds::intersects), "overlapping books in " + layout);
                 var spine = book.faces.get(Direction.NORTH);
                 assertNotNull(spine);
+                boolean flat = spine.textureData.rotation == 90;
+                if (flat) {
+                    stacks.add(layout);
+                    if (binding == Binding.ALUM_TAWED) {
+                        assertTrue(bounds.minX > 0.75 && bounds.maxX < 15.25, "keep stacks away from joins");
+                    }
+                }
+                if (bounds.minY != 0.75 && bounds.minY != 8.25) {
+                    assertTrue(flat, "upright book above the shelf");
+                    assertTrue(model.getElements().stream().anyMatch(base -> base.to.y == bounds.minY
+                            && base.from.x + base.to.x == bounds.minX + bounds.maxX
+                            && base.from.z + base.to.z == bounds.minZ + bounds.maxZ
+                            && base.faces.get(Direction.NORTH).textureData.rotation == 90), "unsupported stack");
+                }
                 if (bounds.minX == 0.75) {
                     assertTrue(book.faces.containsKey(Direction.WEST));
                     westEnds.add(bounds.minY >= 8);
@@ -422,9 +525,11 @@ class BookshelfModelTest {
             assertEquals(2, eastEnds.size(), "both rows should reach the east upright");
             assertTrue(seen.add(books), "duplicated layout " + layout);
         }
-        assertEquals(12, bindings.size());
-        for (int i = 0; i < 12; i++) {
-            assertTrue(bindings.contains(new Identifier("oikos", "block/leather/" + i)));
+        assertFalse(stacks.isEmpty());
+        if (binding == Binding.ALUM_TAWED) assertEquals(4, stacks.size());
+        assertEquals(binding.count, bindings.size());
+        for (int i = 0; i < binding.count; i++) {
+            assertTrue(bindings.contains(new Identifier("oikos", "block/" + binding.id + "/" + i)));
         }
     }
 

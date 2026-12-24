@@ -58,14 +58,19 @@ final class BookshelfModel extends ForwardingBakedModel {
 
     BookshelfModel(BakedModel frame, Direction front, Renderer renderer, Sprite[] tiles,
                    Bank frontBooks, Bank backBooks, BakedModel handle) {
+        this(frame, front, frontBooks, backBooks,
+                renderer == null ? null : bakeCabinet(frame, renderer, tiles, false), bakePull(handle, renderer));
+    }
+
+    BookshelfModel(BakedModel frame, Direction front, Bank frontBooks, Bank backBooks, Panels[] cabinet, Mesh pull) {
         wrapped = frame;
         this.front = front;
         this.back = front.getOpposite();
         this.left = front.rotateYClockwise();
         this.frontBooks = frontBooks;
         this.backBooks = backBooks;
-        cabinet = renderer == null ? null : bakeCabinet(frame, renderer, tiles, false);
-        pull = bakePull(handle, renderer);
+        this.cabinet = cabinet;
+        this.pull = pull;
         preview = preview(frame, frontBooks.books[0].model, backBooks.books[1].model);
     }
 

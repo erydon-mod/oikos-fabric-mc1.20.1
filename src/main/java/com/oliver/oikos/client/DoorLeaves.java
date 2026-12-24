@@ -20,19 +20,27 @@ import static com.oliver.oikos.BookshelfDoorBlock.*;
  * swing the finished meshes into the room once per chunk rebuild. */
 final class DoorLeaves {
     private static final float RIM = 3 / 64f;
-    private final BookshelfModel.Panels[] narrow, wide;
+    private final Casework casework;
     private final BookshelfModel.Bank north, south;
-    private final Mesh leftPull, rightPull;
+
+    record Casework(BookshelfModel.Panels[] narrow, BookshelfModel.Panels[] wide, Mesh leftPull, Mesh rightPull) {
+        static Casework bake(BakedModel shelf, Renderer renderer, Sprite[] tiles, Mesh pull) {
+            return new Casework(
+                    BookshelfModel.bakeCabinet(shelf, renderer, tiles, false, DoorSwing.NARROW),
+                    BookshelfModel.bakeCabinet(shelf, renderer, tiles, false, DoorSwing.WIDE),
+                    mount(renderer, pull, false), mount(renderer, pull, true));
+        }
+    }
 
     DoorLeaves(BakedModel shelf, Renderer renderer, Sprite[] tiles,
                BookshelfModel.Bank northBooks, BookshelfModel.Bank southBooks, BakedModel handle) {
-        narrow = BookshelfModel.bakeCabinet(shelf, renderer, tiles, false, DoorSwing.NARROW);
-        wide = BookshelfModel.bakeCabinet(shelf, renderer, tiles, false, DoorSwing.WIDE);
+        this(Casework.bake(shelf, renderer, tiles, BookshelfModel.bakePull(handle, renderer)), northBooks, southBooks);
+    }
+
+    DoorLeaves(Casework casework, BookshelfModel.Bank northBooks, BookshelfModel.Bank southBooks) {
+        this.casework = casework;
         north = northBooks;
         south = southBooks;
-        Mesh pull = BookshelfModel.bakePull(handle, renderer);
-        leftPull = mount(renderer, pull, false);
-        rightPull = mount(renderer, pull, true);
     }
 
     // Bake the recessed grip on the free stile. A half turn exchanges both
@@ -71,7 +79,7 @@ final class DoorLeaves {
                       boolean left, Synapheia.BookPair pair, int phase, boolean reversed) {
         var transform = new Hinge(out, size, opening, left, mask);
         int joins = ~mask & (TOP | BOTTOM);
-        for (var panels : size == DoorSwing.NARROW ? narrow : wide) {
+        for (var panels : size == DoorSwing.NARROW ? casework.narrow : casework.wide) {
             Direction face = switch (panels.face()) {
                 case NORTH -> opening;
                 case SOUTH -> opening.getOpposite();
@@ -83,7 +91,7 @@ final class DoorLeaves {
             for (var part : panels.parts()) part.heights()[joins >> 2][tile].forEach(transform);
         }
         boolean lower = (joins & BOTTOM) != 0;
-        if (!lower) (left ? leftPull : rightPull).forEach(transform);
+        if (!lower) (left ? casework.leftPull : casework.rightPull).forEach(transform);
         transform.books = true;
         rows(north, reversed ? pair.back() : pair.front(), phase, lower, transform);
         rows(south, reversed ? pair.front() : pair.back(), phase, lower, transform);

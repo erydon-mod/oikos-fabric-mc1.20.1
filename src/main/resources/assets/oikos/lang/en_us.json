@@ -3,5 +3,9 @@
   "block.oikos.walnut_leather_bookshelf": "Polished Walnut Bookshelf with Leather-Bound Books",
   "block.oikos.oak_leather_bookshelf": "Polished Oak Bookshelf with Leather-Bound Books",
   "block.oikos.walnut_leather_bookshelf_door": "Polished Walnut Hidden Bookshelf Door",
-  "block.oikos.oak_leather_bookshelf_door": "Polished Oak Hidden Bookshelf Door"
+  "block.oikos.oak_leather_bookshelf_door": "Polished Oak Hidden Bookshelf Door",
+  "block.oikos.walnut_alum_tawed_bookshelf": "Alum-Tawed Bookshelf (Polished Walnut)",
+  "block.oikos.oak_alum_tawed_bookshelf": "Alum-Tawed Bookshelf (Polished Oak)",
+  "block.oikos.walnut_alum_tawed_bookshelf_door": "Alum-Tawed Hidden Bookshelf Door (Polished Walnut)",
+  "block.oikos.oak_alum_tawed_bookshelf_door": "Alum-Tawed Hidden Bookshelf Door (Polished Oak)"
 }

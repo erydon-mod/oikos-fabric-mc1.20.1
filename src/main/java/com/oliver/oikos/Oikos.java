@@ -14,23 +14,30 @@ import net.minecraft.registry.Registry;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 
 public final class Oikos implements ModInitializer {
     public static final String MOD_ID = "oikos";
+    public static final List<String> WOODS = List.of("walnut", "oak");
 
     @Override
     public void onInitialize() {
         FamilyCompatibility.check();
-        BookshelfBlock walnut = new BookshelfBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF));
-        BookshelfBlock oak = new BookshelfBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF));
-        List<Item> shelves = List.of(
-                bookshelf("walnut_leather_bookshelf", walnut),
-                bookshelf("oak_leather_bookshelf", oak),
-                bookshelf("walnut_leather_bookshelf_door",
-                        new BookshelfDoorBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF), walnut)),
-                bookshelf("oak_leather_bookshelf_door",
-                        new BookshelfDoorBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF), oak)));
+        var shelves = new ArrayList<Item>();
+        for (BookBinding binding : BookBinding.values()) {
+            // Preserve the original shelf, shelf, door, door registry and creative ordering.
+            var cases = new LinkedHashMap<String, BookshelfBlock>();
+            for (String wood : WOODS) {
+                String id = binding.shelfId(wood);
+                var shelf = new BookshelfBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF));
+                cases.put(id, shelf);
+                shelves.add(bookshelf(id, shelf));
+            }
+            cases.forEach((id, shelf) -> shelves.add(bookshelf(id + "_door",
+                    new BookshelfDoorBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF), shelf))));
+        }
         Registry.register(Registries.ITEM_GROUP, new Identifier(MOD_ID, "furniture"),
                 FabricItemGroup.builder()
                         .displayName(Text.translatable("itemGroup.oikos.furniture"))

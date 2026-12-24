@@ -1,13 +1,14 @@
 package com.oliver.oikos.client;
 
 import com.oliver.oikos.BookshelfBlock;
+import com.oliver.oikos.BookshelfDoorBlock;
+import com.oliver.oikos.Oikos;
 import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
 import net.fabricmc.fabric.api.renderer.v1.model.ModelHelper;
 import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
 import net.minecraft.Bootstrap;
 import net.minecraft.SharedConstants;
-import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.HorizontalFacingBlock;
@@ -21,12 +22,15 @@ import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.Sprite;
 import net.minecraft.client.texture.SpriteContents;
 import net.minecraft.client.texture.SpriteDimensions;
+import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.random.Random;
 import net.minecraft.world.BlockRenderView;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -48,17 +52,68 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BookshelfPreviewTest {
 
-    static final int SLOTS = 256, EDGE_LEFT = 192, EDGE_RIGHT = 193, BRASS = 255;
+    // Reserve a separate sprite for every (layout, texture) pair. That makes
+    // a stale bank from the other binding visible even when its geometry matches.
+    static final int SLOTS = 1024, BRASS = SLOTS - 1, BOOKS = 36, TEXTURES = 12 + 24;
+    static final int JOINTS = BOOKS + 12 * TEXTURES, EDGE_LEFT = JOINTS + 12 * TEXTURES;
+    static final int EDGE_RIGHT = EDGE_LEFT + TEXTURES;
     private static final int LEFT = 1, RIGHT = 2, ABOVE = 4, BELOW = 8;
-    private final Map<Direction, BookshelfModel.Bank> books = new EnumMap<>(Direction.class);
+    private Binding binding;
+    private Map<Direction, BookshelfModel.Bank> books;
     private final Map<Direction, BookshelfModel> shelves = new EnumMap<>(Direction.class);
     private final Set<Integer> jointDesigns = new HashSet<>();
+
+    enum Binding {
+        LEATHER("leather", "", 0, 12, 68, 133),
+        ALUM_TAWED("alum_tawed", "alum_tawed/", 12, 24, 71, 138);
+
+        final String name, prefix;
+        final int offset, count, maxFace, maxPair;
+
+        Binding(String name, String prefix, int offset, int count, int maxFace, int maxPair) {
+            this.name = name;
+            this.prefix = prefix;
+            this.offset = offset;
+            this.count = count;
+            this.maxFace = maxFace;
+            this.maxPair = maxPair;
+        }
+
+        String id(String wood) {
+            return wood + "_" + name + "_bookshelf";
+        }
+
+        BookshelfBlock shelf(String wood) {
+            return assertInstanceOf(BookshelfBlock.class, Registries.BLOCK.get(new Identifier("oikos", id(wood))));
+        }
+
+        BookshelfDoorBlock door(String wood) {
+            return assertInstanceOf(BookshelfDoorBlock.class,
+                    Registries.BLOCK.get(new Identifier("oikos", id(wood) + "_door")));
+        }
+
+        Binding other() {
+            return this == LEATHER ? ALUM_TAWED : LEATHER;
+        }
+
+        int slot(QuadView q) {
+            assertEquals(-1, q.colorIndex());
+            int slot = (int) ((q.u(0) + q.u(1) + q.u(2) + q.u(3)) * SLOTS / 4);
+            if (slot >= BOOKS && slot != BRASS) {
+                int texture = (slot - BOOKS) % TEXTURES;
+                assertTrue(texture >= offset && texture < offset + count, "wrong binding in emitted mesh");
+            }
+            return slot;
+        }
+    }
 
     static void withAtlas(Consumer<Sprite[]> test) {
         SharedConstants.createGameVersion();
         Bootstrap.initialize();
+        if (!Registries.ITEM_GROUP.containsId(new Identifier("oikos", "furniture"))) {
+            new Oikos().onInitialize();
+        }
         var atlas = new Identifier("oikos", "render_test");
-        // One atlas strip identifies 36 tiles, 12 layouts, then the 12 bindings of each joint design.
         try (var data = new SpriteContents(atlas, new SpriteDimensions(64, 64), new NativeImage(64, 64, false),
                 AnimationResourceMetadata.EMPTY)) {
             var sprites = new Sprite[SLOTS];
@@ -69,57 +124,73 @@ class BookshelfPreviewTest {
         }
     }
 
-    @Test
-    void indigoEmitsOnlyTheChosenBooksAndWorldAlignedWood() {
+    @ParameterizedTest
+    @EnumSource(Binding.class)
+    void indigoEmitsOnlyTheChosenBooksAndWorldAlignedWood(Binding binding) {
+        this.binding = binding;
         withAtlas(sprites -> {
             var renderer = IndigoRenderer.INSTANCE;
-            for (Direction facing : Direction.Type.HORIZONTAL) {
-                books.put(facing, bank(facing, sprites));
-            }
-            var other = new BookshelfBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF));
+            books = banks(binding, sprites);
             for (String wood : List.of("walnut", "oak")) {
-                var block = new BookshelfBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF));
+                var block = binding.shelf(wood);
+                var other = binding.shelf(wood.equals("oak") ? "walnut" : "oak");
+                var differentBinding = binding.other().shelf(wood);
                 for (Direction front : Direction.Type.HORIZONTAL) {
-                    var frame = bake(wood + "_leather_bookshelf", front, sprites[0]);
+                    var frame = bake(binding.id(wood), front, sprites[0]);
                     Direction back = front.getOpposite();
-                    var shelf = new BookshelfModel(frame, front, renderer, Arrays.copyOf(sprites, 36),
+                    var shelf = new BookshelfModel(frame, front, renderer, Arrays.copyOf(sprites, BOOKS),
                             books.get(front), books.get(back));
                     assertFalse(shelf.isVanillaAdapter());
                     shelves.put(front, shelf);
                 }
                 for (Direction front : Direction.Type.HORIZONTAL) {
                     var state = block.getDefaultState().with(HorizontalFacingBlock.FACING, front);
-                    checkWall(state, other.getDefaultState().with(HorizontalFacingBlock.FACING, front));
+                    checkWall(state, other.getDefaultState().with(HorizontalFacingBlock.FACING, front),
+                            differentBinding.getDefaultState().with(HorizontalFacingBlock.FACING, front.getOpposite()));
                 }
             }
         });
         assertEquals(12, jointDesigns.size());
     }
 
-    static BookshelfModel.Bank bank(Direction facing, Sprite[] sprites) {
-        return new BookshelfModel.Bank(bank(facing, "", sprites),
-                bank(facing, "_left", sprites), bank(facing, "_right", sprites));
+    static Map<Direction, BookshelfModel.Bank> banks(Binding binding, Sprite[] sprites) {
+        var result = new EnumMap<Direction, BookshelfModel.Bank>(Direction.class);
+        var textures = new HashSet<Integer>();
+        for (Direction facing : Direction.Type.HORIZONTAL) {
+            result.put(facing, new BookshelfModel.Bank(
+                    bank(binding, facing, "", sprites, textures),
+                    bank(binding, facing, "_left", sprites, textures),
+                    bank(binding, facing, "_right", sprites, textures)));
+        }
+        assertEquals(binding.count, textures.size(), "unused book artwork");
+        return result;
     }
 
-    private static BookshelfModel.Books[] bank(Direction facing, String suffix, Sprite[] sprites) {
+    private static BookshelfModel.Books[] bank(Binding binding, Direction facing, String suffix,
+                                               Sprite[] sprites, Set<Integer> textures) {
         var result = new BookshelfModel.Books[suffix.isEmpty() ? 12 : 13];
-        for (int i = 0; i < 12; i++) {
-            int slot = 48 + i * 12;
-            var source = suffix.isEmpty() ? bake("books/" + i, facing, sprites[36 + i])
-                    : bake("join/" + i + suffix, facing, sprites[slot], texture -> {
-                        assertTrue(texture.startsWith("block/leather/"), texture);
-                        return sprites[slot + Integer.parseInt(texture.substring("block/leather/".length()))];
-                    });
+        String root = "block/" + binding.name + "/";
+        for (int i = 0; i < result.length; i++) {
+            String path = suffix.isEmpty() ? "books/" + i : "join/" + (i == 12 ? "edge" : i) + suffix;
+            int base = i == 12 ? (suffix.equals("_left") ? EDGE_LEFT : EDGE_RIGHT)
+                    : (suffix.isEmpty() ? BOOKS : JOINTS) + i * TEXTURES;
+            int slot = base + binding.offset;
+            var source = bake(binding.prefix + path, facing, sprites[slot], texture -> {
+                assertTrue(texture.startsWith(root), texture);
+                int index = Integer.parseInt(texture.substring(root.length()));
+                assertTrue(index >= 0 && index < binding.count, texture);
+                if (textures.add(index)) {
+                    assertNotNull(BookshelfPreviewTest.class.getResource("/assets/oikos/textures/" + texture + ".png"),
+                            texture);
+                }
+                return sprites[slot + index];
+            });
             result[i] = BookshelfModel.Books.bake(source, IndigoRenderer.INSTANCE);
-        }
-        if (!suffix.isEmpty()) {
-            var edge = bake("join/edge" + suffix, facing, sprites[suffix.equals("_left") ? EDGE_LEFT : EDGE_RIGHT]);
-            result[12] = BookshelfModel.Books.bake(edge, IndigoRenderer.INSTANCE);
         }
         return result;
     }
 
-    private void checkWall(BlockState state, BlockState differentWood) {
+    private void checkWall(BlockState state, BlockState differentWood, BlockState differentBinding) {
         var front = state.get(HorizontalFacingBlock.FACING);
         var left = front.rotateYClockwise();
         var right = left.getOpposite();
@@ -162,6 +233,8 @@ class BookshelfPreviewTest {
             check(wall, b, BELOW, false, false);
             check(Map.of(pos, state, a, differentWood, b, across,
                     pos.down(), differentWood, pos.up(), across), pos, 0, false, false);
+            check(Map.of(pos, state, a, differentBinding, b, differentBinding,
+                    pos.down(), differentBinding, pos.up(), differentBinding), pos, 0, false, false);
             wall.clear();
             wall.put(pos, state);
             check(wall, pos, 0, true, false);
@@ -206,14 +279,13 @@ class BookshelfPreviewTest {
         var heights = new HashSet<Integer>();
         int[] counts = new int[6];
         sink.build().forEach(q -> {
-            assertEquals(-1, q.colorIndex());
-            int slot = (int) ((q.u(0) + q.u(1) + q.u(2) + q.u(3)) * SLOTS / 4);
-            if (slot >= 48) {
+            int slot = binding.slot(q);
+            if (slot >= JOINTS) {
                 counts[5]++;
                 checkJoint(q, pos, front, slot, mask, edges);
                 return;
             }
-            if (slot >= 36) {
+            if (slot >= BOOKS) {
                 // Each side can reuse the opposite side's upper artwork in its lower row.
                 float depth = front.getAxis() == Direction.Axis.X ? q.x(0) : q.z(0);
                 boolean onFront = (depth < .5f) == (front.getDirection() == Direction.AxisDirection.NEGATIVE);
@@ -239,16 +311,17 @@ class BookshelfPreviewTest {
                 (mask & LEFT) == 0 ? 1 : 0, (mask & RIGHT) == 0 ? 1 : 0, 12 * joins}, counts);
         assertEquals(joins, edges.size());
         edges.values().forEach(points -> assertEquals(16, points.size()));
-        assertTrue(a.size() <= 68 && b.size() <= 68);
-        assertTrue(a.size() + b.size() <= 133);
-        assertTrue(counts[0] + counts[1] + counts[2] + counts[5] <= 171);
+        assertTrue(a.size() <= binding.maxFace && b.size() <= binding.maxFace);
+        assertTrue(a.size() + b.size() <= binding.maxPair);
+        // At most 14 shared boards and two 12-quad joints in addition to the banks.
+        assertTrue(counts[0] + counts[1] + counts[2] + counts[5] <= binding.maxPair + 38);
         return edges;
     }
 
     private List<BakedQuad> expectedRows(Direction side, int upper, int phase) {
         var originals = books.get(side).books();
         int lower = Synapheia.lowerRow(upper, phase);
-        var result = new ArrayList<BakedQuad>(68);
+        var result = new ArrayList<BakedQuad>(binding.maxFace);
         for (var quad : originals[upper].model().getQuads(null, null, Random.create(0))) {
             if (Float.intBitsToFloat(quad.getVertexData()[1]) > .5f) result.add(quad);
         }
@@ -290,7 +363,7 @@ class BookshelfPreviewTest {
             assertTrue(q.lightFace() == outward || q.lightFace() == Direction.UP);
             BlockPos anchor = side.getDirection() == Direction.AxisDirection.NEGATIVE ? pos.offset(side) : pos;
             int design = Synapheia.joint(anchor.getX(), anchor.getY(), anchor.getZ()).outward(outward);
-            assertEquals(design, (slot - 48) / 12);
+            assertEquals(design, (slot - JOINTS) / TEXTURES);
             jointDesigns.add(design);
             int height = Math.round(1024 * q.y(i));
             assertTrue(height >= 33 * 16 || height <= 31 * 16);
@@ -300,8 +373,9 @@ class BookshelfPreviewTest {
         }
     }
 
-    @Test
-    void positionlessPreviewsPreserveTheFrameAndTwoFullyBakedFacesWithoutARenderer() {
+    @ParameterizedTest
+    @CsvSource({"LEATHER,walnut", "LEATHER,oak", "ALUM_TAWED,walnut", "ALUM_TAWED,oak"})
+    void positionlessPreviewsPreserveTheFrameAndTwoFullyBakedFacesWithoutARenderer(Binding binding, String timber) {
         var atlas = new Identifier("oikos", "test_atlas");
         try (var data = new SpriteContents(atlas, new SpriteDimensions(64, 64), new NativeImage(64, 64, false),
                 AnimationResourceMetadata.EMPTY)) {
@@ -309,9 +383,9 @@ class BookshelfPreviewTest {
             var front = new Sprite(atlas, data, 256, 64, 64, 0) {};
             var back = new Sprite(atlas, data, 256, 64, 128, 0) {};
             for (Direction facing : Direction.Type.HORIZONTAL) {
-                var frame = bake("walnut_leather_bookshelf", facing, wood);
-                var a = bake("books/0", facing, front);
-                var b = bake("books/1", facing.getOpposite(), back);
+                var frame = bake(binding.id(timber), facing, wood);
+                var a = bake(binding.prefix + "books/0", facing, front);
+                var b = bake(binding.prefix + "books/1", facing.getOpposite(), back);
                 var shelf = new BookshelfModel(frame, facing, null, null,
                         new BookshelfModel.Bank(new BookshelfModel.Books[]{BookshelfModel.Books.bake(a, null)}, null, null),
                         new BookshelfModel.Bank(new BookshelfModel.Books[]{null, BookshelfModel.Books.bake(b, null)}, null, null));
@@ -352,7 +426,9 @@ class BookshelfPreviewTest {
             element.faces.forEach((side, face) -> {
                 var list = face.cullFace == null ? free :
                         culled.get(Direction.transform(rotation.getRotation().getMatrix(), face.cullFace));
-                var texture = resolve.apply(model.resolveSprite(face.textureId).getTextureId().getPath());
+                var textureId = model.resolveSprite(face.textureId).getTextureId();
+                assertEquals("oikos", textureId.getNamespace(), textureId::toString);
+                var texture = resolve.apply(textureId.getPath());
                 list.add(factory.bake(element.from, element.to, face, texture, side, rotation,
                         element.rotation, element.shade, id));
             });

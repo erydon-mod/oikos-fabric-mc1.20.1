@@ -27,8 +27,12 @@ final class OpenDoorModel extends ForwardingBakedModel {
     private final List<List<BakedQuad>> preview;
 
     OpenDoorModel(BakedModel model, Renderer renderer, Sprite[] tiles, DoorLeaves leaves) {
+        this(model, renderer == null ? null : BookshelfModel.bakeCabinet(model, renderer, tiles, true), leaves);
+    }
+
+    OpenDoorModel(BakedModel model, BookshelfModel.Panels[] frame, DoorLeaves leaves) {
         wrapped = model;
-        frame = renderer == null ? null : BookshelfModel.bakeCabinet(model, renderer, tiles, true);
+        this.frame = frame;
         this.leaves = leaves;
         preview = BookshelfModel.preview(model);
     }

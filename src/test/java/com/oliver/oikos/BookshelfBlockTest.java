@@ -28,7 +28,9 @@ import static net.minecraft.state.property.Properties.OPEN;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BookshelfBlockTest {
-    private static final List<String> WOODS = List.of("walnut", "oak");
+    static final List<String> SHELVES = List.of(
+            "walnut_leather_bookshelf", "oak_leather_bookshelf",
+            "walnut_alum_tawed_bookshelf", "oak_alum_tawed_bookshelf");
 
     @BeforeAll
     static void registerFurniture() {
@@ -42,12 +44,16 @@ class BookshelfBlockTest {
     @Test
     void furnitureRegistersEachShelfAndItsMatchingDoor() {
         assertTrue(Registries.ITEM_GROUP.containsId(new Identifier("oikos", "furniture")));
-        assertEquals(4, Registries.BLOCK.getIds().stream().filter(id -> id.getNamespace().equals("oikos")).count());
-        assertEquals(4, Registries.ITEM.getIds().stream().filter(id -> id.getNamespace().equals("oikos")).count());
-        for (String wood : WOODS) {
-            var shelf = registered(wood + "_leather_bookshelf", BookshelfBlock.class);
-            var door = registered(wood + "_leather_bookshelf_door", BookshelfDoorBlock.class);
-            assertTrue(door.matches(shelf));
+        int count = 2 * SHELVES.size();
+        assertEquals(count, Registries.BLOCK.getIds().stream().filter(id -> id.getNamespace().equals("oikos")).count());
+        assertEquals(count, Registries.ITEM.getIds().stream().filter(id -> id.getNamespace().equals("oikos")).count());
+        for (String name : SHELVES) {
+            var shelf = registered(name, BookshelfBlock.class);
+            var door = registered(name + "_door", BookshelfDoorBlock.class);
+            for (String other : SHELVES) {
+                var candidate = Registries.BLOCK.get(new Identifier("oikos", other));
+                assertEquals(name.equals(other), door.matches(candidate), name + "_door with " + other);
+            }
             assertEquals(4, shelf.getStateManager().getStates().size());
             assertEquals(16, door.getStateManager().getStates().size());
             for (var block : List.of(shelf, door)) {
@@ -86,9 +92,10 @@ class BookshelfBlockTest {
 
     @Test
     void namesDropsAndTagsKeepDoorsDistinctFromOrdinaryShelves() throws IOException {
-        var furniture = new HashSet<>(Set.of("oikos:walnut_leather_bookshelf", "oikos:oak_leather_bookshelf"));
+        var furniture = new HashSet<String>();
+        for (String name : SHELVES) furniture.add("oikos:" + name);
         assertEquals(furniture, tag("minecraft/tags/blocks/enchantment_power_provider"));
-        for (String wood : WOODS) furniture.add("oikos:" + wood + "_leather_bookshelf_door");
+        for (String name : SHELVES) furniture.add("oikos:" + name + "_door");
         for (String tag : List.of("minecraft/tags/blocks/mineable/axe", "oikos/tags/items/bookshelves",
                 "oikos/tags/blocks/bookshelves")) {
             assertEquals(furniture, tag(tag));

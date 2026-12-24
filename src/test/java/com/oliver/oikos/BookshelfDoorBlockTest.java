@@ -119,6 +119,33 @@ class BookshelfDoorBlockTest {
     }
 
     @Test
+    void differentBindingsInTheSameWoodKeepIndependentFacingsFramesAndPanels() {
+        for (String wood : List.of("oak", "walnut")) {
+            var leather = state(wood + "_leather_bookshelf_door").with(FACING, Direction.NORTH);
+            var tawed = state(wood + "_alum_tawed_bookshelf_door").with(FACING, Direction.SOUTH);
+            var wall = new Wall();
+            var beside = ORIGIN.east();
+            wall.blocks.put(ORIGIN, leather);
+            assertSame(tawed, alignPlacement(tawed, wall, beside));
+            wall.blocks.put(beside, tawed);
+            assertSame(leather, alignPlacement(leather, wall, ORIGIN));
+            assertSame(tawed, alignPlacement(tawed.with(FACING, Direction.NORTH), wall, beside.up()));
+            assertFalse(samePanel(leather, tawed));
+
+            assertTrue(togglePanel(wall, beside));
+            assertSame(leather, wall.state(ORIGIN));
+            assertTrue(togglePanel(wall, ORIGIN));
+            assertSame(tawed.with(OPEN, true), wall.state(beside));
+            for (var pos : List.of(ORIGIN, beside)) {
+                assertEquals(LEFT | RIGHT | TOP | BOTTOM, frameMask(wall.state(pos), wall, pos));
+            }
+            assertTrue(togglePanel(wall, beside));
+            assertSame(leather.with(OPEN, true), wall.state(ORIGIN));
+            assertSame(tawed, wall.state(beside));
+        }
+    }
+
+    @Test
     void mixedOpenStatesFollowWhicheverDoorWasClicked() {
         var wall = new Wall();
         var closed = walnut.with(FACING, Direction.EAST);
@@ -193,9 +220,13 @@ class BookshelfDoorBlockTest {
 
     @Test
     void standingPlayerCanCrossATwoHighOpeningAndCloseItByTheFrameFromEitherSide() {
+        for (String name : BookshelfBlockTest.SHELVES) checkPassage(state(name + "_door"));
+    }
+
+    private static void checkPassage(BlockState door) {
         for (Direction front : Direction.Type.HORIZONTAL) {
             var wall = new Wall();
-            var closed = oak.with(FACING, front);
+            var closed = door.with(FACING, front);
             wall.blocks.put(ORIGIN, closed);
             wall.blocks.put(ORIGIN.up(), closed.with(FACING, front.getOpposite()));
             var beside = ORIGIN.offset(front).offset(front.rotateYClockwise());
@@ -209,6 +240,8 @@ class BookshelfDoorBlockTest {
 
             var lower = wall.state(ORIGIN);
             var upper = wall.state(ORIGIN.up());
+            assertEquals(front, openingSide(lower));
+            assertEquals(front, openingSide(upper));
             var frame = VoxelShapes.union(lower.getCollisionShape(wall, ORIGIN),
                     upper.getCollisionShape(wall, ORIGIN.up()).offset(0, 1, 0));
             // Sweep the full passage in both directions, including close to each jamb.

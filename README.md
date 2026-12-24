@@ -1,23 +1,27 @@
 # ERYDON Oikos
 
-A furniture mod for **Minecraft 1.20.1 on Fabric**. The first collection includes double-sided bookshelves and matching hidden doors filled with leather-bound books.
+A furniture mod for **Minecraft 1.20.1 on Fabric**. Double-sided bookshelves and matching hidden doors come in polished walnut and oak, with dark leather or pale alum-tawed bindings.
 
 ![Polished walnut and oak shelves with all twelve pairs of leather bindings](docs/bookshelf.png)
 
 ## Building a library
 
-Look for **ERYDON Oikos** or **Functional Blocks** in Creative. Search for `bookshelf` or the name of the wood. The first two rows face you when you place the shelf. The other side has two rows in a different arrangement. The top, bottom and ends are solid polished wood.
+Look for **ERYDON Oikos** or **Functional Blocks** in Creative. Search for `bookshelf`, `alum-tawed` or the name of the wood. The first two rows face you when you place the shelf. The other side has two rows in a different arrangement. The top, bottom and ends are solid polished wood.
 
 | Finish | Give command |
 | --- | --- |
-| Walnut | `/give @s oikos:walnut_leather_bookshelf` |
-| Oak | `/give @s oikos:oak_leather_bookshelf` |
+| Walnut, leather | `/give @s oikos:walnut_leather_bookshelf` |
+| Oak, leather | `/give @s oikos:oak_leather_bookshelf` |
+| Walnut, alum-tawed | `/give @s oikos:walnut_alum_tawed_bookshelf` |
+| Oak, alum-tawed | `/give @s oikos:oak_alum_tawed_bookshelf` |
 
-Both finishes count towards enchanting power. The books are decorative. There is no book storage or crafting recipe in this first version. An axe mines the shelf quickly and it drops intact.
+All four shelves count towards enchanting power. The books are decorative. There is no book storage or crafting recipe. An axe mines the shelf quickly and it drops intact.
 
-The [shelf arrangements](docs/arrangements.png) mix individual 3D books with short runs of matching volumes. Look for the numbered oxblood pair, the blind-stamped vine on tobacco leather and the crescent on espresso. Each of the twelve designs has a companion binding. Some volumes lie flat, exposing their decorated covers. A block keeps its arrangement when you reload the world. Reversing its facing swaps the two main book selections.
+The [leather shelves](docs/arrangements.png) mix individual 3D books with short runs of matching volumes. Look for the numbered oxblood pair, the blind-stamped vine on tobacco leather and the crescent on espresso. Each of the twelve designs has a companion binding.
 
-Place matching shelves side by side to build [one continuous case](docs/bookwall.png). Individual books span the joins, even if you place some shelves from the other side. The outer frame is three pixels thick at 64×. Each inner shelf is two pixels thick, including where blocks stack. Break the row and the exposed ends regain their uprights. A change of wood, a corner or a step in the shelf height keeps a solid end where the cases meet.
+The [24 alum-tawed designs](docs/alum-tawed.png) give the [pale library](docs/alum-tawed-library.png) 48 different spines. Slim volumes, broad folios, small stacks and sets of up to four books break up the rows of ivory and gilt. Both collections keep their arrangements when you reload the world. Reversing a block's facing swaps the two main book selections.
+
+Place shelves with the same wood and binding side by side to build [one continuous case](docs/bookwall.png). Individual books span the joins, even if you place some shelves from the other side. The outer frame is three pixels thick at 64×. Each inner shelf is two pixels thick, including where blocks stack. Break the row and the exposed ends regain their uprights. A change of wood or binding, a corner or a step in the shelf height keeps a solid end where the cases meet.
 
 ![Front and reverse of six connected walnut shelves](docs/library.png)
 
@@ -29,8 +33,10 @@ Search for **Hidden Bookshelf Door** in Creative. Use the ordinary shelf for the
 
 | Finish | Give command |
 | --- | --- |
-| Walnut | `/give @s oikos:walnut_leather_bookshelf_door` |
-| Oak | `/give @s oikos:oak_leather_bookshelf_door` |
+| Walnut, leather | `/give @s oikos:walnut_leather_bookshelf_door` |
+| Oak, leather | `/give @s oikos:oak_leather_bookshelf_door` |
+| Walnut, alum-tawed | `/give @s oikos:walnut_alum_tawed_bookshelf_door` |
+| Oak, alum-tawed | `/give @s oikos:oak_alum_tawed_bookshelf_door` |
 
 1. Stand on the side you want the door to open towards and place the first door block. Sneak to add matching door blocks beside it or above it. They inherit its facing, even if you place them from the other room. A standing player needs an opening at least one block wide and two high.
 2. Leave a block of space in front of the door and beside its hinges on the swing side. Nearby furniture can overlap the open bookcases. Right-click any closed section from either room. The door always opens into the same room.
@@ -44,11 +50,11 @@ Two or more columns open as a pair at 60°, leaving any middle columns clear. Ea
 
 ![The same walnut library with a two-by-two door closed and open](docs/hidden-door.png)
 
-Touching door blocks of the same wood in the same wall plane form one panel. For older or pasted doors with mixed facings, the bottom row sets the swing direction, using the northernmost or westernmost block in that row. A corner, a different wood or a strip of ordinary shelves separates panels. There is no fixed width or height limit. The whole panel and its bordering cells must be loaded, and the player needs permission to modify every door block. Door blocks drop themselves and only ordinary shelves supply enchanting power.
+The [alum-tawed doors](docs/alum-tawed-doors.png) open the same way. Touching door blocks with matching wood and binding in the same wall plane form one panel. For older or pasted doors with mixed facings, the bottom row sets the swing direction, using the northernmost or westernmost block in that row. A corner or a strip of ordinary shelves separates panels. There is no fixed width or height limit. The whole panel and its bordering cells must be loaded, and the player needs permission to modify every door block. Door blocks drop themselves and only ordinary shelves supply enchanting power.
 
 ## Materials
 
-Walnut has a deep chocolate grain and oak is light honey. The gold lettering and ornament use a single flat gold colour. A [LabPBR](https://shaderlabs.org/wiki/LabPBR_Material_Standard) shader supplies the reflections on the gold, soft sheen on the leather and polish on the wood. The pages stay matte. Select LabPBR in your shader's resource pack settings to see these reflections.
+Walnut has a deep chocolate grain and oak is light honey. Each collection uses one flat gold colour for lettering and ornament. A [LabPBR](https://shaderlabs.org/wiki/LabPBR_Material_Standard) shader supplies the reflections on the gold, soft sheen on the bindings and polish on the wood. The pages stay matte. Select LabPBR in your shader's resource pack settings to see these reflections.
 
 The specular and normal maps use the same texel grid as the colour artwork. The normals round the book spines and pick out the ribs and tooling. The height channel stays flat to keep the lettering and grain aligned. A namespace-specific atlas filter keeps the shader maps out of the base colour atlas.
 
@@ -60,7 +66,7 @@ The specular and normal maps use the same texel grid as the colour artwork. The 
 
 ## How it works
 
-Both woods share 12 north-facing book models baked in four rotations. Two woods and four facings give eight ordinary shelf states. Doors also store whether they are open and which way they swung. During a chunk rebuild, the renderer checks above, below and to either side. A matching side neighbour gets up to two diagonal checks so the shelf heights line up. There are no saved join flags, block entities or ticks.
+Both woods share 12 book models per binding collection, baked in four rotations. The two collections share wooden panels, hinged cases and brass pulls across each resource reload. Four shelf types and four facings give 16 ordinary shelf states. Doors also store whether they are open and which way they swung, giving 64 door states. During a chunk rebuild, the renderer checks above, below and to either side. A matching side neighbour gets up to two diagonal checks so the shelf heights line up. There are no saved join flags, block entities or ticks.
 
 Closed doors reuse the ordinary shelf meshes. At the edge of a doorway, a narrow volume fills the adjoining shelf up to the jamb. Synapheia projects the wood at the leaf's physical dimensions before the hinge rotation, so the UVs stay on the wood and books outside the block. Fully enclosed open sections emit no geometry. The server walks the connected panel only on interaction and checks for unloaded edges, permissions and occupants before changing blocks. Collision uses one precomputed cuboid for a fully open single leaf and stepped shapes for angled leaves.
 
@@ -70,7 +76,7 @@ Each wood starts as one continuous 384×384 grain map cut into 36 tiles. The wor
 
 Each join uses one shared Synapheia selection for both faces. The two neighbours draw matching halves of a book within their own block boundaries. The page edges and spine meet at the same texture coordinates. Upper rows are baked once and lower rows have two heights. The two removable panels use temporary tint indices 1 and 2 in the placed template. The renderer removes these markers from the finished geometry. The inventory template is unmarked.
 
-The case uses 28 quads alone, 21 at the end of a run and 14 in the middle. The two main book selections together use 118–133 quads. Each open end adds 12 quads for the shared books across both faces. A fully occluded bank on a standalone case can be skipped. Joined cases keep both banks visible from adjacent openings.
+The case uses 28 quads alone, 21 at the end of a run and 14 in the middle. The two main book selections together use up to 133 quads for leather or 138 for alum-tawed books. Each open end adds 12 quads for the shared books across both faces. A fully occluded bank on a standalone case can be skipped. Joined cases keep both banks visible from adjacent openings.
 
 ## Development
 
@@ -78,10 +84,11 @@ Use a JDK 17 toolchain and the Gradle wrapper. Run `./gradlew check` or `.\gradl
 
 The checked-in resources are ready to use. To edit the native artwork and geometry, use Python with NumPy and Pillow as listed in `tools/requirements.txt`.
 
-- `tools/materials.py` defines the bindings and the two periodic wood grains.
+- `tools/materials.py` defines the dark leather bindings and the two periodic wood grains.
+- `tools/alum_tawed.py` defines the pale bindings and their shelf layouts.
 - `tools/bookshelf.py` defines the cabinet, book shapes and shelf layouts.
 - `python tools/generate.py` rebuilds the block textures, models, states, tags and loot.
 - `python tools/preview.py` renders the illustrations from the generated assets.
-- `python tools/alum_tawed.py` renders the proposed [Alum-Tawed Bookshelf](docs/alum-tawed.png), [connected library](docs/alum-tawed-library.png) and [hidden doors](docs/alum-tawed-doors.png). The study uses 24 bindings in the existing 12 layout slots and writes only these three illustrations.
+- `python tools/alum_tawed.py` renders the alum-tawed shelves, connected library and hidden doors from the generated assets.
 
 The art is original to Oikos. See [licence](LICENSE) and [notices](THIRD_PARTY_NOTICES.md).

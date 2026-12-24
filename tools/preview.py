@@ -7,9 +7,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from generate import ASSETS
 from materials import BOOKS, WOODS
 
+ASSETS = Path(__file__).resolve().parents[1]/"src/main/resources/assets/oikos"
 OUT = Path(__file__).resolve().parents[1]/"docs"
 PAPER, INK, COPPER = "#f6f2e9", "#302a24", "#885c36"
 
@@ -92,7 +92,7 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
             if joins & flag:
                 lesser = x - int((end == "right") != reverse)
                 variant = "edge" if narrow & flag else pair(lesser, y ^ 0x7813, z)[int(reverse)]
-                if study is not None and variant != "edge":
+                if study is not None and (variant, end) in study.joints:
                     elements.extend(study.joints[variant, end])
                 else:
                     elements.extend(resource(f"join/{variant}_{end}")["elements"])

@@ -61,9 +61,10 @@ def cabinet(placed=True):
     return elements
 
 
-def bindings(elements):
-    used = {f["texture"][1:] for e in elements for f in e["faces"].values()}
-    return {f"b{i}": f"oikos:block/leather/{i}" for i in range(len(BOOKS)) if f"b{i}" in used}
+def bindings(elements, material="leather"):
+    used = {int(f["texture"][2:]) for e in elements for f in e["faces"].values()
+            if f["texture"].startswith("#b")}
+    return {f"b{i}": f"oikos:block/{material}/{i}" for i in sorted(used)}
 
 
 def volume(index, x, y, z, flat=False, alternate=False, *, catalog=BOOKS):
