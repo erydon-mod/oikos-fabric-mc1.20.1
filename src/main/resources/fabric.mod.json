@@ -6,7 +6,9 @@
   "description": "Double-sided bookshelves and hidden bookshelf doors in polished walnut and oak for the ERYDON Collection.",
   "authors": ["Oliver"],
   "contact": {
-    "homepage": "https://erydon.co.uk"
+    "homepage": "https://erydon.co.uk",
+    "sources": "https://github.com/erydon-mod/oikos",
+    "issues": "https://github.com/erydon-mod/oikos/issues"
   },
   "license": "LicenseRef-Oliver-Restricted-1.0",
   "environment": "*",

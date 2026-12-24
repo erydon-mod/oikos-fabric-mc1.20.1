@@ -1,6 +1,10 @@
 # ERYDON Oikos
 
+[![Verify](https://github.com/erydon-mod/oikos/actions/workflows/verify.yml/badge.svg)](https://github.com/erydon-mod/oikos/actions/workflows/verify.yml)
+
 A furniture mod for **Minecraft 1.20.1 on Fabric**. Double-sided bookshelves and matching hidden doors come in polished walnut and oak, with dark leather or pale alum-tawed bindings.
+
+[Leather shelves](docs/bookshelf.png) · [Alum-tawed shelves](docs/alum-tawed-library.png) · [Hidden doors](docs/alum-tawed-doors.png) · [Report an issue](https://github.com/erydon-mod/oikos/issues)
 
 ![Polished walnut and oak shelves with all twelve pairs of leather bindings](docs/bookshelf.png)
 
@@ -91,4 +95,6 @@ The checked-in resources are ready to use. To edit the native artwork and geomet
 - `python tools/preview.py` renders the illustrations from the generated assets.
 - `python tools/alum_tawed.py` renders the alum-tawed shelves, connected library and hidden doors from the generated assets.
 
-The art is original to Oikos. See [licence](LICENSE) and [notices](THIRD_PARTY_NOTICES.md).
+## Licence
+
+The source and original artwork are available under [Oliver’s Minecraft Mods Restricted License 1.0](LICENSE). See the [notices](THIRD_PARTY_NOTICES.md) for the Gradle wrapper and the earlier MIT grant covering parts of Synapheia.
