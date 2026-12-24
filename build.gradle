@@ -1,0 +1,75 @@
+plugins {
+    id 'fabric-loom' version '1.6.12'
+}
+
+group = maven_group
+version = mod_version
+
+// Allow separate verification runs outside synchronised folders.
+def localBuild = providers.gradleProperty('oikosBuildDir').orNull
+if (localBuild != null) layout.buildDirectory.set(file(localBuild))
+
+def generation = family_compatibility_generation.toInteger()
+if (generation < 1 || !(mod_version ==~ /[0-9]+\.[0-9]+\.[0-9]+/)) {
+    throw new GradleException('Use a positive compatibility generation and a three-part mod version.')
+}
+
+base {
+    archivesName = "oikos-fabric-mc${minecraft_version}-compat${generation}"
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings "net.fabricmc:yarn:${yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+    testRuntimeOnly "net.fabricmc:fabric-loader-junit:${loader_version}"
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(17)
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+
+tasks.named('processResources') {
+    def metadata = [
+        version: project.version.toString(),
+        minecraft_version: minecraft_version,
+        loader_version: loader_version,
+        fabric_api_version: fabric_api_version
+    ]
+    inputs.properties(metadata)
+    inputs.property('generation', generation)
+    filteringCharset = 'UTF-8'
+    filesMatching('fabric.mod.json') {
+        // The raw metadata must remain valid JSON, including the numeric generation.
+        def manifest = new groovy.json.JsonSlurper().parse(file)
+        if (manifest.custom['erydon:family_compatibility_generation'] != generation) {
+            throw new GradleException('Compatibility generation differs between fabric.mod.json and gradle.properties.')
+        }
+        expand(metadata)
+    }
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    workingDir = layout.buildDirectory.dir('test-runtime').get().asFile
+    doFirst { workingDir.mkdirs() }
+    systemProperty 'java.awt.headless', 'true'
+}
+
+tasks.named('jar') {
+    from('LICENSE', 'THIRD_PARTY_NOTICES.md')
+    from('LICENSES') { into 'LICENSES' }
+}

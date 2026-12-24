@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "oikos",
+  "version": "${version}",
+  "name": "ERYDON Oikos",
+  "description": "Furniture for the ERYDON Collection, beginning with double-sided leather-bound bookshelves in polished walnut, mahogany and oak.",
+  "authors": ["Oliver"],
+  "contact": {
+    "homepage": "https://erydon.co.uk"
+  },
+  "license": "LicenseRef-Oliver-Restricted-1.0",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["com.oliver.oikos.Oikos"],
+    "client": ["com.oliver.oikos.client.OikosClient"]
+  },
+  "custom": {
+    "erydon:family_compatibility_generation": 2
+  },
+  "suggests": {
+    "indium": "*"
+  },
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "minecraft": "${minecraft_version}",
+    "java": ">=17",
+    "fabric-api": ">=${fabric_api_version}"
+  }
+}
