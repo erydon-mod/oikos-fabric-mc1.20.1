@@ -47,7 +47,8 @@ def studio(maps, face, tx, ty, lx, ly, lz, light):
     return (color+190*tint*shine[:, None])*np.asarray(light).reshape(-1, 1)
 
 
-def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, reverse=False, lower=None):
+def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, reverse=False, lower=None,
+           *, narrow=0, opening=False, handle=False):
     """Depth-test the three visible orientations using their actual UV rectangles."""
     cabinet = resource("bookshelf")
     upper_books = resource(f"books/{layout}")["elements"]
@@ -56,6 +57,8 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
     phases = {"north": (x if reverse else -x-1, -y), "up": (x, z), "west": (z, -y)}
     boards = {f: material(f"{wood}/{(v%6)*6+u%6}") for f, (u, v) in phases.items()}
     art = {f"#b{i}": material(f"leather/{i}") for i in range(len(BOOKS))}
+    if handle:
+        art["#pull"] = material("door_pull")
     lo, hi = (0 if joins & 1 else 3), (64 if joins & 2 else 61)
     a, b = radians(yaw), radians(pitch)
     ca, sa, cb, sb = cos(a), sin(a), cos(b), sin(b)
@@ -63,13 +66,18 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
     w, h = np.ceil(size*np.sum(abs(basis[:2]), axis=1)).astype(int)+2
     pixels = np.zeros((h, w, 4), dtype=np.uint8)
     depth = np.full((h, w), -np.inf)
-    elements = cabinet["elements"] + [e for e in upper_books if e["from"][1] > 8]
-    elements.extend(e for e in lower_books if e["from"][1] < 8)
-    for flag, end in ((1, "left"), (2, "right")):
-        if joins & flag:
-            lesser = x - int((end == "right") != reverse)
-            variant = pair(lesser, y ^ 0x7813, z)[int(reverse)]
-            elements.extend(resource(f"join/{variant}_{end}")["elements"])
+    if opening:
+        elements = list(resource("door_frame")["elements"])
+    else:
+        elements = cabinet["elements"] + [e for e in upper_books if e["from"][1] > 8]
+        elements.extend(e for e in lower_books if e["from"][1] < 8)
+        for flag, end in ((1, "left"), (2, "right")):
+            if joins & flag:
+                lesser = x - int((end == "right") != reverse)
+                variant = "edge" if narrow & flag else pair(lesser, y ^ 0x7813, z)[int(reverse)]
+                elements.extend(resource(f"join/{variant}_{end}")["elements"])
+    if handle:
+        elements.extend(resource("door_pull")["elements"])
     top = 63 if joins & 4 else 61
     bottom_board = 1 if joins & 8 else 3
     edges = {3: bottom_board, 61: top}
@@ -77,7 +85,10 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
         x0, y0, z0 = np.array(e["from"])*4
         x1, y1, z1 = np.array(e["to"])*4
         left, right = 64-x1, 64-x0
-        if next(iter(e["faces"].values()))["texture"] == "#wood":
+        first = next(iter(e["faces"].values()))
+        if opening and first.get("tintindex") in (1, 2):
+            y0, y1 = (0 if joins & 8 else 3), (64 if joins & 4 else 61)
+        elif not opening and first["texture"] == "#wood":
             y0, y1 = edges.get(y0, y0), edges.get(y1, y1)
         elif y1 <= 31:
             y0, y1 = y0+bottom_board-3, y1+bottom_board-3
@@ -123,7 +134,9 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
                 tx, ty = p0+(p2-p0)*s, p1+(p3-p1)*q
             light = {"north": 1.09, "west": .84, "up": 1.21}[face]
             inside = not is_wood or (face=="up" and y1<64) or (face=="west" and right<64) or (face=="north" and z0>0)
-            if inside:
+            if data["texture"] == "#pull":
+                light = 1.05
+            elif inside:
                 ceiling = np.where(ly>32, top, 31)
                 cut = ceiling-ly
                 if lo:
@@ -256,8 +269,87 @@ def wall():
     page.save(OUT/"bookwall.png")
 
 
+def door_wall(wood, width, height, span, rise, opened, scale):
+    """Show the same north-facing wall before and after the panel retracts."""
+    page = Image.new("RGBA", (width*scale, height*scale))
+    first, start = (width-span)//2, height-rise
+
+    def door(i, j):
+        return first <= i < first+span and start <= j < height
+
+    for i in range(width):
+        for j in range(height):
+            x, y, z = 10+width-i, 63+height-j, 3
+            a = pair(x, y, z)[0]
+            b = a//6*6 + (a+x+2*y+z) % 6
+            panel = door(i, j)
+            opening = panel and opened
+            joins = narrow = 0
+            for dx, dy, bit in ((-1, 0, 1), (1, 0, 2), (0, -1, 4), (0, 1, 8)):
+                if not (0 <= i+dx < width and 0 <= j+dy < height):
+                    continue
+                other = door(i+dx, j+dy)
+                if panel and not other and (dx or opening):
+                    continue
+                if dx and not panel and other:
+                    narrow |= bit
+                joins |= bit
+            pull = panel and i == first+span-1 and j == height-1
+            view = render(wood, a, scale, 0, 0, (x, y, z), joins, False, b,
+                          narrow=narrow, opening=opening, handle=pull)
+            page.paste(view.crop((1, 1, scale+1, scale+1)), (i*scale, j*scale))
+    return page
+
+
+def passage(wood, width, height, scale):
+    """Perspective backdrop through the opening, with a wood lining and a flagstone passage."""
+    nx, ny = width*scale, height*scale
+    y, x = np.mgrid[:ny, :nx]
+    dx = (x+.5-nx/2)/(nx/2-3*scale/64)
+    horizon = ny*.37
+    dy = (y+.5-horizon)/np.where(y < horizon, horizon-3*scale/64, ny-horizon-3*scale/64)
+    vertical = abs(dx) > abs(dy)
+    dist = np.maximum(abs(dx), abs(dy)).clip(.05)
+    depth = (1/dist-1)*3.5
+    u = np.where(vertical, depth, x/scale + dx*depth*width/7)
+    v = np.where(vertical, (horizon+(y+.5-horizon)/dist)/scale, depth)
+    # Keep the remote plane in shadow so that the actual edges stay legible.
+    grain = material(f"{wood}/0")[0][(64*v).astype(int)%64, (64*u).astype(int)%64]
+    tiles = np.floor(u+.5*(np.floor(v)%2))
+    stone = 86 + 8*np.sin(37*tiles+11*np.floor(v)) + 5*np.cos(32*u+19*v)
+    grout = ((u+.5*(np.floor(v)%2))%1 < .025) | (v%1 < .025)
+    stone = stone*np.where(grout, .52, 1)
+    stone = stone[..., None]*np.array([1.07, .95, .80])
+    floor = (~vertical) & (dy > 0)
+    light = np.where(floor, 1.25, np.where(vertical, .67, .44))
+    light *= (.56 + .67*np.exp(-((depth-2.4)/1.6)**2))*np.exp(-depth.clip(0)/6)
+    rgb = np.where((depth < 1)[..., None], grain, stone)*light[..., None]
+    return Image.fromarray(rgb.clip(0, 255).astype(np.uint8))
+
+
+def secret():
+    scale = 192
+    page = Image.new("RGB", (1700, 895), PAPER)
+    draw = ImageDraw.Draw(page)
+    draw.text((58, 34), "E R Y D O N    /    O I K O S", font=font(21), fill=COPPER)
+    draw.text((56, 73), "The hidden bookshelf door", font=font(46, True), fill=INK)
+    draw.text((1642, 110), "Polished walnut     /     2 × 2 doorway", fill=COPPER, font=font(23), anchor="rs")
+    draw.line((58, 149, 1642, 149), fill="#cdbba6", width=2)
+    for i, title in enumerate(("Closed", "Open")):
+        left, top = 58+i*816, 230
+        draw.text((left, 170), title, fill=INK, font=font(29, True))
+        panel = door_wall("walnut", 4, 3, 2, 2, bool(i), scale)
+        if i:
+            page.paste(passage("walnut", 2, 2, scale), (left+scale, top+scale))
+        page.paste(panel, (left, top), panel)
+        hint = "Use any door section to open." if not i else "Use the frame or the brass pull to close."
+        draw.text((left, 825), hint, font=font(22), fill=COPPER)
+    page.save(OUT/"hidden-door.png")
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     proof()
     selections()
     wall()
+    secret()

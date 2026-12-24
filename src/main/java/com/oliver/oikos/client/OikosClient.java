@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.renderer.v1.Renderer;
 import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
 import net.minecraft.client.render.model.Baker;
+import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.render.model.ModelRotation;
 import net.minecraft.client.texture.Sprite;
 import net.minecraft.client.util.ModelIdentifier;
@@ -20,6 +21,7 @@ import java.util.function.Function;
 
 public final class OikosClient implements ClientModInitializer {
     private static final String SUFFIX = "_leather_bookshelf";
+    private static final Identifier PULL = new Identifier(Oikos.MOD_ID, "block/door_pull");
 
     @Override
     public void onInitializeClient() {
@@ -30,25 +32,39 @@ public final class OikosClient implements ClientModInitializer {
         // Each reload shares every rotated book bank and seam across both woods.
         Map<Direction, BookshelfModel.Bank> books = new ConcurrentHashMap<>();
         Map<String, Sprite[]> tiles = new ConcurrentHashMap<>();
+        record Case(String wood, Direction facing) {}
+        Map<Case, BookshelfModel> closed = new ConcurrentHashMap<>();
+        Map<Direction, BakedModel> pulls = new ConcurrentHashMap<>();
         Renderer renderer = RendererAccess.INSTANCE.getRenderer();
+        context.addModels(PULL, jointId(Synapheia.LAYOUTS, "left"), jointId(Synapheia.LAYOUTS, "right"));
         for (int i = 0; i < Synapheia.LAYOUTS; i++) {
             context.addModels(bookId(i), jointId(i, "left"), jointId(i, "right"));
         }
         context.modifyModelAfterBake().register((model, bake) -> {
             if (model == null || !(bake.id() instanceof ModelIdentifier id)
-                    || !Oikos.MOD_ID.equals(id.getNamespace()) || !id.getPath().endsWith(SUFFIX)
-                    || !id.getVariant().startsWith("facing=")) {
+                    || !Oikos.MOD_ID.equals(id.getNamespace()) || !id.getVariant().startsWith("facing=")) {
                 return model;
             }
-            Direction front = Direction.byName(id.getVariant().substring("facing=".length()));
+            String path = id.getPath();
+            boolean door = path.endsWith(SUFFIX + "_door");
+            if (!door && !path.endsWith(SUFFIX)) return model;
+            int comma = id.getVariant().indexOf(',');
+            Direction front = Direction.byName(id.getVariant().substring("facing=".length(),
+                    comma < 0 ? id.getVariant().length() : comma));
             if (front == null || front.getAxis() == Direction.Axis.Y) {
                 return model;
             }
-            String wood = id.getPath().substring(0, id.getPath().length() - SUFFIX.length());
-            return new BookshelfModel(model, front, renderer,
-                    tiles.computeIfAbsent(wood, key -> loadTiles(key, bake.textureGetter())),
+            String wood = path.substring(0, path.indexOf(SUFFIX));
+            Sprite[] grain = tiles.computeIfAbsent(wood, key -> loadTiles(key, bake.textureGetter()));
+            BakedModel pull = pulls.computeIfAbsent(OpenDoorModel.canonical(front),
+                    axis -> bake.baker().bake(PULL, rotation(axis)));
+            if (door && id.getVariant().endsWith(",open=true")) {
+                return new OpenDoorModel(model, front, renderer, grain, pull);
+            }
+            // A closed door uses the very same cabinet and book meshes as the shelf.
+            return closed.computeIfAbsent(new Case(wood, front), key -> new BookshelfModel(model, front, renderer, grain,
                     books.computeIfAbsent(front, side -> bakeBooks(side, bake.baker(), renderer)),
-                    books.computeIfAbsent(front.getOpposite(), side -> bakeBooks(side, bake.baker(), renderer)));
+                    books.computeIfAbsent(front.getOpposite(), side -> bakeBooks(side, bake.baker(), renderer)), pull));
         });
     }
 
@@ -57,7 +73,8 @@ public final class OikosClient implements ClientModInitializer {
     }
 
     private static Identifier jointId(int layout, String end) {
-        return new Identifier(Oikos.MOD_ID, "block/join/" + layout + "_" + end);
+        String name = layout == Synapheia.LAYOUTS ? "edge" : Integer.toString(layout);
+        return new Identifier(Oikos.MOD_ID, "block/join/" + name + "_" + end);
     }
 
     private static Sprite[] loadTiles(String wood, Function<SpriteIdentifier, Sprite> textureGetter) {
@@ -81,12 +98,14 @@ public final class OikosClient implements ClientModInitializer {
 
     private static BookshelfModel.Bank bakeBooks(Direction side, Baker baker, Renderer renderer) {
         var bank = new BookshelfModel.Books[Synapheia.LAYOUTS];
-        var left = new BookshelfModel.Books[Synapheia.LAYOUTS];
-        var right = new BookshelfModel.Books[Synapheia.LAYOUTS];
+        var left = new BookshelfModel.Books[Synapheia.LAYOUTS + 1];
+        var right = new BookshelfModel.Books[Synapheia.LAYOUTS + 1];
         ModelRotation rotation = rotation(side);
         for (int i = 0; i < bank.length; i++) {
             bank[i] = BookshelfModel.Books.bake(baker.bake(bookId(i), rotation), renderer);
-            if (renderer != null) {
+        }
+        if (renderer != null) {
+            for (int i = 0; i < left.length; i++) {
                 left[i] = BookshelfModel.Books.bake(baker.bake(jointId(i, "left"), rotation), renderer);
                 right[i] = BookshelfModel.Books.bake(baker.bake(jointId(i, "right"), rotation), renderer);
             }

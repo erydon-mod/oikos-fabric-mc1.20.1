@@ -22,9 +22,15 @@ public final class Oikos implements ModInitializer {
     @Override
     public void onInitialize() {
         FamilyCompatibility.check();
+        BookshelfBlock walnut = new BookshelfBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF));
+        BookshelfBlock oak = new BookshelfBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF));
         List<Item> shelves = List.of(
-                bookshelf("walnut_leather_bookshelf"),
-                bookshelf("oak_leather_bookshelf"));
+                bookshelf("walnut_leather_bookshelf", walnut),
+                bookshelf("oak_leather_bookshelf", oak),
+                bookshelf("walnut_leather_bookshelf_door",
+                        new BookshelfDoorBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF), walnut)),
+                bookshelf("oak_leather_bookshelf_door",
+                        new BookshelfDoorBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF), oak)));
         Registry.register(Registries.ITEM_GROUP, new Identifier(MOD_ID, "furniture"),
                 FabricItemGroup.builder()
                         .displayName(Text.translatable("itemGroup.oikos.furniture"))
@@ -35,10 +41,9 @@ public final class Oikos implements ModInitializer {
                 .register(entries -> shelves.forEach(entries::add));
     }
 
-    private static Item bookshelf(String path) {
+    private static Item bookshelf(String path, BookshelfBlock shelf) {
         Identifier id = new Identifier(MOD_ID, path);
-        Block block = Registry.register(Registries.BLOCK, id,
-                new BookshelfBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF)));
+        Block block = Registry.register(Registries.BLOCK, id, shelf);
         return Registry.register(Registries.ITEM, id, new BlockItem(block, new Item.Settings()));
     }
 }

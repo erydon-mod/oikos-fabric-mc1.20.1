@@ -114,6 +114,51 @@ def joint(number, side):
     return books
 
 
+def end_books(side):
+    """A slim whole volume finishes a regular shelf against a door jamb."""
+    left = side == "left"
+    result = []
+    for index, y in zip((4, 10) if left else (10, 4), (33, 3)):
+        b = BOOKS[index]
+        faces = volume(index, 0, y, 0, alternate=left)["faces"]
+        del faces["east" if left else "west"]
+        result.append(box(0 if left else 61, y, 24-b.depth, 3, b.height, b.depth, faces))
+    return result
+
+
+def doorway():
+    """Open case. The renderer selects only the exposed perimeter pieces."""
+    def rail(x, y, width, height, marker):
+        return box(x, y, 0, width, height, 64, {
+            face: {"texture": "#wood", "tintindex": marker}
+            for face in ("north", "south", "east", "west", "up", "down")
+        })
+    return [rail(0, 3, 3, 58, 1), rail(61, 3, 3, 58, 2),
+            rail(0, 61, 64, 3, 4), rail(0, 0, 64, 3, 8)]
+
+
+def pull():
+    """One small recessed bail on each face, both on the same physical stile."""
+    elements = []
+    for z, front in ((.25, "north"), (62.25, "south")):
+        # The feet touch the inside of the casing. The grip clears the books.
+        for y, w, h, v, end in ((49, 2.5, 1.5, 12, "down"),
+                                (50.5, 1.25, 7.5, 3, None),
+                                (58, 2.5, 1.5, 0, "up")):
+            def panel(u, width):
+                return {"texture": "#pull", "uv": units((u, v, u+width, v+round(h)))}
+            faces = {front: panel(0, 3 if end else 2),
+                     "south" if front == "north" else "north": panel(4, 2),
+                     "east": panel(4, 2)}
+            if end:
+                faces[end] = panel(4, 2)
+                faces["up" if end == "down" else "down"] = panel(4, 2)
+            else:
+                faces["west"] = panel(4, 2)
+            elements.append(box(58.5, y, z, w, h, 1.5, faces))
+    return elements
+
+
 def row(spec, y, seed):
     import re
     groups = re.findall(r"\[[0-9ab]+\]|[0-9ab]", spec)

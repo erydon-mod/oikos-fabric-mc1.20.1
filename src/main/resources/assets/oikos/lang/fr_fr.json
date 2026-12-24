@@ -1,5 +1,7 @@
 {
   "itemGroup.oikos.furniture": "ERYDON Oikos",
   "block.oikos.walnut_leather_bookshelf": "Bibliothèque en noyer poli avec livres reliés en cuir",
-  "block.oikos.oak_leather_bookshelf": "Bibliothèque en chêne poli avec livres reliés en cuir"
+  "block.oikos.oak_leather_bookshelf": "Bibliothèque en chêne poli avec livres reliés en cuir",
+  "block.oikos.walnut_leather_bookshelf_door": "Porte secrète de bibliothèque en noyer poli",
+  "block.oikos.oak_leather_bookshelf_door": "Porte secrète de bibliothèque en chêne poli"
 }

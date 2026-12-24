@@ -1,6 +1,6 @@
 # ERYDON Oikos
 
-A furniture mod for **Minecraft 1.20.1 on Fabric**. The first collection is a double-sided bookshelf filled with leather-bound books.
+A furniture mod for **Minecraft 1.20.1 on Fabric**. The first collection includes double-sided bookshelves and matching hidden doors filled with leather-bound books.
 
 ![Polished walnut and oak shelves with all twelve pairs of leather bindings](docs/bookshelf.png)
 
@@ -23,6 +23,25 @@ Place matching shelves side by side to build [one continuous case](docs/bookwall
 
 The illustrations render the actual models and textures offline. This divider uses north-facing shelves at X 11–13, Y 64–65, Z 3 to show all twelve upper rows across six blocks.
 
+## Building a hidden door
+
+Search for **Hidden Bookshelf Door** in Creative. Use the ordinary shelf for the fixed wall and the matching door blocks for the part that opens. Each door block fills one space.
+
+| Finish | Give command |
+| --- | --- |
+| Walnut | `/give @s oikos:walnut_leather_bookshelf_door` |
+| Oak | `/give @s oikos:oak_leather_bookshelf_door` |
+
+1. Place door blocks side by side or stack them. Sneak while placing against an existing door. A standing player needs at least one block of width and two of height.
+2. Right-click any closed door section from either side. The entire panel retracts into its frame, leaving the surrounding library in place. It needs no swing space or empty pocket beside the wall.
+3. Step clear, then right-click the frame or the small brass pull to close it. The panel stays open while anyone or a mob is in the way.
+
+![The same walnut library with a two-by-two door closed and open](docs/hidden-door.png)
+
+The passage behind the opening is an illustrative backdrop. Build your own room or passage on the far side.
+
+Touching door blocks of the same wood in the same wall plane form one panel, even when placed from opposite sides. A corner, a different wood or a strip of ordinary shelves separates panels. There is no fixed width or height limit. The whole panel and its bordering cells must be loaded, and the player needs permission to modify every door block. Door blocks drop themselves and only ordinary shelves supply enchanting power.
+
 ## Materials
 
 Walnut has a deep chocolate grain and oak is light honey. The gold lettering and ornament use a single flat gold colour. A [LabPBR](https://shaderlabs.org/wiki/LabPBR_Material_Standard) shader supplies the reflections on the gold, soft sheen on the leather and polish on the wood. The pages stay matte. Select LabPBR in your shader's resource pack settings to see these reflections.
@@ -37,7 +56,9 @@ The specular and normal maps use the same texel grid as the colour artwork. The 
 
 ## How it works
 
-Both woods share 12 north-facing book models baked in four rotations. Two woods and four facings give eight placed states. During a chunk rebuild, the renderer checks above, below and to either side. A matching side neighbour gets up to two diagonal checks so the shelf heights line up. There are no saved join flags, block entities or ticks.
+Both woods share 12 north-facing book models baked in four rotations. Two woods and four facings give eight ordinary shelf states. Each door adds an open flag to its facing. During a chunk rebuild, the renderer checks above, below and to either side. A matching side neighbour gets up to two diagonal checks so the shelf heights line up. There are no saved join flags, block entities or ticks.
+
+Closed doors reuse the ordinary shelf meshes. At the edge of a doorway, a narrow volume fills the adjoining shelf up to the door jamb. Open doors use the same perimeter for rendering, collision and targeting. Fully enclosed open sections emit no geometry. The server walks the connected panel only on interaction and checks for unloaded edges, permissions and occupants before changing blocks.
 
 Oikos uses the single-cell portion of ERYDON's Synapheia code. `SynapheiaRepeatSelection.STAGGERED_RANDOM` selects a pair of upper rows from two pools of six by position. The six-cell grid shifts the lower row within the same pool. This gives 72 arrangements per face. Adjacent blocks along any axis use opposite pools. A complete arrangement cannot repeat within a straight six-block run, even when a shelf is reversed.
 

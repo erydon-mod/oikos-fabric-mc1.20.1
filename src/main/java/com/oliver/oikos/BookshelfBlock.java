@@ -14,7 +14,7 @@ import net.minecraft.util.shape.VoxelShapes;
 import net.minecraft.world.BlockView;
 
 /** Solid furniture with two recessed openings. Only the four closed faces occlude neighbours. */
-public final class BookshelfBlock extends HorizontalFacingBlock {
+public class BookshelfBlock extends HorizontalFacingBlock {
     private static final VoxelShape BOARDS = VoxelShapes.union(
             Block.createCuboidShape(0, 0, 0, 16, 0.75, 16),
             Block.createCuboidShape(0, 7.75, 0, 16, 8.25, 16),
@@ -40,7 +40,11 @@ public final class BookshelfBlock extends HorizontalFacingBlock {
 
     @Override
     public BlockState getPlacementState(ItemPlacementContext context) {
-        return getDefaultState().with(FACING, context.getHorizontalPlayerFacing().getOpposite());
+        return placedFacing(context.getHorizontalPlayerFacing());
+    }
+
+    BlockState placedFacing(Direction playerFacing) {
+        return getDefaultState().with(FACING, playerFacing.getOpposite());
     }
 
     @Override

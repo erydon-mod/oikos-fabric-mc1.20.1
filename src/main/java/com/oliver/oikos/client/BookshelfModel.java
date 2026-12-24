@@ -1,5 +1,6 @@
 package com.oliver.oikos.client;
 
+import com.oliver.oikos.BookshelfDoorBlock;
 import net.fabricmc.fabric.api.renderer.v1.Renderer;
 import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
 import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
@@ -34,6 +35,10 @@ final class BookshelfModel extends ForwardingBakedModel {
     private static final int RIGHT = 2;
     private static final int ABOVE = 4;
     private static final int BELOW = 8;
+    private static final int EDGE_LEFT = 16;
+    private static final int EDGE_RIGHT = 32;
+    private static final int PULL = 64;
+    private static final Synapheia.BookPair END_BOOKS = new Synapheia.BookPair(Synapheia.LAYOUTS, Synapheia.LAYOUTS);
     private static final float STEP = 2 / 64f;
     private static final Direction[] FACES = Direction.values();
     private static final ThreadLocal<BlockPos.Mutable> PROBE = ThreadLocal.withInitial(BlockPos.Mutable::new);
@@ -43,16 +48,23 @@ final class BookshelfModel extends ForwardingBakedModel {
     private final Bank frontBooks;
     private final Bank backBooks;
     private final Panels[] cabinet;
+    private final Mesh pull;
     private final List<List<BakedQuad>> preview;
 
     BookshelfModel(BakedModel frame, Direction front, Renderer renderer, Sprite[] tiles, Bank frontBooks, Bank backBooks) {
+        this(frame, front, renderer, tiles, frontBooks, backBooks, null);
+    }
+
+    BookshelfModel(BakedModel frame, Direction front, Renderer renderer, Sprite[] tiles,
+                   Bank frontBooks, Bank backBooks, BakedModel handle) {
         wrapped = frame;
         this.front = front;
         this.back = front.getOpposite();
         this.left = front.rotateYClockwise();
         this.frontBooks = frontBooks;
         this.backBooks = backBooks;
-        cabinet = renderer == null ? null : bakeCabinet(frame, renderer, tiles);
+        cabinet = renderer == null ? null : bakeCabinet(frame, renderer, tiles, false);
+        pull = bakePull(handle, renderer);
         preview = preview(frame, frontBooks.books[0].model, backBooks.books[1].model);
     }
 
@@ -65,22 +77,22 @@ final class BookshelfModel extends ForwardingBakedModel {
     public void emitBlockQuads(BlockRenderView world, BlockState state, BlockPos pos,
                                Supplier<Random> random, RenderContext context) {
         QuadEmitter out = context.getEmitter();
-        if (pos == null) {
+        if (pos == null || world == null) {
             for (Panels panels : cabinet) panels.emit(out, 0, 0);
             frontBooks.books[0].emit(out, false);
             backBooks.books[1].emit(out, false);
+            if (pull != null && state != null && state.getBlock() instanceof BookshelfDoorBlock) pull.outputTo(out);
             return;
         }
         int joins = connections(world, state, pos);
         int x = pos.getX(), y = pos.getY(), z = pos.getZ();
-        for (Panels panels : cabinet) {
-            panels.emit(out, Synapheia.repeatTileIndex(x, y, z, panels.face), joins);
-        }
+        emitPanels(cabinet, out, pos, joins & 15);
+        if (pull != null && (joins & PULL) != 0) pull.outputTo(out);
         Synapheia.BookPair pair = Synapheia.books(x, y, z);
         int phase = Synapheia.rowPhase(x, y, z);
         // A neighbour can leave a side view into a joined bay, even behind a solid wall.
-        var leftEdge = (joins & LEFT) == 0 ? null : joint(pos, left);
-        var rightEdge = (joins & RIGHT) == 0 ? null : joint(pos, left.getOpposite());
+        var leftEdge = (joins & LEFT) == 0 ? null : (joins & EDGE_LEFT) != 0 ? END_BOOKS : joint(pos, left);
+        var rightEdge = (joins & RIGHT) == 0 ? null : (joins & EDGE_RIGHT) != 0 ? END_BOOKS : joint(pos, left.getOpposite());
         boolean open = leftEdge != null || rightEdge != null;
         boolean lower = (joins & BELOW) != 0;
         if (open || visible(world, pos, front, context)) {
@@ -104,24 +116,44 @@ final class BookshelfModel extends ForwardingBakedModel {
         }
         BlockPos.Mutable probe = PROBE.get();
         boolean above = joins(state, world.getBlockState(probe.set(pos, Direction.UP)));
-        boolean below = joins(state, world.getBlockState(probe.set(pos, Direction.DOWN)));
-        int vertical = (above ? ABOVE : 0) | (below ? BELOW : 0);
-        boolean a = aligned(world, state, probe.set(pos, left), above, below);
-        boolean b = aligned(world, state, probe.set(pos, left.getOpposite()), above, below);
-        return vertical | (a ? LEFT : 0) | (b ? RIGHT : 0);
+        BlockState down = world.getBlockState(probe.set(pos, Direction.DOWN));
+        boolean below = joins(state, down);
+        BlockState a = world.getBlockState(probe.set(pos, left));
+        BlockState b = world.getBlockState(probe.set(pos, left.getOpposite()));
+        int mask = (above ? ABOVE : 0) | (below ? BELOW : 0);
+        mask |= end(world, state, a, probe.set(pos, left), above, below, LEFT, EDGE_LEFT);
+        mask |= end(world, state, b, probe.set(pos, left.getOpposite()), above, below, RIGHT, EDGE_RIGHT);
+        if (state.getBlock() instanceof BookshelfDoorBlock && !continues(state, down)
+                && !continues(state, OpenDoorModel.canonical(front) == front ? b : a)) {
+            mask |= PULL;
+        }
+        return mask;
     }
 
-    // Leave a solid end at a step in the wall. This seals the exposed board edges and
-    // guarantees the two halves of a binding rest on the same shelf.
-    private boolean aligned(BlockRenderView world, BlockState state, BlockPos.Mutable neighbour,
-                            boolean above, boolean below) {
-        return joins(state, world.getBlockState(neighbour))
-                && above == joins(state, world.getBlockState(neighbour.move(Direction.UP)))
-                && below == joins(state, world.getBlockState(neighbour.move(Direction.DOWN, 2)));
+    private static boolean continues(BlockState state, BlockState other) {
+        return BookshelfDoorBlock.samePanel(state, other) && !BookshelfDoorBlock.isOpen(other);
+    }
+
+    // Only the door supplies a jamb. The adjacent shelf finishes with a slim
+    // whole volume, so opening the panel never leaves a split spine exposed.
+    private int end(BlockRenderView world, BlockState state, BlockState other, BlockPos.Mutable neighbour,
+                    boolean above, boolean below, int side, int narrow) {
+        if (!joins(state, other)) return 0;
+        if (!other.isOf(state.getBlock())) {
+            return other.getBlock() instanceof BookshelfDoorBlock ? side | narrow : 0;
+        }
+        if (BookshelfDoorBlock.isOpen(other)) return 0;
+        // Keep the end at a step if the two half-books would be at different heights.
+        return above == joins(state, world.getBlockState(neighbour.move(Direction.UP)))
+                && below == joins(state, world.getBlockState(neighbour.move(Direction.DOWN, 2))) ? side : 0;
     }
 
     private boolean joins(BlockState state, BlockState other) {
-        return other != null && other.isOf(state.getBlock())
+        if (other == null) return false;
+        Block block = state.getBlock();
+        return (other.isOf(block)
+                || block instanceof BookshelfDoorBlock door && door.matches(other.getBlock())
+                || other.getBlock() instanceof BookshelfDoorBlock neighbour && neighbour.matches(block))
                 && other.get(HorizontalFacingBlock.FACING).getAxis() == front.getAxis();
     }
 
@@ -141,7 +173,7 @@ final class BookshelfModel extends ForwardingBakedModel {
         return preview.get(ModelHelper.toFaceIndex(face));
     }
 
-    private static List<List<BakedQuad>> preview(BakedModel... parts) {
+    static List<List<BakedQuad>> preview(BakedModel... parts) {
         List<List<BakedQuad>> lists = new ArrayList<>();
         Random random = Random.create(0);
         for (int i = 0; i <= ModelHelper.NULL_FACE_ID; i++) {
@@ -228,17 +260,34 @@ final class BookshelfModel extends ForwardingBakedModel {
 
     private static int support(BakedQuad quad) {
         int index = quad.getColorIndex();
-        return index == LEFT || index == RIGHT ? index : 0;
+        return index == LEFT || index == RIGHT || index == ABOVE || index == BELOW ? index : 0;
     }
 
     private record Panel(int end, Mesh[][] heights) {}
 
-    private record Panels(Direction face, Panel[] parts) {
+    record Panels(Direction face, Panel[] parts) {
         void emit(QuadEmitter out, int tile, int joins) {
             for (Panel part : parts) {
                 if ((joins & part.end) == 0) part.heights[joins >> 2][tile].outputTo(out);
             }
         }
+    }
+
+    static void emitPanels(Panels[] groups, QuadEmitter out, BlockPos pos, int joins) {
+        for (Panels panels : groups) {
+            if (panels.parts.length == 0) continue;
+            int tile = pos == null ? 0 : Synapheia.repeatTileIndex(pos.getX(), pos.getY(), pos.getZ(), panels.face);
+            panels.emit(out, tile, joins);
+        }
+    }
+
+    static Mesh bakePull(BakedModel handle, Renderer renderer) {
+        if (handle == null || renderer == null) return null;
+        MeshBuilder builder = renderer.meshBuilder();
+        RenderMaterial material = material(handle, renderer);
+        QuadEmitter out = builder.getEmitter();
+        for (Face face : faces(handle)) out.fromVanilla(face.quad, material, null).emit();
+        return builder.build();
     }
 
     private static int edge(float y) {
@@ -249,7 +298,7 @@ final class BookshelfModel extends ForwardingBakedModel {
 
     // Split only where the set of neighbours affecting a surface changes. A fixed
     // panel has one mesh per tile, even though it appears in all 16 join patterns.
-    private static Panels[] bakeCabinet(BakedModel frame, Renderer renderer, Sprite[] tiles) {
+    static Panels[] bakeCabinet(BakedModel frame, Renderer renderer, Sprite[] tiles, boolean opening) {
         record Group(int end, int edges) {}
         Panels[] panels = new Panels[FACES.length];
         RenderMaterial material = material(frame, renderer);
@@ -261,7 +310,9 @@ final class BookshelfModel extends ForwardingBakedModel {
                 if (surface.quad.getFace() != face) continue;
                 QuadEmitter source = builder.getEmitter().fromVanilla(surface.quad, material, surface.cullFace);
                 int edges = 0;
-                for (int i = 0; i < 4; i++) edges |= edge(source.y(i));
+                if (!opening || support(surface.quad) <= RIGHT) {
+                    for (int i = 0; i < 4; i++) edges |= edge(source.y(i));
+                }
                 Group key = new Group(support(surface.quad), edges);
                 groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(surface);
             }
@@ -270,7 +321,7 @@ final class BookshelfModel extends ForwardingBakedModel {
                 Mesh[][] heights = new Mesh[4][];
                 for (int i = 0; i < heights.length; i++) {
                     int active = i & (group.edges >> 2);
-                    heights[i] = active == i ? bakePanel(surfaces, i << 2, tiles, material, builder)
+                    heights[i] = active == i ? bakePanel(surfaces, i << 2, tiles, material, builder, opening ? 3/64f : STEP)
                             : heights[active];
                 }
                 parts.add(new Panel(group.end, heights));
@@ -283,7 +334,7 @@ final class BookshelfModel extends ForwardingBakedModel {
     // SynapheiaRepeatBakedModel.applySingleCellRepeat moved to bake time. Project from
     // the rotated surface normal, independently of the original quad's optional cull face.
     private static Mesh[] bakePanel(List<Face> surfaces, int edges, Sprite[] tiles,
-                                    RenderMaterial material, MeshBuilder builder) {
+                                    RenderMaterial material, MeshBuilder builder, float step) {
         Mesh[] meshes = new Mesh[tiles.length];
         for (int tile = 0; tile < tiles.length; tile++) {
             QuadEmitter out = builder.getEmitter();
@@ -293,7 +344,7 @@ final class BookshelfModel extends ForwardingBakedModel {
                 for (int i = 0; i < 4; i++) {
                     int move = edge(out.y(i)) & edges;
                     if (move != 0) {
-                        out.pos(i, out.x(i), out.y(i) + (move == ABOVE ? STEP : -STEP), out.z(i));
+                        out.pos(i, out.x(i), out.y(i) + (move == ABOVE ? step : -step), out.z(i));
                     }
                     out.uv(i, Synapheia.u(face, out.x(i), out.z(i)), Synapheia.v(face, out.y(i), out.z(i)));
                 }

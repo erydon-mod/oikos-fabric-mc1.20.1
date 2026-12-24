@@ -1,5 +1,7 @@
 {
   "itemGroup.oikos.furniture": "ERYDON Oikos",
   "block.oikos.walnut_leather_bookshelf": "Bücherregal aus poliertem Nussbaumholz mit Lederbänden",
-  "block.oikos.oak_leather_bookshelf": "Bücherregal aus poliertem Eichenholz mit Lederbänden"
+  "block.oikos.oak_leather_bookshelf": "Bücherregal aus poliertem Eichenholz mit Lederbänden",
+  "block.oikos.walnut_leather_bookshelf_door": "Geheimtür im Bücherregal aus poliertem Nussbaumholz",
+  "block.oikos.oak_leather_bookshelf_door": "Geheimtür im Bücherregal aus poliertem Eichenholz"
 }

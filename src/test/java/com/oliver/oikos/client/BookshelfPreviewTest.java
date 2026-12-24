@@ -41,23 +41,22 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class BookshelfPreviewTest {
 
-    private static final int SLOTS = 256;
+    static final int SLOTS = 256, EDGE_LEFT = 192, EDGE_RIGHT = 193, BRASS = 255;
     private static final int LEFT = 1, RIGHT = 2, ABOVE = 4, BELOW = 8;
     private final Map<Direction, BookshelfModel.Bank> books = new EnumMap<>(Direction.class);
     private final Map<Direction, BookshelfModel> shelves = new EnumMap<>(Direction.class);
     private final Set<Integer> jointDesigns = new HashSet<>();
 
-    @Test
-    void indigoEmitsOnlyTheChosenBooksAndWorldAlignedWood() {
+    static void withAtlas(Consumer<Sprite[]> test) {
         SharedConstants.createGameVersion();
         Bootstrap.initialize();
-        var renderer = IndigoRenderer.INSTANCE;
         var atlas = new Identifier("oikos", "render_test");
         // One atlas strip identifies 36 tiles, 12 layouts, then the 12 bindings of each joint design.
         try (var data = new SpriteContents(atlas, new SpriteDimensions(64, 64), new NativeImage(64, 64, false),
@@ -66,9 +65,16 @@ class BookshelfPreviewTest {
             for (int i = 0; i < SLOTS; i++) {
                 sprites[i] = new Sprite(atlas, data, 64 * SLOTS, 64, 64 * i, 0) {};
             }
+            test.accept(sprites);
+        }
+    }
+
+    @Test
+    void indigoEmitsOnlyTheChosenBooksAndWorldAlignedWood() {
+        withAtlas(sprites -> {
+            var renderer = IndigoRenderer.INSTANCE;
             for (Direction facing : Direction.Type.HORIZONTAL) {
-                books.put(facing, new BookshelfModel.Bank(bank(facing, "", sprites),
-                        bank(facing, "_left", sprites), bank(facing, "_right", sprites)));
+                books.put(facing, bank(facing, sprites));
             }
             var other = new BookshelfBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF));
             for (String wood : List.of("walnut", "oak")) {
@@ -86,13 +92,18 @@ class BookshelfPreviewTest {
                     checkWall(state, other.getDefaultState().with(HorizontalFacingBlock.FACING, front));
                 }
             }
-        }
+        });
         assertEquals(12, jointDesigns.size());
     }
 
-    private BookshelfModel.Books[] bank(Direction facing, String suffix, Sprite[] sprites) {
-        var result = new BookshelfModel.Books[12];
-        for (int i = 0; i < result.length; i++) {
+    static BookshelfModel.Bank bank(Direction facing, Sprite[] sprites) {
+        return new BookshelfModel.Bank(bank(facing, "", sprites),
+                bank(facing, "_left", sprites), bank(facing, "_right", sprites));
+    }
+
+    private static BookshelfModel.Books[] bank(Direction facing, String suffix, Sprite[] sprites) {
+        var result = new BookshelfModel.Books[suffix.isEmpty() ? 12 : 13];
+        for (int i = 0; i < 12; i++) {
             int slot = 48 + i * 12;
             var source = suffix.isEmpty() ? bake("books/" + i, facing, sprites[36 + i])
                     : bake("join/" + i + suffix, facing, sprites[slot], texture -> {
@@ -100,6 +111,10 @@ class BookshelfPreviewTest {
                         return sprites[slot + Integer.parseInt(texture.substring("block/leather/".length()))];
                     });
             result[i] = BookshelfModel.Books.bake(source, IndigoRenderer.INSTANCE);
+        }
+        if (!suffix.isEmpty()) {
+            var edge = bake("join/edge" + suffix, facing, sprites[suffix.equals("_left") ? EDGE_LEFT : EDGE_RIGHT]);
+            result[12] = BookshelfModel.Books.bake(edge, IndigoRenderer.INSTANCE);
         }
         return result;
     }
@@ -317,11 +332,11 @@ class BookshelfPreviewTest {
         }
     }
 
-    private BakedModel bake(String path, Direction facing, Sprite sprite) {
+    static BakedModel bake(String path, Direction facing, Sprite sprite) {
         return bake(path, facing, sprite, ignored -> sprite);
     }
 
-    private BakedModel bake(String path, Direction facing, Sprite sprite, Function<String, Sprite> resolve) {
+    private static BakedModel bake(String path, Direction facing, Sprite sprite, Function<String, Sprite> resolve) {
         var id = new Identifier("oikos", "block/" + path);
         var model = read(id);
         model.setParents(BookshelfPreviewTest::read);

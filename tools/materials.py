@@ -13,6 +13,18 @@ def rgb(a):
     return Image.fromarray(np.clip(np.rint(a), 0, 255).astype("uint8"))
 
 
+def brass():
+    """An aged brass fitting with a satin finish, using LabPBR's albedo metal."""
+    color = np.full((64, 64, 3), (127, 87, 44), dtype=float)
+    color[:, :3] = (174, 126, 66)
+    color[[0, 1, 12, 13], :3] = (192, 145, 81)
+    spec = np.full((64, 64, 4), (183, 255, 0, 255), dtype=float)
+    normal = np.full_like(spec, (128, 128, 255, 255))
+    normal[:, 0, 0] = 93
+    normal[:, 1, 0] = 163
+    return {"": rgb(color), "_s": rgb(spec), "_n": rgb(normal)}
+
+
 def veneer(wood):
     """Open-pore oak and figured walnut have distinct grain."""
     seeds = {"walnut": 517, "oak": 163}

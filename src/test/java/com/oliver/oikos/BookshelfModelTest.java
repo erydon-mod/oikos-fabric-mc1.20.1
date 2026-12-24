@@ -88,6 +88,39 @@ class BookshelfModelTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"walnut", "oak"})
+    void doorStatesReuseTheClosedShelfAndBakeTheOpenFrameAndInventory(String wood) throws IOException {
+        String shelf = wood + "_leather_bookshelf";
+        var tile = new Identifier("oikos", "block/" + wood + "/0");
+        var pull = new Identifier("oikos", "block/door_pull");
+        try (var reader = reader("/assets/oikos/blockstates/" + shelf + "_door.json")) {
+            var states = ModelVariantMap.fromJson(new ModelVariantMap.DeserializationContext(), reader);
+            assertEquals(8, states.getVariantMap().size());
+            for (Direction facing : Direction.Type.HORIZONTAL) {
+                for (boolean open : List.of(false, true)) {
+                    var variants = states.getVariant("facing=" + facing.asString() + ",open=" + open).getVariants();
+                    assertEquals(1, variants.size());
+                    var variant = variants.get(0);
+                    assertEquals(new Identifier("oikos", "block/" + shelf + (open ? "_door_open" : "")),
+                            variant.getLocation());
+                    assertEquals(facing, Direction.transform(variant.getRotation().getMatrix(), Direction.NORTH));
+                    assertEquals(Set.of(tile), bake(load(variant.getLocation()), variant));
+                }
+            }
+        }
+        var item = load(new Identifier("oikos", "item/" + shelf + "_door"));
+        var original = load(new Identifier("oikos", "item/" + shelf));
+        var inventory = bake(original, ModelRotation.X0_Y0);
+        assertTrue(inventory.add(pull));
+        assertEquals(inventory, bake(item, ModelRotation.X0_Y0));
+        assertTrue(item.getElements().stream().flatMap(e -> e.faces.values().stream()).allMatch(f -> f.tintIndex == -1));
+        for (int pixel : checkMaterials(pull)) {
+            assertEquals(255, pixel >>> 8 & 255);
+            assertEquals(183, pixel & 255);
+        }
+    }
+
     private static void checkCabinet(JsonUnbakedModel model) {
         // Facing north, the viewer's left is east. Only the two end panels disappear on joins.
         var counts = new HashMap<Integer, Integer>();
@@ -151,6 +184,9 @@ class BookshelfModelTest {
                             assertTrue(filter.test(id.withSuffixedPath("_n")));
                         }
                     }
+                    assertFalse(filter.test(new Identifier("oikos", "block/door_pull")));
+                    assertTrue(filter.test(new Identifier("oikos", "block/door_pull_s")));
+                    assertTrue(filter.test(new Identifier("oikos", "block/door_pull_n")));
                     assertFalse(filter.test(new Identifier("erydon", "block/walnut/0_s")));
                     assertFalse(filter.test(new Identifier("oikos", "block/leather/trim_s")));
                 }
