@@ -82,6 +82,6 @@ The checked-in resources are ready to use. To edit the native artwork and geomet
 - `tools/bookshelf.py` defines the cabinet, book shapes and shelf layouts.
 - `python tools/generate.py` rebuilds the block textures, models, states, tags and loot.
 - `python tools/preview.py` renders the illustrations from the generated assets.
-- `python tools/alum_tawed.py` renders the proposed [Alum-Tawed Bookshelf](docs/alum-tawed.png) and [connected library](docs/alum-tawed-library.png) in memory. This design study writes only the two illustrations.
+- `python tools/alum_tawed.py` renders the proposed [Alum-Tawed Bookshelf](docs/alum-tawed.png), [connected library](docs/alum-tawed-library.png) and [hidden doors](docs/alum-tawed-doors.png). The study uses 24 bindings in the existing 12 layout slots and writes only these three illustrations.
 
 The art is original to Oikos. See [licence](LICENSE) and [notices](THIRD_PARTY_NOTICES.md).

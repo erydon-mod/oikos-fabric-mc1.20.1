@@ -66,8 +66,8 @@ def bindings(elements):
     return {f"b{i}": f"oikos:block/leather/{i}" for i in range(len(BOOKS)) if f"b{i}" in used}
 
 
-def volume(index, x, y, z, flat=False, alternate=False):
-    b = BOOKS[index]
+def volume(index, x, y, z, flat=False, alternate=False, *, catalog=BOOKS):
+    b = catalog[index]
     w, h, d = b.width, b.height, b.depth
 
     def face(a, c, width, height, angle=0):
@@ -95,15 +95,15 @@ def volume(index, x, y, z, flat=False, alternate=False):
     })
 
 
-def joint(number, side):
+def joint(number, side, *, catalog=BOOKS, joints=JOINTS):
     """Keep both halves inside their cells. The UV cut is shared exactly."""
     left = side == "left"
     books = []
-    for treatment, y in zip(JOINTS[number], (33, 3)):
-        index = treatment % len(BOOKS)
-        book = BOOKS[index]
+    for treatment, y in zip(joints[number], (33, 3)):
+        index = treatment % len(catalog)
+        book = catalog[index]
         z = 24 + (number+y) % 3 - book.depth
-        faces = volume(index, 0, y, z, alternate=treatment >= len(BOOKS))["faces"]
+        faces = volume(index, 0, y, z, alternate=treatment >= len(catalog), catalog=catalog)["faces"]
         # At the left edge of the block we see the right half of the
         # spine. The texture axis on the head of the book runs in reverse.
         del faces["east" if left else "west"]
@@ -159,14 +159,15 @@ def pull():
     return elements
 
 
-def row(spec, y, seed):
+def row(spec, y, seed, *, catalog=BOOKS):
     import re
-    groups = re.findall(r"\[[0-9ab]+\]|[0-9ab]", spec)
+    # One base-36 digit per binding. Brackets group volumes lying flat.
+    groups = re.findall(r"\[[0-9a-z]+\]|[0-9a-z]", spec)
     assert "".join(groups) == spec
     spans = []
     for group in groups:
-        spans.append(max(BOOKS[int(c, 16)].height for c in group[1:-1])
-                     if group.startswith("[") else BOOKS[int(group, 16)].width)
+        spans.append(max(catalog[int(c, 36)].height for c in group[1:-1])
+                     if group.startswith("[") else catalog[int(group, 36)].width)
     assert sum(spans) <= 58, (spec, sum(spans))
     # Put the available space between groups *inside* the shelf, never as
     # a systematic margin along the left and right block boundaries.
@@ -193,12 +194,12 @@ def row(spec, y, seed):
         if group.startswith("["):
             bottom = y
             for j, c in enumerate(group[1:-1]):
-                idx = int(c, 16)
-                b = BOOKS[idx]
+                idx = int(c, 36)
+                b = catalog[idx]
                 dx = (spans[i]-b.height)/2
                 # Centre the stack in both axes. Larger books support the
                 # smaller ones and fully buried undersides can be discarded.
-                book = volume(idx, offset+dx, bottom, 16-b.depth/2, True, treatment(idx))
+                book = volume(idx, offset+dx, bottom, 16-b.depth/2, True, treatment(idx), catalog=catalog)
                 # The upper book rests on the lower one. An overhanging
                 # cover needs its underside, even when the gap is tiny.
                 if j:
@@ -207,9 +208,9 @@ def row(spec, y, seed):
                 bottom += b.width
             assert bottom-y <= 28
         else:
-            idx = int(group, 16)
-            z = max(3, 24 + seed % 2 - BOOKS[idx].depth)
-            books.append(volume(idx, offset, y, z, alternate=treatment(idx)))
+            idx = int(group, 36)
+            z = max(3, 24 + seed % 2 - catalog[idx].depth)
+            books.append(volume(idx, offset, y, z, alternate=treatment(idx), catalog=catalog))
         x += spans[i]
     assert x == 61
     # Closed joints: discard an end only if another volume covers it

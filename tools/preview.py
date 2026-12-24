@@ -92,7 +92,10 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
             if joins & flag:
                 lesser = x - int((end == "right") != reverse)
                 variant = "edge" if narrow & flag else pair(lesser, y ^ 0x7813, z)[int(reverse)]
-                elements.extend(resource(f"join/{variant}_{end}")["elements"])
+                if study is not None and variant != "edge":
+                    elements.extend(study.joints[variant, end])
+                else:
+                    elements.extend(resource(f"join/{variant}_{end}")["elements"])
     if handle:
         elements.extend(resource("door_pull")["elements"])
     top = 63 if joins & 4 else 61
@@ -328,7 +331,7 @@ def wall():
     page.save(OUT/"bookwall.png")
 
 
-def door_wall(wood, width, height, span, rise, opened, scale):
+def door_wall(wood, width, height, span, rise, opened, scale, *, study=None):
     """Show the same north-facing wall before and after the door swings open."""
     page = Image.new("RGBA", (width*scale, height*scale+scale//3))
     first, start = (width-span)//2, height-rise
@@ -355,19 +358,23 @@ def door_wall(wood, width, height, span, rise, opened, scale):
                 joins |= bit
             pull = panel and not opened and i == first+span-1 and j == height-1
             view = render(wood, a, scale, 0, 0, (x, y, z), joins, False, b,
-                          narrow=narrow, opening=opening, handle=pull)
+                          narrow=narrow, opening=opening, handle=pull, study=study)
             page.paste(view.crop((1, 1, scale+1, scale+1)), (i*scale, j*scale))
     if opened:
+        # Draw the sections furthest from eye level first, so the near stile
+        # covers the far edge of the next shelf at the horizontal join.
+        eye = 1.19
+        sections = sorted(range(start, height), key=lambda j: -abs(height-j-.5-eye))
         for right in ((False,) if span == 1 else (False, True)):
             i = first+span-1 if right else first
             reverse = span == 1
-            for j in range(start, height):
+            for j in sections:
                 x, y, z = 10+width-i, 63+height-j, 3
                 a = pair(x, y, z)[int(reverse)]
                 b = a//6*6 + (a+x+2*y+z) % 6
                 joins = 4*(j>start) + 8*(j+1<height)
                 leaf = render(wood, a, scale, 0, 0, (x, y, z), joins, reverse, b, handle=j == height-1,
-                              hinge=(right, span, 1.19-(height-j-1)))
+                              hinge=(right, span, eye-(height-j-1)), study=study)
                 page.alpha_composite(leaf, (i*scale-scale//2-1, j*scale-scale//2-1))
     return page
 

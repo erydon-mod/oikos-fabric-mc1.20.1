@@ -1,16 +1,24 @@
 """Design study only. Render in memory, without writing game resources."""
+from collections import namedtuple
 from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from bookshelf import row
-from materials import BOOKS, pattern, rgb
-from preview import COPPER, INK, OUT, PAPER, bank, font, pair, put, render
+from bookshelf import joint, row
+from materials import BOOKS as ORIGINAL, pattern, rgb
+from preview import COPPER, INK, OUT, PAPER, bank, door_wall, font, pair, passage, put, render
 
 
-# Twelve pairs of bindings. Keep the dimensions and UVs of the original
-# volumes so the shared end books still wrap across the joins.
+# Bindings c through n span thin booklets to large folios. The original
+# twelve retain their dimensions, including the slim books by a door jamb.
+Size = namedtuple("Size", "width height depth")
+BOOKS = ORIGINAL + (
+    Size(4, 26, 19), Size(9, 27, 22), Size(3, 19, 14), Size(7, 23, 20),
+    Size(5, 16, 16), Size(6, 22, 18), Size(8, 20, 18), Size(4, 23, 17),
+    Size(8, 26, 21), Size(4, 14, 13), Size(6, 27, 21), Size(5, 18, 15),
+)
+
 # # gilt, + blind impression, : faded ink, * label, . untreated ground.
 # Each tool is drawn at its intended size on the 64x grid.
 DESIGNS = (
@@ -63,24 +71,87 @@ DESIGNS = (
     ("Vespers", "dcd1bc", (1, 6, 12, 15),
      ((3, ".##./#..#"),),
      ((8, ".::./..../.::."), (8, ".##./#..#/.##.")),
-     "...#./.##../#..../#..../.##../...#.")
+     "...#./.##../#..../#..../.##../...#."),
+    ("Psalter", "e9dac1", (1, 22),
+     ((3, "##/../##"), (10, ".#/#+/.#/../+./.#/+."),
+      (19, "++")),
+     ((7, "::"), (17, ".:/:.")),
+     "#...#/.#.#./..#../.#.#./#...#"),
+    ("Folio", "d6c19c", (2, 8, 21, 24),
+     ((4, ".:::::./......./.:.::.."),
+      (10, "...#.../..#+#../.#...#./+.....+/.#...#./..#+#../...#..."),
+      (23, "#######")),
+     ((18, "*****/#*##*/*****"), (18, "*****/##*##/*****")),
+     "....#..../...###.../..#...#../.#..#..#./#..###..#/.#..#..#./..#...#../...###.../....#...."),
+    ("Letters", "f0ebdc", (),
+     ((2, "+/:/./:"), (15, "###")),
+     ((9, "#/#"), (12, ":")),
+     "...#.../..#.#../.#...#./#.....#/.#####."),
+    ("Gospels", "ebdcc7", (2, 18),
+     ((1, "#####"), (6, "..#../..#../#####/..#../..#../..#../.###."),
+      (20, "#####")),
+     ((14, ":.:.:/...../.:::."), (14, ".:::./...../..:..")),
+     "..###../...#.../#..#..#/#######/#..#..#/...#.../...#.../..###.."),
+    ("Ledger", "cdbb9c", (1, 12),
+     ((7, "***/*#*/***"), (14, ":::")),
+     ((3, ".:./.:./.:."), (3, ":.:/:.:/:.:")),
+     "#..#./#..#./####./#..#./#..#."),
+    ("Herbal", "e5ddc9", (3, 17),
+     ((1, "++++"), (19, ".::.")),
+     ((5, "...#/..#./.##./..#./..##/..#./##../.#../.#../.##./.#.."),
+      (5, "+.../.+../.++./.+../##../.#../..##/..#./..#./.++./..+.")),
+     "...#.../..##.../##.#.../.###.##/...###./.###.../##.#.../...#..."),
+    ("Antiphons", "eee2ca", (1, 6, 16),
+     ((3, "+.++.+"), (8, "******/*####*/******/*#*#**/******"),
+      (18, "######")),
+     ((13, ".#..#./..##.."), (13, ".####./......")),
+     "#...#/#.#.#/.###./..#../.###."),
+    ("Sermons", "dbd1bd", (5, 18),
+     ((1, ":./.:/::"), (20, "##")),
+     ((10, ".#/#./##"), (14, "++/../::")),
+     "###../#..../###../..#../###.."),
+    ("Missal", "dfccaa", (2, 9, 16, 22),
+     ((1, "######"), (4, "+....+/.+..+./..##.."),
+      (11, "..##../.#++#./#....#/.#++#./..##.."), (24, "######")),
+     ((18, ".::::./....../..::.."), (18, "#.##.#/....../.####.")),
+     "#..#..#/.#.#.#./..###../###.###/..###../.#.#.#./#..#..#"),
+    ("Notes", "e9e4d5", (),
+     ((1, "++"), (10, "##")),
+     ((4, ".:/::/../:."), (5, "::/../.:")),
+     "..#../.#.#./#...#/.###."),
+    ("Chronicle", "f0e5d0", (3, 11, 15, 20, 23),
+     ((1, "####"), (5, "+..+/..../+..+"), (13, "####"),
+      (25, "****")),
+     ((17, ":.:./..../.::."), (17, "::::/..../.:..")),
+     "..###../.#...#./#....../#....../#....../.#...#./..###.."),
+    ("Canon", "dad1c1", (4, 12),
+     ((1, "###"), (6, ".+./+#+/.+."), (14, ":::")),
+     ((10, ":.:"), (10, ".:.")),
+     "##.##/#...#/.###./..#../..#.."),
 )
 
-# Shelve small sets together. The quieter upper line and upright volumes
-# distinguish this collection even when the lettering is below a pixel.
+# Twelve layout slots still yield 72 arrangements. Mix single volumes and
+# longer sets. Keep standing volumes at both ends, even beside a stack.
 ROWS = (
-    ("3333111199", "00bbb2224"),
-    ("11666699",   "9944333555"),
-    ("003322111a", "bb77788555"),
-    ("666bbaa33",  "222667555"),
-    ("999911111a", "8887770004"),
-    ("3355211116", "997777aa88"),
-    ("2244777788", "33a1111166"),
-    ("4557779994", "0071111333"),
-    ("11552222aa", "6bbaaa3333"),
-    ("66bb222a4",  "a331111122"),
-    ("0033355588", "2666699a"),
-    ("99555777aa", "8800aa7779"),
+    ("33hnedj8f1",  "00[6h4]mcej"),
+    ("bc666fig",    "iee5k48g3h"),
+    ("jkk72aeml1",  "an2ccbj78ml"),
+    ("0[362]lhj9",  "bf4h133keg"),
+    ("djjjj8i4mm",  "h1111aflm2"),
+    ("mgf2e11kc4",  "j90a[7nl]k3"),
+    ("h7c9gff0b",   "aa87i1jjd2"),
+    ("8ddc52hj4",   "ee7771kklb"),
+    ("5a001lgdm7",  "6hhjnfje4ca"),
+    ("eeef2mmg9d",  "clemm9n2ih"),
+    ("jba6kn11l9",  "4eh[8bl]55af"),
+    ("6ch3n98eka",  "clll8i223n"),
+)
+
+# Six-pixel spines wrap around each join. Add the catalog length to
+# select a companion. Each neighbour draws exactly half the same book.
+JOINTS = (
+    (17, 27), (46, 0), (11, 41), (24, 31), (7, 22), (3, 35),
+    (41, 7), (35, 46), (22, 17), (0, 11), (31, 24), (27, 3),
 )
 GOLD = (193, 139, 51)
 
@@ -130,7 +201,7 @@ def binding(index, companion):
     cover[[0, -1]] *= .8
     cover[:, -1] *= .8
     panel = ink[:h, 16:16+d]
-    border = "#" if index in (0, 2, 6, 9) else "+"
+    border = "#" if index in (0, 2, 6, 9, 13, 15, 20) else "+"
     panel[[2, -3], 3:-2] = border
     panel[2:-2, [3, -3]] = border
     panel[[4, -5], 5] = panel[[4, -5], -5] = "#"
@@ -178,10 +249,14 @@ def sheet(index):
 
 
 def collection():
-    assert len(ROWS) == len(BOOKS) == len(DESIGNS) == 12
-    layouts = [row(top, 33, 3*i) + row(bottom, 3, 3*i+1)
+    assert len(ROWS) == len(JOINTS) == 12
+    assert len(BOOKS) == len(DESIGNS) == 24
+    layouts = [row(top, 33, 3*i, catalog=BOOKS) + row(bottom, 3, 3*i+1, catalog=BOOKS)
                for i, (top, bottom) in enumerate(ROWS)]
-    return SimpleNamespace(layouts=layouts, art={f"#b{i}": sheet(i) for i in range(12)})
+    joints = {(i, end): joint(i, end, catalog=BOOKS, joints=JOINTS)
+              for i in range(len(JOINTS)) for end in ("left", "right")}
+    return SimpleNamespace(layouts=layouts, joints=joints,
+                           art={f"#b{i}": sheet(i) for i in range(len(BOOKS))})
 
 
 def page(height, note):
@@ -195,7 +270,7 @@ def page(height, note):
 
 
 def study(books):
-    canvas, draw = page(1132, "64×     /     Design study")
+    canvas, draw = page(1380, "64×     /     Design study")
     for i, wood in enumerate(("walnut", "oak")):
         x = 435 + i*794
         shadow = Image.new("L", canvas.size)
@@ -208,16 +283,17 @@ def study(books):
         put(canvas, model.resize((model.width//2, model.height//2), Image.Resampling.LANCZOS), x, 190)
         draw.text((x, 753), "Polished "+wood, fill=INK, font=font(31, True), anchor="mt")
     draw.line((64, 813, 1600, 813), fill="#cdbba6", width=2)
-    draw.text((64, 841), "TWELVE BINDINGS", fill=COPPER, font=font(19))
+    draw.text((64, 841), "24 BINDINGS", fill=COPPER, font=font(19))
     draw.text((1600, 841), "Companion volumes shown together", fill=COPPER, font=font(19), anchor="rt")
     for i, book in enumerate(BOOKS):
-        x = 128+i*128
+        x = 128+(i % 12)*128
+        baseline = 1057 + (i//12)*243
         image = books.art[f"#b{i}"][0]
         for u in (0, 48):
             spine = rgb(image[:book.height, u:u+book.width])
             spine = spine.resize((book.width*6, book.height*6), Image.Resampling.NEAREST)
-            canvas.paste(spine, (x+2 if u else x-2-spine.width, 1048-spine.height))
-        draw.text((x, 1065), DESIGNS[i][0], fill=INK, font=font(21), anchor="mt")
+            canvas.paste(spine, (x+2 if u else x-2-spine.width, baseline-spine.height))
+        draw.text((x, baseline+16), DESIGNS[i][0], fill=INK, font=font(21), anchor="mt")
     canvas.save(OUT/"alum-tawed.png")
 
 
@@ -232,8 +308,27 @@ def library(books):
     canvas.save(OUT/"alum-tawed-library.png")
 
 
+def doors(books):
+    canvas, draw = page(1570, "Hidden doors     /     Closed and open")
+    scale = 184
+    for n, (wood, span) in enumerate((("walnut", 2), ("oak", 1))):
+        y = 188 + 690*n
+        width = span+2
+        draw.text((64, y), "Polished "+wood, fill=INK, font=font(31, True))
+        draw.text((1600, y+31), f"{span} × 2 doorway", fill=COPPER, font=font(22), anchor="rs")
+        for opened in (False, True):
+            left, top = 432 + 800*opened - width*scale//2, y+58
+            wall = door_wall(wood, width, 3, span, 2, opened, 2*scale, study=books)
+            wall = wall.resize((wall.width//2, wall.height//2), Image.Resampling.LANCZOS)
+            if opened:
+                canvas.paste(passage(wood, span, 2, scale), (left+scale, top+scale))
+            canvas.paste(wall, (left, top), wall)
+    canvas.save(OUT/"alum-tawed-doors.png")
+
+
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     books = collection()
     study(books)
     library(books)
+    doors(books)
