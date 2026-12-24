@@ -58,19 +58,20 @@ public final class OikosClient implements ClientModInitializer {
             }
             String wood = path.substring(0, path.indexOf(SUFFIX));
             Sprite[] grain = tiles.computeIfAbsent(wood, key -> loadTiles(key, bake.textureGetter()));
-            BakedModel pull = pulls.computeIfAbsent(OpenDoorModel.canonical(front),
-                    axis -> bake.baker().bake(PULL, rotation(axis)));
             if (door && id.getVariant().contains(",open=true")) {
                 return open.computeIfAbsent(new Case(wood, front), key -> {
                     DoorLeaves panels = renderer == null ? null : leaves.computeIfAbsent(wood, species ->
                             new DoorLeaves(bake.baker().bake(new Identifier(Oikos.MOD_ID, "block/" + species + SUFFIX),
                                     ModelRotation.X0_Y0), renderer, grain,
                                     books.computeIfAbsent(Direction.NORTH, side -> bakeBooks(side, bake.baker(), renderer)),
-                                    books.computeIfAbsent(Direction.SOUTH, side -> bakeBooks(side, bake.baker(), renderer))));
-                    return new OpenDoorModel(model, front, renderer, grain, pull, panels);
+                                    books.computeIfAbsent(Direction.SOUTH, side -> bakeBooks(side, bake.baker(), renderer)),
+                                    pulls.computeIfAbsent(Direction.NORTH, axis -> bake.baker().bake(PULL, rotation(axis)))));
+                    return new OpenDoorModel(model, renderer, grain, panels);
                 });
             }
             // A closed door uses the very same cabinet and book meshes as the shelf.
+            BakedModel pull = pulls.computeIfAbsent(BookshelfModel.pullFacing(front),
+                    axis -> bake.baker().bake(PULL, rotation(axis)));
             return closed.computeIfAbsent(new Case(wood, front), key -> new BookshelfModel(model, front, renderer, grain,
                     books.computeIfAbsent(front, side -> bakeBooks(side, bake.baker(), renderer)),
                     books.computeIfAbsent(front.getOpposite(), side -> bakeBooks(side, bake.baker(), renderer)), pull));

@@ -22,13 +22,34 @@ final class DoorLeaves {
     private static final float RIM = 3 / 64f;
     private final BookshelfModel.Panels[] narrow, wide;
     private final BookshelfModel.Bank north, south;
+    private final Mesh leftPull, rightPull;
 
     DoorLeaves(BakedModel shelf, Renderer renderer, Sprite[] tiles,
-               BookshelfModel.Bank northBooks, BookshelfModel.Bank southBooks) {
+               BookshelfModel.Bank northBooks, BookshelfModel.Bank southBooks, BakedModel handle) {
         narrow = BookshelfModel.bakeCabinet(shelf, renderer, tiles, false, DoorSwing.NARROW);
         wide = BookshelfModel.bakeCabinet(shelf, renderer, tiles, false, DoorSwing.WIDE);
         north = northBooks;
         south = southBooks;
+        Mesh pull = BookshelfModel.bakePull(handle, renderer);
+        leftPull = mount(renderer, pull, false);
+        rightPull = mount(renderer, pull, true);
+    }
+
+    // Bake the recessed grip on the free stile. A half turn exchanges both
+    // faces for a right-hinged leaf without reversing the winding of the quads.
+    private static Mesh mount(Renderer renderer, Mesh pull, boolean rightHinge) {
+        var builder = renderer.meshBuilder();
+        var out = builder.getEmitter();
+        pull.forEach(q -> {
+            out.copyFrom(q).nominalFace(null);
+            for (int i = 0; i < 4; i++) {
+                float x = rightHinge ? (float) DoorSwing.WIDE.width - q.x(i) : q.x(i);
+                float z = rightHinge ? 1 - q.z(i) : q.z(i);
+                out.pos(i, x, q.y(i), z * (float) DoorSwing.DEPTH);
+            }
+            out.emit();
+        });
+        return builder.build();
     }
 
     void emit(QuadEmitter out, BlockState state, BlockPos pos, int mask) {
@@ -42,8 +63,8 @@ final class DoorLeaves {
         var pair = Synapheia.books(x, y, z);
         int phase = Synapheia.rowPhase(x, y, z);
         var size = sides == (LEFT | RIGHT) ? DoorSwing.NARROW : DoorSwing.WIDE;
-        if ((sides & LEFT) != 0) leaf(out, pos, opening, mask, size, true, pair, phase, reversed);
-        if ((sides & RIGHT) != 0) leaf(out, pos, opening, mask, size, false, pair, phase, reversed);
+        // Both jambs in this cell mean one complete door, hinged on the fixed front's left.
+        leaf(out, pos, opening, mask, size, (sides & LEFT) != 0, pair, phase, reversed);
     }
 
     private void leaf(QuadEmitter out, BlockPos pos, Direction opening, int mask, DoorSwing size,
@@ -61,8 +82,9 @@ final class DoorLeaves {
             int tile = Synapheia.repeatTileIndex(pos.getX(), pos.getY(), pos.getZ(), face);
             for (var part : panels.parts()) part.heights()[joins >> 2][tile].forEach(transform);
         }
-        transform.books = true;
         boolean lower = (joins & BOTTOM) != 0;
+        if (!lower) (left ? leftPull : rightPull).forEach(transform);
+        transform.books = true;
         rows(north, reversed ? pair.back() : pair.front(), phase, lower, transform);
         rows(south, reversed ? pair.front() : pair.back(), phase, lower, transform);
     }
@@ -77,15 +99,12 @@ final class DoorLeaves {
     private static final class Hinge implements Consumer<QuadView> {
         private final QuadEmitter out;
         private final int mask;
-        private final float ox, oz, xx, xz, zx, zz, bookScale, bookStart;
-        private final boolean split, left;
+        private final float ox, oz, xx, xz, zx, zz, bookScale;
         private boolean books;
 
         Hinge(QuadEmitter out, DoorSwing size, Direction opening, boolean left, int mask) {
             this.out = out;
             this.mask = mask;
-            this.left = left;
-            split = size == DoorSwing.NARROW;
             float dir = left ? -1 : 1;
             float nx = opening.getOffsetX(), nz = opening.getOffsetZ();
             float ix = -nz * dir, iz = nx * dir;
@@ -98,35 +117,20 @@ final class DoorLeaves {
             zz = iz * sin - nz * cos;
             ox = .5f + nx * .5f + ix * (RIM - .5f) - zx * depth - (left ? xx * width : 0);
             oz = .5f + nz * .5f + iz * (RIM - .5f) - zz * depth - (left ? xz * width : 0);
-            bookScale = (width - 2 * RIM) / ((split ? .5f : 1) - (split ? RIM : 2 * RIM));
-            bookStart = split && left ? .5f : RIM;
+            bookScale = (width - 2 * RIM) / (1 - 2 * RIM);
         }
 
         @Override
         public void accept(QuadView q) {
             if (!books && ((q.cullFace() == Direction.UP && (mask & TOP) == 0)
                     || (q.cullFace() == Direction.DOWN && (mask & BOTTOM) == 0))) return;
-            boolean clip = books && split;
-            if (clip) {
-                // A narrow door divides one selection between its two leaves.
-                // The meeting stiles cap the cut and hide the inside of the book.
-                float min = Math.min(q.x(0), q.x(2)), max = Math.max(q.x(0), q.x(2));
-                if (left ? max <= .5f : min >= .5f) return;
-                clip = min < .5f && max > .5f;
-            }
             out.copyFrom(q).cullFace(null).nominalFace(null);
             Direction normal = q.lightFace();
             float ax = normal.getOffsetX(), az = normal.getOffsetZ();
             for (int i = 0; i < 4; i++) {
                 float x = q.x(i), z = q.z(i);
-                if (clip && (left ? x < .5f : x > .5f)) {
-                    int j = q.x(i ^ 1) == x ? i ^ 3 : i ^ 1;
-                    float f = (.5f - x) / (q.x(j) - x);
-                    out.uv(i, q.u(i) + f * (q.u(j) - q.u(i)), q.v(i) + f * (q.v(j) - q.v(i)));
-                    x = .5f;
-                }
                 if (books) {
-                    x = RIM + (x - bookStart) * bookScale;
+                    x = RIM + (x - RIM) * bookScale;
                     z *= (float) DoorSwing.DEPTH;
                 }
                 out.pos(i, ox + xx * x + zx * z, q.y(i), oz + xz * x + zz * z);

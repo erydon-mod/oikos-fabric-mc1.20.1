@@ -66,18 +66,18 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
     w, h = np.ceil(size*np.sum(abs(basis[:2]), axis=1)).astype(int)+2
     if hinge is not None:
         right_leaf, span, eye_height = hinge
-        split = span == 1
-        width = 29 if split else 61
-        sign = -1 if right_leaf else 1
-        yaw = sign * (74 if split else 60)
+        # At 90 degrees the camera looks at the back bank of the left leaf.
+        # Use its local coordinates, with the free edge on the left.
+        width = 58 if reverse else 61
+        yaw = -90 if reverse else (-60 if right_leaf else 60)
         ca, sa = cos(radians(yaw)), sin(radians(yaw))
         basis = np.array([[ca, 0, sa], [0, -1, 0], [sa, 0, -ca]])
-        pivot = (61 - ca*width if right_leaf else 3) - sa*16
+        pivot = 3 if reverse else (61 - ca*width if right_leaf else 3) - sa*16
         w = h = 2*size+2
         # Perspective projected onto the plane of the shelf fronts.
         focus = 1+size//2 + size*np.array([1-span/2 if right_leaf else span/2, 1-eye_height])
         camera = 5.0*size
-        zoff = ca*16 + (width*abs(sa) if right_leaf else 0)
+        zoff = ca*16 + (width*abs(sa) if right_leaf or reverse else 0)
         hi = width - 3
     pixels = np.zeros((h, w, 4), dtype=np.uint8)
     depth = np.full((h, w), -np.inf)
@@ -101,21 +101,20 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
         x1, y1, z1 = np.array(e["to"])*4
         left, right = 64-x1, 64-x0
         first = next(iter(e["faces"].values()))
-        s0, s1 = 0, 1
         if hinge is not None:
             z0, z1 = z0/4, z1/4
             if first["texture"] == "#wood":
                 left = left if left <= 32 else left-64+width
                 right = right if right <= 32 else right-64+width
+            elif first["texture"] == "#pull":
+                if right_leaf or reverse:
+                    left, right = 64-right, 64-left
+                else:
+                    left, right = left-64+width, right-64+width
             else:
-                low = 32 if split and right_leaf else 3
-                high = 32 if split and not right_leaf else 61
-                if left >= high or right <= low:
-                    continue
-                s0, s1 = max(0, (low-left)/(right-left)), min(1, (high-left)/(right-left))
-                factor = (width-6)/(high-low)
-                left = 3 + (max(low, left)-low)*factor
-                right = 3 + (min(high, right)-low)*factor
+                factor = (width-6)/58
+                left = 3 + (left-3)*factor
+                right = 3 + (right-3)*factor
         if opening and first.get("tintindex") in (1, 2):
             y0, y1 = (0 if joins & 8 else 3), (64 if joins & 4 else 61)
         elif not opening and first["texture"] == "#wood":
@@ -183,10 +182,6 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
                           "down": (width-lx if hinge is not None else 64-lx, 64-lz)}[face]
             else:
                 tex = art[data["texture"]]
-                if face in ("up", "down") and hinge is not None:
-                    s = 1-s1+(s1-s0)*s
-                elif face == "north":
-                    s = s0+(s1-s0)*s
                 for _ in range(data.get("rotation", 0)//90):
                     s, q = q, 1-s
                 p0, p1, p2, p3 = np.array(data["uv"])*4
@@ -332,7 +327,7 @@ def wall():
 
 
 def door_wall(wood, width, height, span, rise, opened, scale):
-    """Show the same north-facing wall before and after the panel retracts."""
+    """Show the same north-facing wall before and after the door swings open."""
     page = Image.new("RGBA", (width*scale, height*scale+scale//3))
     first, start = (width-span)//2, height-rise
 
@@ -356,19 +351,20 @@ def door_wall(wood, width, height, span, rise, opened, scale):
                 if dx and not panel and other:
                     narrow |= bit
                 joins |= bit
-            pull = panel and i == first+span-1 and j == height-1
+            pull = panel and not opened and i == first+span-1 and j == height-1
             view = render(wood, a, scale, 0, 0, (x, y, z), joins, False, b,
                           narrow=narrow, opening=opening, handle=pull)
             page.paste(view.crop((1, 1, scale+1, scale+1)), (i*scale, j*scale))
     if opened:
-        for right in (False, True):
+        for right in ((False,) if span == 1 else (False, True)):
             i = first+span-1 if right else first
+            reverse = span == 1
             for j in range(start, height):
                 x, y, z = 10+width-i, 63+height-j, 3
-                a = pair(x, y, z)[0]
+                a = pair(x, y, z)[int(reverse)]
                 b = a//6*6 + (a+x+2*y+z) % 6
                 joins = 4*(j>start) + 8*(j+1<height)
-                leaf = render(wood, a, scale, 0, 0, (x, y, z), joins, False, b,
+                leaf = render(wood, a, scale, 0, 0, (x, y, z), joins, reverse, b, handle=j == height-1,
                               hinge=(right, span, 1.19-(height-j-1)))
                 page.alpha_composite(leaf, (i*scale-scale//2-1, j*scale-scale//2-1))
     return page
@@ -400,25 +396,28 @@ def passage(wood, width, height, scale):
     return Image.fromarray(rgb.clip(0, 255).astype(np.uint8))
 
 
-def secret():
+def secret(span=2):
     scale = 192
-    page = Image.new("RGB", (1700, 947), PAPER)
+    panel_width = (span+2)*scale
+    page = Image.new("RGB", (164+2*panel_width, 947), PAPER)
     draw = ImageDraw.Draw(page)
     draw.text((58, 34), "E R Y D O N    /    O I K O S", font=font(21), fill=COPPER)
     draw.text((56, 73), "The hidden bookshelf door", font=font(46, True), fill=INK)
-    draw.text((1642, 110), "Polished walnut     /     2 × 2 doorway", fill=COPPER, font=font(23), anchor="rs")
-    draw.line((58, 149, 1642, 149), fill="#cdbba6", width=2)
+    draw.text((page.width-58, 110), f"Polished walnut     /     {span} × 2 doorway", fill=COPPER, font=font(23), anchor="rs")
+    draw.line((58, 149, page.width-58, 149), fill="#cdbba6", width=2)
     for i, title in enumerate(("Closed", "Open")):
-        left, top = 58+i*816, 230
+        left, top = 58+i*(panel_width+48), 230
         draw.text((left, 170), title, fill=INK, font=font(29, True))
-        panel = door_wall("walnut", 4, 3, 2, 2, bool(i), scale*2)
+        panel = door_wall("walnut", span+2, 3, span, 2, bool(i), scale*2)
         panel = panel.resize((panel.width//2, panel.height//2), Image.Resampling.LANCZOS)
         if i:
-            page.paste(passage("walnut", 2, 2, scale), (left+scale, top+scale))
+            page.paste(passage("walnut", span, 2, scale), (left+scale, top+scale))
         page.paste(panel, (left, top), panel)
-        hint = "Use any door section to open." if not i else "Each hinged bookcase is 25 cm deep."
+        hint = "Right-click to open from either side."
+        if i:
+            hint = "A 90° swing leaves 91 cm clear." if span == 1 else "Both handles swing with the bookcases."
         draw.text((left, 876), hint, font=font(22), fill=COPPER)
-    page.save(OUT/"hidden-door.png")
+    page.save(OUT/("single-door.png" if span == 1 else "hidden-door.png"))
 
 
 if __name__ == "__main__":
@@ -426,4 +425,5 @@ if __name__ == "__main__":
     proof()
     selections()
     wall()
+    secret(1)
     secret()

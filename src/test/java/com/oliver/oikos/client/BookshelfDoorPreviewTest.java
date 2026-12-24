@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.DoubleSummaryStatistics;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -33,7 +34,7 @@ class BookshelfDoorPreviewTest {
     private record Models(BookshelfModel closed, OpenDoorModel open) {}
 
     @Test
-    void mixedFacingDoorsSwingTwoBookcaseLeavesTowardsThePlayerAndKeepOneDoubleSidedPull() {
+    void mixedFacingDoorsSwingOneLeftLeafOrTwoWideLeavesWithDoubleSidedPulls() {
         withAtlas(sprites -> {
             var banks = new EnumMap<Direction, BookshelfModel.Bank>(Direction.class);
             for (Direction facing : Direction.Type.HORIZONTAL) banks.put(facing, bank(facing, sprites));
@@ -53,7 +54,8 @@ class BookshelfDoorPreviewTest {
         var tiles = Arrays.copyOf(sprites, 36);
         var models = new EnumMap<Direction, Models>(Direction.class);
         var leaves = new DoorLeaves(bake(wood + "_leather_bookshelf", Direction.NORTH, tiles[0]),
-                renderer, tiles, banks.get(Direction.NORTH), banks.get(Direction.SOUTH));
+                renderer, tiles, banks.get(Direction.NORTH), banks.get(Direction.SOUTH),
+                bake("door_pull", Direction.NORTH, sprites[BRASS]));
         var handle = bake("door_pull", front, sprites[BRASS]);
         int handleFaces = handle.getQuads(null, null, Random.create(0)).size();
         assertTrue(handleFaces > 0);
@@ -64,7 +66,7 @@ class BookshelfDoorPreviewTest {
             var b = banks.get(facing.getOpposite());
             // The loader shares one model for the regular shelf and the closed door.
             models.put(facing, new Models(new BookshelfModel(frame, facing, renderer, tiles, a, b, handle),
-                    new OpenDoorModel(open, facing, renderer, tiles, handle, leaves)));
+                    new OpenDoorModel(open, renderer, tiles, leaves)));
         }
         for (int width : List.of(1, 2, 4)) {
             for (int parity : List.of(0, 1)) {
@@ -80,6 +82,7 @@ class BookshelfDoorPreviewTest {
         var origin = new BlockPos(16, 63, 16);
         Direction right = front.rotateYCounterclockwise();
         var wall = new HashMap<BlockPos, BlockState>();
+        var closedBanks = new HashMap<BlockPos, Map<Integer, Integer>>();
         for (Direction opening : new Direction[]{null, front, front.getOpposite(), null}) {
             for (int x = -1; x <= width; x++) {
                 for (int y = -1; y <= 3; y++) {
@@ -99,7 +102,12 @@ class BookshelfDoorPreviewTest {
                     if (state.isOf(door)) {
                         if (opening != null) assertEquals(opening, BookshelfDoorBlock.openingSide(state));
                         var mesh = render(wall, pos, opening != null ? model.open : model.closed);
-                        checkDoor(mesh, pos, front, x, y, width, opening, x == width - 1 && y == 0 ? handleFaces : 0);
+                        checkDoor(mesh, pos, front, x, y, width, opening, handleFaces);
+                        if (width == 1) {
+                            var books = singleLeafBooks(mesh, front, opening);
+                            if (opening == null) closedBanks.put(pos, books);
+                            else assertEquals(closedBanks.get(pos), books, "single leaf must retain both complete banks");
+                        }
                     } else if (y >= 0 && y < 3) {
                         checkBesideDoor(render(wall, pos, model.closed), front, x == -1);
                     } else if (x >= 0 && x < width) {
@@ -108,6 +116,25 @@ class BookshelfDoorPreviewTest {
                 }
             }
         }
+    }
+
+    // Count each layout's quads separately on the two physical faces. A single
+    // leaf must carry every book through the turn without splitting a binding.
+    private static Map<Integer, Integer> singleLeafBooks(Mesh mesh, Direction front, Direction opening) {
+        var books = new HashMap<Integer, Integer>();
+        mesh.forEach(q -> {
+            int slot = slot(q);
+            if (slot < 36 || slot == BRASS) return;
+            assertTrue(slot < 48, "unexpected seam book on a single door");
+            // The 90-degree rotation puts the centre of the 16px leaf 8px
+            // out from the hinge, on the viewer's left.
+            boolean near = opening == null ? depth(front, q, 0) < 32
+                    : across(front, q, 0) < (opening == front ? 3 - 8 : 61 + 8);
+            books.merge(near ? slot : -slot, 1, Integer::sum);
+        });
+        assertTrue(books.keySet().stream().anyMatch(slot -> slot > 0), "missing near bank");
+        assertTrue(books.keySet().stream().anyMatch(slot -> slot < 0), "missing far bank");
+        return books;
     }
 
     private Mesh render(Map<BlockPos, BlockState> wall, BlockPos pos, BakedModel model) {
@@ -129,7 +156,7 @@ class BookshelfDoorPreviewTest {
     }
 
     private void checkDoor(Mesh mesh, BlockPos pos, Direction front, int x, int y, int width,
-                           Direction opening, int brass) {
+                           Direction opening, int handleFaces) {
         boolean open = opening != null;
         Leaf left = new Leaf(width), right = new Leaf(width);
         int[] counts = new int[5]; // frame, bank, seam, near pull, far pull
@@ -145,6 +172,7 @@ class BookshelfDoorPreviewTest {
                 return;
             }
             if (slot == BRASS) {
+                assertFalse(open, "pull left behind on open frame");
                 boolean near = depth(front, q, 0) < 32;
                 counts[near ? 3 : 4]++;
                 for (int i = 0; i < 4; i++) {
@@ -192,13 +220,16 @@ class BookshelfDoorPreviewTest {
                 counts[slot < 48 ? 1 : 2]++;
             }
         });
-        assertEquals(brass / 2, counts[3]);
-        assertEquals(brass / 2, counts[4]);
+        int pullPerFace = y == 0 ? handleFaces / 2 : 0;
+        int fixed = !open && x == width - 1 ? pullPerFace : 0;
+        assertEquals(fixed, counts[3]);
+        assertEquals(fixed, counts[4]);
         if (open) {
             // The outer strip test above excludes stray quads. Count unique texels on
             // both faces to detect holes where a missing rail meets a continuous jamb.
-            left.verify(x == 0);
-            right.verify(x == width - 1);
+            // The viewer's left is the canonical right when opening from behind.
+            left.verify(width == 1 ? opening == front : x == 0, pullPerFace);
+            right.verify(width == 1 ? opening != front : x == width - 1, pullPerFace);
             int jamb = (x == 0 ? 3 : 0) + (x == width - 1 ? 3 : 0);
             int area = jamb * 64 + (y == 1 ? 0 : 3 * (64 - jamb));
             assertEquals(area, frame[0].cardinality());
@@ -228,21 +259,23 @@ class BookshelfDoorPreviewTest {
     private static final class Leaf {
         private final double cos, sin;
         private final int width;
+        private final Pull inner = new Pull(), outer = new Pull();
         private double minSpan = 64, maxSpan, minDepth = 64, maxDepth;
         private int rows, wood;
 
         Leaf(int columns) {
-            width = columns == 1 ? 29 : 61;
-            double angle = Math.toRadians(columns == 1 ? 74 : 60);
+            width = columns == 1 ? 58 : 61;
+            double angle = Math.toRadians(columns == 1 ? 90 : 60);
             cos = Math.cos(angle);
             sin = Math.sin(angle);
         }
 
         void accept(QuadView q, int slot, Direction front, Direction opening, boolean left) {
             assertNull(q.cullFace(), "a neighbour beside the hinge could hide this leaf");
-            assertTrue(slot >= 0 && slot < BRASS);
+            assertTrue(slot >= 0 && slot <= BRASS);
             if (slot < 36) wood++;
-            else rows |= q.y(0) < .5f ? 1 : 2;
+            else if (slot != BRASS) rows |= q.y(0) < .5f ? 1 : 2;
+            Pull pull = null;
             float minU = 1, maxU = 0, minV = 1, maxV = 0;
             for (int i = 0; i < 4; i++) {
                 double u = across(front, q, i);
@@ -253,6 +286,12 @@ class BookshelfDoorPreviewTest {
                 assertTrue(q.y(i) >= -.0001 && q.y(i) <= 1.0001);
                 double span = inward * cos + out * sin;
                 double thickness = out * cos - inward * sin;
+                if (slot == BRASS) {
+                    if (i == 0) pull = thickness < 8 ? inner : outer;
+                    pull.edge.accept(width - span);
+                    pull.height.accept(q.y(i) * 64);
+                    pull.inset.accept(pull == inner ? thickness : 16 - thickness);
+                }
                 minSpan = Math.min(minSpan, span);
                 maxSpan = Math.max(maxSpan, span);
                 minDepth = Math.min(minDepth, thickness);
@@ -268,15 +307,35 @@ class BookshelfDoorPreviewTest {
             assertTrue(minV >= -.0001 && maxV <= 1.0001 && minV < maxV, "invalid leaf V range");
         }
 
-        void verify(boolean expected) {
+        void verify(boolean expected, int pullPerFace) {
             assertEquals(expected ? 3 : 0, rows, "book rows on swung leaf");
             assertEquals(expected, wood > 0, "wooden casing on swung leaf");
+            inner.verify(expected ? pullPerFace : 0);
+            outer.verify(expected ? pullPerFace : 0);
             if (expected) {
                 assertEquals(0, minSpan, .002);
                 assertEquals(width, maxSpan, .002);
                 assertEquals(0, minDepth, .002);
                 assertEquals(16, maxDepth, .002, "leaf must be a quarter block deep");
             }
+        }
+    }
+
+    /** Pull extents in the leaf's own coordinates, after undoing its swing. */
+    private static final class Pull {
+        private final DoubleSummaryStatistics edge = new DoubleSummaryStatistics();
+        private final DoubleSummaryStatistics height = new DoubleSummaryStatistics();
+        private final DoubleSummaryStatistics inset = new DoubleSummaryStatistics();
+
+        void verify(int quads) {
+            assertEquals(4L * quads, edge.getCount(), "one pull per face on the bottom leaf only");
+            if (quads == 0) return;
+            assertEquals(3, edge.getMin(), .002, "pull belongs at the free edge");
+            assertEquals(5.5, edge.getMax(), .002);
+            assertEquals(49, height.getMin(), .002);
+            assertEquals(59.5, height.getMax(), .002);
+            assertEquals(.0625, inset.getMin(), .002);
+            assertEquals(.4375, inset.getMax(), .002);
         }
     }
 

@@ -59,6 +59,11 @@ class BookshelfDoorBlockTest {
             }
             BlockPos tip = ORIGIN.offset(side, 3).up(2);
             wall.blocks.put(tip, reversed);
+            // Lowest Y wins, then lowest Z or X along that row, even with an overhang.
+            var low = front.getAxis() == Direction.Axis.Z ? Direction.WEST : Direction.NORTH;
+            var anchor = ORIGIN.offset(low, 2);
+            wall.blocks.put(anchor, reversed);
+            wall.blocks.put(anchor.up().offset(low), closed);
             var panel = Map.copyOf(wall.blocks);
             wall.blocks.put(ORIGIN.up(), ordinary.with(FACING, front));
             wall.blocks.put(ORIGIN.down(), walnut.with(FACING, front));
@@ -68,21 +73,19 @@ class BookshelfDoorBlockTest {
             wall.blocks.put(ORIGIN.offset(side, 4).up(3), closed); // Diagonal contact only.
             var before = Map.copyOf(wall.blocks);
             assertFalse(togglePanel(wall, ORIGIN.up()));
-            for (var playerSide : List.of(front, front.getOpposite())) {
-                var player = Vec3d.ofCenter(ORIGIN).offset(playerSide, 2).offset(side, 1.5);
-                var toward = openingSide(closed, ORIGIN, player, Direction.UP);
-                assertEquals(playerSide, toward);
-                assertTrue(togglePanel(wall, ORIGIN, toward));
+            var swing = reversed.get(FACING);
+            for (var clicked : List.of(ORIGIN, tip)) {
+                assertTrue(togglePanel(wall, clicked));
                 before.forEach((pos, state) -> {
                     var actual = wall.state(pos);
                     if (panel.containsKey(pos)) {
-                        assertSame(state.with(OPEN, true).with(SWING_BACK, state.get(FACING) != playerSide), actual);
-                        assertEquals(playerSide, openingSide(actual));
+                        assertSame(state.with(OPEN, true).with(SWING_BACK, state.get(FACING) != swing), actual);
+                        assertEquals(swing, openingSide(actual));
                     } else {
                         assertSame(state, actual, pos::toString);
                     }
                 });
-                assertTrue(togglePanel(wall, tip, playerSide.getOpposite()));
+                assertTrue(togglePanel(wall, anchor));
                 assertEquals(before, wall.blocks);
             }
             assertEquals(4 * panel.size(), wall.writes);
@@ -90,15 +93,28 @@ class BookshelfDoorBlockTest {
     }
 
     @Test
-    void playerSideTakesPriorityOverTheHitFaceUnlessCentredInTheDoorway() {
-        var center = Vec3d.ofCenter(ORIGIN);
+    void placementInheritsOnlyMatchingDoorFacingsInDownUpLeftRightOrder() {
         for (Direction front : Direction.Type.HORIZONTAL) {
-            var closed = walnut.with(FACING, front);
-            var back = front.getOpposite();
-            assertEquals(back, openingSide(closed, ORIGIN, center.offset(back, .25), front));
-            assertEquals(front, openingSide(closed, ORIGIN, center.offset(front, .25), back));
-            assertEquals(back, openingSide(closed, ORIGIN, center, back));
-            assertEquals(front, openingSide(closed, ORIGIN, center, Direction.DOWN));
+            var placed = oak.with(FACING, front);
+            var reversed = placed.with(FACING, front.getOpposite());
+            var left = ORIGIN.offset(front.rotateYClockwise());
+            var right = ORIGIN.offset(front.rotateYCounterclockwise());
+            var wall = new Wall();
+            wall.blocks.put(ORIGIN.down(), ordinary.with(FACING, front.getOpposite()));
+            wall.blocks.put(ORIGIN.up(), walnut.with(FACING, front.getOpposite()));
+            wall.blocks.put(left, oak.with(FACING, front.rotateYClockwise()));
+            wall.blocks.put(ORIGIN.offset(front), reversed);
+            assertSame(placed, alignPlacement(placed, wall, ORIGIN));
+
+            // Add neighbours in reverse priority. Only the facing is inherited from an open door.
+            wall.blocks.put(right, reversed.with(OPEN, true).with(SWING_BACK, true));
+            assertSame(reversed, alignPlacement(placed, wall, ORIGIN));
+            wall.blocks.put(left, placed);
+            assertSame(placed, alignPlacement(placed, wall, ORIGIN));
+            wall.blocks.put(ORIGIN.up(), reversed);
+            assertSame(reversed, alignPlacement(placed, wall, ORIGIN));
+            wall.blocks.put(ORIGIN.down(), placed);
+            assertSame(placed, alignPlacement(placed, wall, ORIGIN));
         }
     }
 
@@ -154,9 +170,9 @@ class BookshelfDoorBlockTest {
 
         wall.denied = null;
         wall.occupied = end;
-        assertTrue(togglePanel(wall, ORIGIN, Direction.SOUTH));
+        assertTrue(togglePanel(wall, ORIGIN.east()));
         var opened = Map.copyOf(wall.blocks);
-        assertTrue(opened.values().stream().allMatch(s -> isOpen(s) && openingSide(s) == Direction.SOUTH));
+        assertTrue(opened.values().stream().allMatch(s -> isOpen(s) && openingSide(s) == Direction.NORTH));
         assertFalse(togglePanel(wall, ORIGIN));
         assertEquals(opened, wall.blocks);
         assertEquals(5, wall.writes);
@@ -168,15 +184,15 @@ class BookshelfDoorBlockTest {
         assertTrue(togglePanel(wall, end));
         assertEquals(before, wall.blocks);
         // A failure half-way through opening must also restore any pre-existing mixed swing.
-        wall.blocks.put(ORIGIN.east(), door.with(OPEN, true));
+        wall.blocks.put(ORIGIN.east(), door.with(FACING, Direction.SOUTH).with(OPEN, true));
         var mixed = Map.copyOf(wall.blocks);
         wall.failWrite = end;
-        assertFalse(togglePanel(wall, ORIGIN, Direction.SOUTH));
+        assertFalse(togglePanel(wall, ORIGIN));
         assertEquals(mixed, wall.blocks);
     }
 
     @Test
-    void standingPlayerCanCrossATwoHighOpeningAndCloseItFromTheOtherSide() {
+    void standingPlayerCanCrossATwoHighOpeningAndCloseItByTheFrameFromEitherSide() {
         for (Direction front : Direction.Type.HORIZONTAL) {
             var wall = new Wall();
             var closed = oak.with(FACING, front);
@@ -189,35 +205,47 @@ class BookshelfDoorBlockTest {
                     center.offset(front.getOpposite(), 1), ORIGIN);
             assertNotNull(hit);
             assertEquals(front, hit.getSide());
-            assertTrue(togglePanel(wall, hit.getBlockPos(), hit.getSide()));
+            assertTrue(togglePanel(wall, hit.getBlockPos()));
 
             var lower = wall.state(ORIGIN);
             var upper = wall.state(ORIGIN.up());
             var frame = VoxelShapes.union(lower.getCollisionShape(wall, ORIGIN),
                     upper.getCollisionShape(wall, ORIGIN.up()).offset(0, 1, 0));
-            // Sweep a 0.6 by 1.8 player from one block before the sill to one block beyond it.
-            double foot = 3 / 64.0;
-            var passage = front.getAxis() == Direction.Axis.Z
-                    ? VoxelShapes.cuboid(.2, foot, -1, .8, foot + 1.8, 2)
-                    : VoxelShapes.cuboid(-1, foot, .2, 2, foot + 1.8, .8);
-            assertFalse(VoxelShapes.matchesAnywhere(frame, passage, BooleanBiFunction.AND));
-            var edge = front.getAxis() == Direction.Axis.Z ? Direction.WEST : Direction.NORTH;
-            var pull = center.offset(edge, 28 / 64.0).offset(Direction.UP, 22 / 64.0);
-            var back = lower.getOutlineShape(wall, ORIGIN).raycast(pull.offset(front.getOpposite(), 1),
-                    pull.offset(front, 1), ORIGIN);
-            assertNotNull(back);
-            assertEquals(front.getOpposite(), back.getSide());
-            wall.occupied = ORIGIN.offset(front); // Outside the opening, close to the leaves.
-            assertTrue(togglePanel(wall, back.getBlockPos(), back.getSide()));
-            assertSame(closed, wall.state(ORIGIN));
-            assertSame(closed.with(FACING, front.getOpposite()), wall.state(ORIGIN.up()));
+            // Sweep the full passage in both directions, including close to each jamb.
+            double foot = 3 / 64.0, halfWidth = .6f / 2;
+            for (double across : new double[]{.5 - .14, .5, .5 + .14}) {
+                double min = across - halfWidth, max = across + halfWidth;
+                var passage = front.getAxis() == Direction.Axis.Z
+                        ? VoxelShapes.cuboid(min, foot, -1, max, foot + 1.8f, 2)
+                        : VoxelShapes.cuboid(-1, foot, min, 2, foot + 1.8f, max);
+                assertFalse(VoxelShapes.matchesAnywhere(frame, passage, BooleanBiFunction.AND));
+            }
+            // The free jamb stays reachable from either side after the pull swings away.
+            var jamb = center.offset(front.rotateYCounterclockwise(), 30.5 / 64.0);
+            wall.occupied = ORIGIN.offset(front); // Outside the opening, close to the leaf.
+            for (var side : List.of(front.getOpposite(), front)) {
+                if (side == front) assertTrue(togglePanel(wall, ORIGIN.up()));
+                assertSame(lower, wall.state(ORIGIN));
+                assertSame(upper, wall.state(ORIGIN.up()));
+                var target = wall.state(ORIGIN).getOutlineShape(wall, ORIGIN).raycast(
+                        jamb.offset(side, 1), jamb.offset(side.getOpposite(), 1), ORIGIN);
+                assertNotNull(target);
+                assertEquals(side, target.getSide());
+                assertTrue(togglePanel(wall, target.getBlockPos()));
+                assertSame(closed, wall.state(ORIGIN));
+                assertSame(closed.with(FACING, front.getOpposite()), wall.state(ORIGIN.up()));
+            }
             assertSame(Blocks.STONE.getDefaultState(), wall.state(beside));
-            assertEquals(4, wall.writes);
+            assertEquals(8, wall.writes);
         }
     }
 
     @Test
-    void ajarLeavesProjectOnlyTowardTheOpenerAndNeverCullOutsideTheDoor() {
+    void narrowDoorsHingeOnTheFixedLeftAndWideDoorsKeepBothOuterLeaves() {
+        assertEquals(58 / 64.0, DoorSwing.NARROW.width);
+        assertEquals(0, DoorSwing.NARROW.cos, 1e-8);
+        assertEquals(1, DoorSwing.NARROW.sin, 1e-8);
+        assertEquals(.25, DoorSwing.DEPTH);
         for (Direction front : Direction.Type.HORIZONTAL) {
             var left = front.rotateYClockwise();
             var right = left.getOpposite();
@@ -248,11 +276,19 @@ class BookshelfDoorBlockTest {
                         assertEquals(leaves && outward.getDirection() == Direction.AxisDirection.POSITIVE,
                                 geometry.getMax(axis) > 1);
                     }
-                    var swing = (mask & (LEFT | RIGHT)) == (LEFT | RIGHT) ? DoorSwing.NARROW : DoorSwing.WIDE;
+                    boolean single = (mask & (LEFT | RIGHT)) == (LEFT | RIGHT);
+                    var swing = single ? DoorSwing.NARROW : DoorSwing.WIDE;
+                    if (single) {
+                        double projection = outward.getDirection() == Direction.AxisDirection.POSITIVE
+                                ? shape.getMax(axis) - 1 : -shape.getMin(axis);
+                        assertEquals(58 / 64.0, projection, 1e-8);
+                    }
                     for (var jamb : List.of(left, right)) {
-                        boolean present = (mask & (jamb == left ? LEFT : RIGHT)) != 0;
+                        // A single leaf hinges on the left viewed from the fixed swing side.
+                        boolean present = single ? jamb == outward.rotateYClockwise()
+                                : (mask & (jamb == left ? LEFT : RIGHT)) != 0;
                         for (double fraction : new double[]{.5, .96}) {
-                            // The wide tip is physical but beyond the server's allowed interaction bounds.
+                            // Tips are physical but beyond the server's allowed interaction bounds.
                             double s = swing.width * fraction, t = DoorSwing.DEPTH / 2;
                             double projection = swing.sin * s + swing.cos * t;
                             var point = Vec3d.ofCenter(ORIGIN)
@@ -310,18 +346,19 @@ class BookshelfDoorBlockTest {
                         checkRays(shape, front, center.offset(end.getValue(), 31 / 64.0), (mask & end.getKey()) != 0);
                     }
                 }
-                var edge = front.getAxis() == Direction.Axis.Z ? Direction.WEST : Direction.NORTH;
-                var handle = center.offset(edge, 28 / 64.0).offset(Direction.UP, 22 / 64.0);
-                boolean onJamb = (mask & (edge == ends.get(LEFT) ? LEFT : RIGHT)) != 0;
-                checkRays(outline, front, handle, onJamb && (mask & BOTTOM) != 0);
-                checkRays(collision, front, handle, false);
+                // The pull is on the moving leaf. No invisible target stays beside either jamb.
+                for (var edge : List.of(ends.get(LEFT), ends.get(RIGHT))) {
+                    var oldPull = center.offset(edge, 28 / 64.0).offset(Direction.UP, 22 / 64.0);
+                    checkRays(outline, front, oldPull, false);
+                    checkRays(collision, front, oldPull, false);
+                }
             }
         }
     }
 
     private static void checkRays(VoxelShape shape, Direction front, Vec3d point, boolean hit) {
         for (var side : List.of(front, front.getOpposite())) {
-            // Stay inside the frame, independently of the two outward-projecting leaves.
+            // Stay inside the frame, independently of any outward-projecting leaves.
             var result = shape.raycast(point.offset(side, .495), point.offset(side.getOpposite(), .495), ORIGIN);
             assertEquals(hit, result != null, () -> side + " at " + point + " in " + shape);
         }

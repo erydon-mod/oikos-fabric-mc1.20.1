@@ -110,6 +110,11 @@ final class BookshelfModel extends ForwardingBakedModel {
         return Synapheia.joint(x, pos.getY(), z);
     }
 
+    // The closed panel has one discreet pull on the same physical jamb across reversed blocks.
+    static Direction pullFacing(Direction front) {
+        return front.getAxis() == Direction.Axis.Z ? Direction.NORTH : Direction.EAST;
+    }
+
     // Read the render view at each rebuild. There is no world cache or saved connection state.
     private int connections(BlockRenderView world, BlockState state, BlockPos pos) {
         if (world == null || state == null || !state.contains(HorizontalFacingBlock.FACING)) {
@@ -125,7 +130,7 @@ final class BookshelfModel extends ForwardingBakedModel {
         mask |= end(world, state, a, probe.set(pos, left), above, below, LEFT, EDGE_LEFT);
         mask |= end(world, state, b, probe.set(pos, left.getOpposite()), above, below, RIGHT, EDGE_RIGHT);
         if (state.getBlock() instanceof BookshelfDoorBlock && !continues(state, down)
-                && !continues(state, OpenDoorModel.canonical(front) == front ? b : a)) {
+                && !continues(state, pullFacing(front) == front ? b : a)) {
             mask |= PULL;
         }
         return mask;
@@ -356,6 +361,9 @@ final class BookshelfModel extends ForwardingBakedModel {
                         // Project the flat board at its physical dimensions, before
                         // the hinge rotates it beyond the owning texture cell.
                         float x = out.x(i) > .5f ? out.x(i) - 1 + (float) leaf.width : out.x(i);
+                        // Seat the hinge end just inside the wood so it cannot flicker
+                        // against the wall at 90 degrees. Keep the cap for standalone doors.
+                        if (leaf == DoorSwing.NARROW && surface.cullFace == Direction.EAST) x -= 1 / 1024f;
                         out.pos(i, x, out.y(i), out.z(i) * (float) DoorSwing.DEPTH);
                     }
                     out.uv(i, Synapheia.u(face, out.x(i), out.z(i)), Synapheia.v(face, out.y(i), out.z(i)));
