@@ -35,7 +35,7 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
     public static final BooleanProperty SWING_BACK = BooleanProperty.of("swing_back");
     public static final int LEFT = 1, RIGHT = 2, TOP = 4, BOTTOM = 8;
     private static final int ALL = LEFT | RIGHT | TOP | BOTTOM;
-    private static final Frame[][] FRAMES = frames();
+    private static final DoorFrames[] FRAMES = frames();
     private static final ThreadLocal<BlockPos.Mutable> FRAME_PROBE = ThreadLocal.withInitial(BlockPos.Mutable::new);
     private final BookshelfBlock shelf;
 
@@ -44,13 +44,12 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
     }
 
     public BookshelfDoorBlock(Settings settings, BookshelfBlock shelf) {
-        // Vanilla's neighbouring face cache is keyed by the two states and direction
-        // alone. Never let a position-dependent frame hide a neighbouring block.
+        // The rear of the cell is a passage even when the door is shut.
         super(settings.dynamicBounds().nonOpaque()
-                .solidBlock((state, world, pos) -> !state.get(OPEN))
-                .suffocates((state, world, pos) -> !state.get(OPEN))
-                .blockVision((state, world, pos) -> !state.get(OPEN))
-                .allowsSpawning((state, world, pos, type) -> !state.get(OPEN)));
+                .solidBlock((state, world, pos) -> false)
+                .suffocates((state, world, pos) -> false)
+                .blockVision((state, world, pos) -> false)
+                .allowsSpawning((state, world, pos, type) -> false));
         this.shelf = shelf;
         setDefaultState(getDefaultState().with(OPEN, false).with(SWING_BACK, false));
     }
@@ -71,22 +70,26 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
 
     public static Direction openingSide(BlockState state) {
         Direction front = state.get(FACING);
-        return state.get(SWING_BACK) ? front.getOpposite() : front;
+        return state.get(OPEN) && state.get(SWING_BACK) ? front.getOpposite() : front;
     }
 
     @Override
     public BlockState getPlacementState(ItemPlacementContext context) {
-        return alignPlacement(super.getPlacementState(context), context.getWorld(), context.getBlockPos());
+        return alignPlacement(super.getPlacementState(context), context.getWorld(), context.getBlockPos(),
+                context.getSide());
     }
 
-    static BlockState alignPlacement(BlockState placed, BlockView world, BlockPos pos) {
+    static BlockState alignPlacement(BlockState placed, BlockView world, BlockPos pos, Direction clickedFace) {
+        // A deliberate stack inherits the clicked door even when the player stands side-on.
+        Direction first = clickedFace == Direction.DOWN ? Direction.UP : Direction.DOWN;
         Direction left = placed.get(FACING).rotateYClockwise();
         var probe = new BlockPos.Mutable();
-        for (Direction side : new Direction[]{Direction.DOWN, Direction.UP, left, left.getOpposite()}) {
+        for (Direction side : new Direction[]{first, first.getOpposite(), left, left.getOpposite()}) {
             probe.set(pos, side);
             if (world instanceof World level && (!level.isInBuildLimit(probe) || !level.isChunkLoaded(probe))) continue;
             BlockState neighbour = world.getBlockState(probe);
-            if (samePanel(placed, neighbour)) return placed.with(FACING, neighbour.get(FACING));
+            boolean stacked = side == first && clickedFace.getAxis().isVertical() && neighbour.isOf(placed.getBlock());
+            if (stacked || samePanel(placed, neighbour)) return placed.with(FACING, openingSide(neighbour));
         }
         return placed;
     }
@@ -115,56 +118,39 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
         return samePanel(state, neighbour) && state.get(OPEN).equals(neighbour.get(OPEN));
     }
 
-    private record Frame(VoxelShape casing, VoxelShape collision, VoxelShape outline) {}
+    private record Frame(VoxelShape casing, VoxelShape collision) {}
+    private record DoorFrames(Frame closed, Frame[] open) {}
 
-    private static int reversed(int mask) {
+    public static int reversed(int mask) {
         return (mask & (TOP | BOTTOM)) | (mask & LEFT) << 1 | (mask & RIGHT) >> 1;
     }
 
-    private static Frame[][] frames() {
-        var frames = new Frame[4][16];
-        var top = VoxelShapes.cuboid(0, 61 / 64.0, 0, 1, 1, 1);
-        var bottom = VoxelShapes.cuboid(0, 0, 0, 1, 3 / 64.0, 1);
-        // 1.20.1 accepts an interaction at most one block from the owning cell's
-        // centre on each axis. Projected tips beyond that still block movement.
-        var reach = VoxelShapes.cuboid(-0.5, 0, -0.5, 1.5, 1, 1.5);
-        for (Direction front : new Direction[]{Direction.NORTH, Direction.EAST}) {
-            boolean ns = front == Direction.NORTH;
-            var low = part(ns, 0, 0, 0, 3, 64, 64);
-            var high = part(ns, 61, 0, 0, 64, 64, 64);
-            var outward = leaves(front);
-            var inward = leaves(front.getOpposite());
+    private static DoorFrames[] frames() {
+        var frames = new DoorFrames[4];
+        for (Direction front : Direction.Type.HORIZONTAL) {
+            var slab = part(front, 0, 0, 64, 64);
+            var top = part(front, 0, 61, 64, 64);
+            var bottom = part(front, 0, 0, 64, 3);
+            boolean leftLow = front.rotateYClockwise().getDirection() == Direction.AxisDirection.NEGATIVE;
+            var left = leftLow ? part(front, 0, 0, 3, 64) : part(front, 61, 0, 64, 64);
+            var right = leftLow ? part(front, 61, 0, 64, 64) : part(front, 0, 0, 3, 64);
+            // Both jambs in one cell put the single leaf on the left of the swing side.
+            var leaves = new VoxelShape[]{VoxelShapes.empty(), leaf(front, leftLow, DoorSwing.WIDE),
+                    leaf(front, !leftLow, DoorSwing.WIDE), leaf(front, leftLow, DoorSwing.NARROW)};
+            var open = new Frame[ALL + 1];
             for (int mask = 0; mask <= ALL; mask++) {
                 var shape = VoxelShapes.union(
-                        (mask & LEFT) != 0 ? high : VoxelShapes.empty(),
-                        (mask & RIGHT) != 0 ? low : VoxelShapes.empty(),
+                        (mask & LEFT) != 0 ? left : VoxelShapes.empty(),
+                        (mask & RIGHT) != 0 ? right : VoxelShapes.empty(),
                         (mask & TOP) != 0 ? top : VoxelShapes.empty(),
                         (mask & BOTTOM) != 0 ? bottom : VoxelShapes.empty());
-                int jambs = mask & (LEFT | RIGHT);
-                frames[front.getHorizontal()][mask] = withLeaves(shape, outward[jambs], reach);
-                // Reversing a block swaps its local left and right, keeping the physical jamb fixed.
-                frames[front.getOpposite().getHorizontal()][reversed(mask)] =
-                        withLeaves(shape, inward[jambs], reach);
+                var leaf = leaves[mask & (LEFT | RIGHT)];
+                open[mask] = new Frame(shape, leaf.isEmpty() ? shape
+                        : VoxelShapes.combine(shape, leaf, BooleanBiFunction.OR));
             }
+            frames[front.getHorizontal()] = new DoorFrames(new Frame(slab, slab), open);
         }
         return frames;
-    }
-
-    private static Frame withLeaves(VoxelShape casing, VoxelShape leaves, VoxelShape reach) {
-        if (leaves.isEmpty()) return new Frame(casing, casing, casing);
-        var collision = VoxelShapes.combine(casing, leaves, BooleanBiFunction.OR);
-        var target = VoxelShapes.combine(leaves, reach, BooleanBiFunction.AND);
-        return new Frame(casing, collision, VoxelShapes.combine(casing, target, BooleanBiFunction.OR));
-    }
-
-    // The table uses the same physical jambs for either swing. On north/east
-    // facing cabinets LEFT is at high X/Z and RIGHT is at low X/Z.
-    private static VoxelShape[] leaves(Direction side) {
-        return new VoxelShape[]{
-                VoxelShapes.empty(), leaf(side, false, DoorSwing.WIDE), leaf(side, true, DoorSwing.WIDE),
-                // Both jambs in one cell put the single leaf on the left of the fixed front.
-                leaf(side, side == Direction.SOUTH || side == Direction.WEST, DoorSwing.NARROW)
-        };
     }
 
     private static VoxelShape leaf(Direction side, boolean low, DoorSwing swing) {
@@ -198,45 +184,51 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
         return shape;
     }
 
-    private static VoxelShape part(boolean ns, double x, double y, double z, double x2, double y2, double z2) {
-        return ns ? VoxelShapes.cuboid(x / 64, y / 64, z / 64, x2 / 64, y2 / 64, z2 / 64)
-                : VoxelShapes.cuboid(z / 64, y / 64, x / 64, z2 / 64, y2 / 64, x2 / 64);
+    // The closed case and every strip of its frame occupy the same front quarter.
+    private static VoxelShape part(Direction front, double x, double y, double x2, double y2) {
+        double z = front.getDirection() == Direction.AxisDirection.POSITIVE ? 1 - DoorSwing.DEPTH : 0;
+        double z2 = z + DoorSwing.DEPTH;
+        return front.getAxis() == Direction.Axis.Z
+                ? VoxelShapes.cuboid(x / 64, y / 64, z, x2 / 64, y2 / 64, z2)
+                : VoxelShapes.cuboid(z, y / 64, x / 64, z2, y2 / 64, x2 / 64);
     }
 
     private static Frame frame(BlockState state, BlockView world, BlockPos pos) {
+        DoorFrames frames = FRAMES[openingSide(state).getHorizontal()];
+        if (!state.get(OPEN)) return frames.closed;
         int mask = frameMask(state, world, pos);
         if (state.get(SWING_BACK)) mask = reversed(mask);
-        return FRAMES[openingSide(state).getHorizontal()][mask];
+        return frames.open[mask];
     }
 
     @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return state.get(OPEN) ? frame(state, world, pos).outline : VoxelShapes.fullCube();
+        return frame(state, world, pos).collision;
     }
 
     @Override
     public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return state.get(OPEN) ? frame(state, world, pos).collision : VoxelShapes.fullCube();
+        return frame(state, world, pos).collision;
     }
 
     @Override
     public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
-        return state.get(OPEN) ? frame(state, world, pos).casing : super.getCullingShape(state, world, pos);
+        return frame(state, world, pos).casing;
     }
 
     @Override
     public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
-        return state.get(OPEN);
+        return true;
     }
 
     @Override
     public int getOpacity(BlockState state, BlockView world, BlockPos pos) {
-        return state.get(OPEN) ? 0 : world.getMaxLightLevel();
+        return 0;
     }
 
     @Override
     public float getAmbientOcclusionLightLevel(BlockState state, BlockView world, BlockPos pos) {
-        return state.get(OPEN) ? 1.0f : 0.2f;
+        return 1.0f;
     }
 
     @Override
@@ -252,6 +244,7 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
     @Override
     public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
                               Hand hand, BlockHitResult hit) {
+        if (hit.getSide().getAxis().isVertical()) return ActionResult.PASS;
         if (player.isSneaking() && player.getStackInHand(hand).getItem() instanceof BlockItem) {
             return ActionResult.PASS;
         }
@@ -271,7 +264,7 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
         boolean loaded(BlockPos pos);
         BlockState state(BlockPos pos);
         boolean mayModify(BlockPos pos);
-        boolean occupied(BlockPos pos);
+        boolean occupied(Box closing);
         boolean set(BlockPos pos, BlockState state);
     }
 
@@ -281,8 +274,8 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
         public BlockState state(BlockPos pos) { return world.getBlockState(pos); }
         public boolean mayModify(BlockPos pos) { return world.canPlayerModifyAt(player, pos); }
 
-        public boolean occupied(BlockPos pos) {
-            return !world.getEntitiesByClass(LivingEntity.class, new Box(pos),
+        public boolean occupied(Box closing) {
+            return !world.getEntitiesByClass(LivingEntity.class, closing,
                     entity -> entity.isAlive() && !entity.isSpectator()).isEmpty();
         }
 
@@ -293,7 +286,9 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
 
     private record Cell(BlockPos pos, BlockState before) {
         BlockState after(boolean opening, Direction swing) {
-            return before.with(OPEN, opening).with(SWING_BACK, opening && before.get(FACING) != swing);
+            // Align any reversed cells from old saves when the panel settles shut.
+            return opening ? before.with(OPEN, true).with(SWING_BACK, before.get(FACING) != swing)
+                    : before.with(OPEN, false).with(FACING, swing).with(SWING_BACK, false);
         }
     }
 
@@ -319,7 +314,7 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
             // Old saves and pasted panels can mix facings. Pick a stable bottom
             // corner (Y, then Z, then X) regardless of which piece was clicked.
             if (cell.pos.compareTo(anchor.pos) < 0) anchor = cell;
-            if (!world.mayModify(cell.pos) || (!opening && world.occupied(cell.pos))) return false;
+            if (!world.mayModify(cell.pos)) return false;
             for (Direction side : plane) {
                 probe.set(cell.pos, side);
                 if (!world.inBounds(probe) || !seen.add(probe.asLong())) continue;
@@ -329,7 +324,31 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
             }
         }
 
-        Direction swing = anchor.before.get(FACING);
+        Direction swing = openingSide(anchor.before);
+        if (!opening) {
+            // All cells close against the same edge, even in a mixed panel.
+            Box closing = FRAMES[swing.getHorizontal()].closed.collision.getBoundingBox();
+            // The slab fills each cell horizontally along the panel and vertically.
+            // A solid rectangle needs just one entity query. Keep exact per-cell
+            // checks for irregular doors so occupants in gaps never block closure.
+            int x0 = pos.getX(), x1 = x0, z0 = pos.getZ(), z1 = z0;
+            int y0 = anchor.pos.getY(), y1 = y0;
+            for (Cell cell : panel) {
+                x0 = Math.min(x0, cell.pos.getX());
+                x1 = Math.max(x1, cell.pos.getX());
+                z0 = Math.min(z0, cell.pos.getZ());
+                z1 = Math.max(z1, cell.pos.getZ());
+                y1 = Math.max(y1, cell.pos.getY());
+            }
+            if ((long) (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) == panel.size()) {
+                if (world.occupied(new Box(x0 + closing.minX, y0 + closing.minY, z0 + closing.minZ,
+                        x1 + closing.maxX, y1 + closing.maxY, z1 + closing.maxZ))) return false;
+            } else {
+                for (Cell cell : panel) {
+                    if (world.occupied(closing.offset(cell.pos))) return false;
+                }
+            }
+        }
         for (int i = 0; i < panel.size(); i++) {
             Cell cell = panel.get(i);
             BlockState after = cell.after(opening, swing);

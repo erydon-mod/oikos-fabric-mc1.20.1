@@ -1,14 +1,20 @@
 package com.oliver.oikos;
 
+import com.oliver.oikos.client.DoorTargeting;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.fluid.FluidState;
 import net.minecraft.registry.Registries;
+import net.minecraft.util.ActionResult;
+import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.function.BooleanBiFunction;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.shape.VoxelShape;
@@ -71,10 +77,10 @@ class BookshelfDoorBlockTest {
             wall.blocks.put(ORIGIN.offset(front), closed);
             wall.blocks.put(ORIGIN.offset(front.getOpposite()), reversed);
             wall.blocks.put(ORIGIN.offset(side, 4).up(3), closed); // Diagonal contact only.
-            var before = Map.copyOf(wall.blocks);
             assertFalse(togglePanel(wall, ORIGIN.up()));
             var swing = reversed.get(FACING);
             for (var clicked : List.of(ORIGIN, tip)) {
+                var before = Map.copyOf(wall.blocks);
                 assertTrue(togglePanel(wall, clicked));
                 before.forEach((pos, state) -> {
                     var actual = wall.state(pos);
@@ -86,7 +92,7 @@ class BookshelfDoorBlockTest {
                     }
                 });
                 assertTrue(togglePanel(wall, anchor));
-                assertEquals(before, wall.blocks);
+                before.forEach((pos, state) -> assertSame(panel.containsKey(pos) ? reversed : state, wall.state(pos)));
             }
             assertEquals(4 * panel.size(), wall.writes);
         }
@@ -104,17 +110,41 @@ class BookshelfDoorBlockTest {
             wall.blocks.put(ORIGIN.up(), walnut.with(FACING, front.getOpposite()));
             wall.blocks.put(left, oak.with(FACING, front.rotateYClockwise()));
             wall.blocks.put(ORIGIN.offset(front), reversed);
-            assertSame(placed, alignPlacement(placed, wall, ORIGIN));
+            assertSame(placed, alignPlacement(placed, wall, ORIGIN, Direction.NORTH));
 
-            // Add neighbours in reverse priority. Only the facing is inherited from an open door.
+            // Add neighbours in reverse priority. An open door passes on the physical swing side.
             wall.blocks.put(right, reversed.with(OPEN, true).with(SWING_BACK, true));
-            assertSame(reversed, alignPlacement(placed, wall, ORIGIN));
+            assertSame(placed, alignPlacement(placed, wall, ORIGIN, Direction.NORTH));
+            wall.blocks.put(right, reversed.with(OPEN, true));
+            assertSame(reversed, alignPlacement(placed, wall, ORIGIN, Direction.NORTH));
             wall.blocks.put(left, placed);
-            assertSame(placed, alignPlacement(placed, wall, ORIGIN));
+            assertSame(placed, alignPlacement(placed, wall, ORIGIN, Direction.NORTH));
             wall.blocks.put(ORIGIN.up(), reversed);
-            assertSame(reversed, alignPlacement(placed, wall, ORIGIN));
+            assertSame(reversed, alignPlacement(placed, wall, ORIGIN, Direction.NORTH));
             wall.blocks.put(ORIGIN.down(), placed);
-            assertSame(placed, alignPlacement(placed, wall, ORIGIN));
+            assertSame(placed, alignPlacement(placed, wall, ORIGIN, Direction.NORTH));
+        }
+    }
+
+    @Test
+    void topAndUndersidePassUseAndStackOnTheClickedDoorEvenFromTheSide() {
+        for (Direction face : List.of(Direction.UP, Direction.DOWN)) {
+            for (Direction front : Direction.Type.HORIZONTAL) {
+                for (boolean open : List.of(false, true)) {
+                    var wall = new Wall();
+                    var door = oak.with(FACING, front).with(OPEN, open).with(SWING_BACK, open);
+                    var target = ORIGIN.offset(face);
+                    var placed = oak.with(FACING, front.rotateYClockwise());
+                    wall.blocks.put(ORIGIN, door);
+                    wall.blocks.put(target.offset(face), placed);
+                    var at = Vec3d.ofCenter(ORIGIN).offset(face, .5).offset(openingSide(door), .48);
+                    var hit = new BlockHitResult(at, face, ORIGIN, false);
+                    assertEquals(ActionResult.PASS, door.onUse(null, null, Hand.MAIN_HAND, hit));
+                    assertSame(oak.with(FACING, openingSide(door)), alignPlacement(placed, wall, target, face));
+                    wall.blocks.put(ORIGIN, walnut.with(FACING, front));
+                    assertSame(placed, alignPlacement(placed, wall, target, face));
+                }
+            }
         }
     }
 
@@ -126,10 +156,10 @@ class BookshelfDoorBlockTest {
             var wall = new Wall();
             var beside = ORIGIN.east();
             wall.blocks.put(ORIGIN, leather);
-            assertSame(tawed, alignPlacement(tawed, wall, beside));
+            assertSame(tawed, alignPlacement(tawed, wall, beside, Direction.NORTH));
             wall.blocks.put(beside, tawed);
-            assertSame(leather, alignPlacement(leather, wall, ORIGIN));
-            assertSame(tawed, alignPlacement(tawed.with(FACING, Direction.NORTH), wall, beside.up()));
+            assertSame(leather, alignPlacement(leather, wall, ORIGIN, Direction.NORTH));
+            assertSame(tawed, alignPlacement(tawed.with(FACING, Direction.NORTH), wall, beside.up(), Direction.NORTH));
             assertFalse(samePanel(leather, tawed));
 
             assertTrue(togglePanel(wall, beside));
@@ -158,7 +188,7 @@ class BookshelfDoorBlockTest {
             wall.blocks.put(ORIGIN.up(), open);
             assertTrue(togglePanel(wall, opening ? ORIGIN : ORIGIN.up()));
             assertSame(closed.with(OPEN, opening), wall.state(ORIGIN));
-            assertSame(open.with(OPEN, opening).with(SWING_BACK, opening), wall.state(ORIGIN.up()));
+            assertSame(opening ? open.with(SWING_BACK, true) : closed, wall.state(ORIGIN.up()));
         }
     }
 
@@ -196,20 +226,20 @@ class BookshelfDoorBlockTest {
         assertEquals(before, wall.blocks);
 
         wall.denied = null;
-        wall.occupied = end;
+        wall.occupant = new Box(end);
         assertTrue(togglePanel(wall, ORIGIN.east()));
         var opened = Map.copyOf(wall.blocks);
         assertTrue(opened.values().stream().allMatch(s -> isOpen(s) && openingSide(s) == Direction.NORTH));
         assertFalse(togglePanel(wall, ORIGIN));
         assertEquals(opened, wall.blocks);
         assertEquals(5, wall.writes);
-        wall.occupied = null;
+        wall.occupant = null;
         wall.failWrite = end;
         assertFalse(togglePanel(wall, ORIGIN));
         assertEquals(opened, wall.blocks, "a failed write must roll the other cells back");
         wall.failWrite = null;
         assertTrue(togglePanel(wall, end));
-        assertEquals(before, wall.blocks);
+        before.keySet().forEach(pos -> assertSame(door, wall.state(pos)));
         // A failure half-way through opening must also restore any pre-existing mixed swing.
         wall.blocks.put(ORIGIN.east(), door.with(FACING, Direction.SOUTH).with(OPEN, true));
         var mixed = Map.copyOf(wall.blocks);
@@ -255,21 +285,65 @@ class BookshelfDoorBlockTest {
             }
             // The free jamb stays reachable from either side after the pull swings away.
             var jamb = center.offset(front.rotateYCounterclockwise(), 30.5 / 64.0);
-            wall.occupied = ORIGIN.offset(front); // Outside the opening, close to the leaf.
+            wall.occupant = new Box(ORIGIN.offset(front)); // Outside the opening, close to the leaf.
             for (var side : List.of(front.getOpposite(), front)) {
                 if (side == front) assertTrue(togglePanel(wall, ORIGIN.up()));
                 assertSame(lower, wall.state(ORIGIN));
-                assertSame(upper, wall.state(ORIGIN.up()));
+                assertSame(side == front ? lower : upper, wall.state(ORIGIN.up()));
                 var target = wall.state(ORIGIN).getOutlineShape(wall, ORIGIN).raycast(
                         jamb.offset(side, 1), jamb.offset(side.getOpposite(), 1), ORIGIN);
                 assertNotNull(target);
                 assertEquals(side, target.getSide());
                 assertTrue(togglePanel(wall, target.getBlockPos()));
                 assertSame(closed, wall.state(ORIGIN));
-                assertSame(closed.with(FACING, front.getOpposite()), wall.state(ORIGIN.up()));
+                assertSame(closed, wall.state(ORIGIN.up()));
             }
             assertSame(Blocks.STONE.getDefaultState(), wall.state(beside));
             assertEquals(8, wall.writes);
+        }
+    }
+
+    @Test
+    void aPlayerCanTurnBothWaysAndCloseTheDoorFromTheRearPassage() {
+        for (String name : BookshelfBlockTest.SHELVES) {
+            for (Direction front : Direction.Type.HORIZONTAL) {
+                for (int width : List.of(1, 2, 3)) {
+                    var wall = new Wall();
+                    var door = state(name + "_door").with(FACING, front);
+                    var along = front.getAxis() == Direction.Axis.Z ? Direction.EAST : Direction.SOUTH;
+                    var last = ORIGIN.offset(along, width - 1);
+                    for (int col = 0; col < width; col++) {
+                        var at = ORIGIN.offset(along, col);
+                        wall.blocks.put(at, door);
+                        wall.blocks.put(at.up(), door.with(FACING, front.getOpposite()));
+                    }
+                    assertTrue(togglePanel(wall, last.up()));
+                    // A player in the middle of the 3/4-block gap has 0.075 blocks of clearance.
+                    var feet = Vec3d.ofBottomCenter(last).offset(front, -DoorSwing.DEPTH / 2);
+                    var player = Box.of(feet.add(0, 1.8f / 2, 0), .6f, 1.8f, .6f);
+                    assertSidePassage(wall, player, along, width);
+
+                    var opened = Map.copyOf(wall.blocks);
+                    wall.occupant = player.offset(.08 * front.getOffsetX(), 0, .08 * front.getOffsetZ());
+                    assertFalse(togglePanel(wall, ORIGIN));
+                    assertEquals(opened, wall.blocks);
+                    wall.occupant = player;
+                    assertTrue(togglePanel(wall, last.up()));
+                    wall.blocks.values().forEach(closed -> assertSame(door, closed));
+                    assertSidePassage(wall, player, along, width);
+                }
+            }
+        }
+    }
+
+    private static void assertSidePassage(Wall wall, Box player, Direction along, int width) {
+        for (var side : List.of(along, along.getOpposite())) {
+            var sweep = player.stretch(width * side.getOffsetX(), 0, width * side.getOffsetZ());
+            wall.blocks.forEach((pos, cell) -> {
+                var local = sweep.offset(-pos.getX(), -pos.getY(), -pos.getZ());
+                assertFalse(VoxelShapes.matchesAnywhere(cell.getCollisionShape(wall, pos),
+                        VoxelShapes.cuboid(local), BooleanBiFunction.AND), cell::toString);
+            });
         }
     }
 
@@ -298,10 +372,15 @@ class BookshelfDoorBlockTest {
                     var outline = open.getOutlineShape(wall, ORIGIN);
                     var culling = open.getCullingShape(wall, ORIGIN);
                     var axis = front.getAxis();
+                    var rear = VoxelShapes.cuboid(new Box(0, 0, 0, 1, 1, 1).shrink(
+                            outward.getOffsetX() * DoorSwing.DEPTH, 0, outward.getOffsetZ() * DoorSwing.DEPTH));
+                    for (var geometry : List.of(shape, outline, culling)) {
+                        assertFalse(VoxelShapes.matchesAnywhere(geometry, rear, BooleanBiFunction.AND));
+                    }
                     for (var dimension : Direction.Axis.values()) {
                         assertTrue(culling.getMin(dimension) >= 0 && culling.getMax(dimension) <= 1);
-                        assertTrue(outline.getMin(dimension) >= -.5 && outline.getMax(dimension) <= 1.5);
                     }
+                    assertSame(shape, outline);
                     boolean leaves = (mask & (LEFT | RIGHT)) != 0;
                     for (var geometry : List.of(shape, outline)) {
                         assertEquals(leaves && outward.getDirection() == Direction.AxisDirection.NEGATIVE,
@@ -321,7 +400,6 @@ class BookshelfDoorBlockTest {
                         boolean present = single ? jamb == outward.rotateYClockwise()
                                 : (mask & (jamb == left ? LEFT : RIGHT)) != 0;
                         for (double fraction : new double[]{.5, .96}) {
-                            // Tips are physical but beyond the server's allowed interaction bounds.
                             double s = swing.width * fraction, t = DoorSwing.DEPTH / 2;
                             double projection = swing.sin * s + swing.cos * t;
                             var point = Vec3d.ofCenter(ORIGIN)
@@ -330,13 +408,146 @@ class BookshelfDoorBlockTest {
                             var from = point.offset(outward, .01);
                             var to = point.offset(outward.getOpposite(), .01);
                             assertEquals(present, shape.raycast(from, to, ORIGIN) != null);
-                            assertEquals(present && projection < .5, outline.raycast(from, to, ORIGIN) != null);
+                            assertEquals(present, outline.raycast(from, to, ORIGIN) != null);
                             assertNull(culling.raycast(from, to, ORIGIN));
                         }
                     }
                 }
             }
         }
+    }
+
+    @Test
+    void aRectangularDoorChecksOneClosingSlabButNeverFillsAHoleInThePanel() {
+        for (var front : Direction.Type.HORIZONTAL) {
+            var wall = new Wall();
+            var along = front.rotateYClockwise();
+            var center = ORIGIN.offset(along).up();
+            for (int i = 0; i < 3; i++) {
+                for (int y = 0; y < 3; y++) {
+                    wall.blocks.put(ORIGIN.offset(along, i).up(y), oak.with(FACING, front).with(OPEN, true));
+                }
+            }
+            wall.occupant = Box.of(Vec3d.ofCenter(center).offset(front, .4), .1, .1, .1);
+            assertFalse(togglePanel(wall, center.up()));
+            assertEquals(1, wall.checks);
+            assertEquals(0, wall.writes);
+            wall.blocks.remove(center);
+            wall.checks = 0;
+            assertTrue(togglePanel(wall, center.up()));
+            assertEquals(8, wall.checks);
+            assertEquals(8, wall.writes);
+        }
+    }
+
+    @Test
+    void targetingReusesEmptyCellsOnlyAlongOneRayAndRetainsInsideHits() {
+        for (var front : Direction.Type.HORIZONTAL) {
+            var wall = new Wall();
+            var eye = Vec3d.ofCenter(ORIGIN);
+            var end = eye.offset(front, 5);
+            var miss = pickThroughAir(wall, eye, end, front);
+            assertEquals(end, miss.getPos());
+            // First 3x3 ring costs eight, the next four and then three
+            // per step. Cell coordinates cross a chunk boundary here.
+            assertTrue(wall.reads <= 24, () -> "redundant probes: " + wall.reads);
+            var open = oak.with(FACING, front).with(OPEN, true);
+            wall.blocks.put(ORIGIN, open);
+            // Start inside the projecting single-width door. Both the
+            // vanilla shape and the cached representation must agree.
+            var from = eye.offset(front, .9).offset(front.rotateYClockwise(), .55);
+            var to = from.offset(front, 2);
+            var expected = open.getOutlineShape(wall, ORIGIN).raycast(from, to, ORIGIN);
+            assertNotNull(expected);
+            assertTrue(expected.isInsideBlock());
+            var hit = pickThroughAir(wall, from, to, front);
+            assertEquals(expected.getPos(), hit.getPos());
+            assertEquals(expected.getSide(), hit.getSide());
+            assertEquals(ORIGIN, hit.getBlockPos());
+            assertTrue(hit.isInsideBlock());
+        }
+    }
+
+    @Test
+    void raysParallelToTheWallPickEitherFaceFromHingeToPullAndUseTheOwningJamb() {
+        for (Direction front : Direction.Type.HORIZONTAL) {
+            for (boolean back : List.of(false, true)) {
+                var open = oak.with(FACING, front).with(OPEN, true).with(SWING_BACK, back);
+                var outward = openingSide(open);
+                var left = outward.rotateYClockwise();
+                for (int sides : List.of(LEFT, RIGHT, LEFT | RIGHT)) {
+                    var wall = new Wall();
+                    wall.blocks.put(ORIGIN, open);
+                    var jamb = (sides & LEFT) != 0 ? left : left.getOpposite();
+                    boolean single = sides == (LEFT | RIGHT);
+                    if (!single) wall.blocks.put(ORIGIN.offset(jamb.getOpposite()), open);
+                    var swing = single ? DoorSwing.NARROW : DoorSwing.WIDE;
+                    for (double fraction : new double[]{.05, .5, .98}) {
+                        double s = swing.width * fraction, t = DoorSwing.DEPTH / 2;
+                        var point = Vec3d.ofCenter(ORIGIN)
+                                .offset(jamb, .5 - (3 / 64.0 + swing.cos * s - swing.sin * t))
+                                .offset(outward, .5 + swing.sin * s + swing.cos * t);
+                        for (Direction view : List.of(jamb, jamb.getOpposite())) {
+                            var eye = point.offset(view, -.48);
+                            var hit = pickThroughAir(wall, eye, point.offset(view, .48), view);
+                            assertEquals(HitResult.Type.BLOCK, hit.getType());
+                            assertEquals(ORIGIN, hit.getBlockPos());
+                            assertEquals(view.getOpposite(), hit.getSide());
+                            var exact = open.getOutlineShape(wall, ORIGIN).raycast(eye, point, ORIGIN);
+                            assertNotNull(exact);
+                            assertEquals(exact.getPos(), hit.getPos());
+
+                            var use = DoorTargeting.interactionHit(wall, hit);
+                            assertEquals(ORIGIN, use.getBlockPos());
+                            assertEquals(hit.getSide(), use.getSide());
+                            assertEquals(Vec3d.ofCenter(ORIGIN).offset(outward, .5).offset(jamb, .5 - 1.5 / 64),
+                                    use.getPos());
+                            assertSame(use, DoorTargeting.interactionHit(wall, use));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void diagonalTipCanBePickedButNeverThroughANearerWall() {
+        for (Direction front : Direction.Type.HORIZONTAL) {
+            var wall = new Wall();
+            var door = walnut.with(FACING, front).with(OPEN, true);
+            wall.blocks.put(ORIGIN, door);
+            var jamb = front.rotateYClockwise();
+            var center = Vec3d.ofCenter(ORIGIN);
+            // Neither the owner nor the cell directly in front of it is crossed.
+            var eye = center.offset(jamb, .60).offset(front, 2.25);
+            var end = eye.offset(front, -1.5);
+            var tip = pickThroughAir(wall, eye, end, front.getOpposite());
+            assertEquals(ORIGIN, tip.getBlockPos());
+            assertEquals(front, tip.getSide());
+            assertEquals(1.75 - DoorSwing.NARROW.width, eye.distanceTo(tip.getPos()), 1e-7);
+
+            var stop = eye.offset(front, -.5);
+            var wallHit = new BlockHitResult(stop, front, BlockPos.ofFloored(stop), false);
+            assertSame(wallHit, DoorTargeting.pick(wall, eye, wallHit, null));
+            assertSame(wallHit, DoorTargeting.interactionHit(wall, wallHit));
+            assertEquals(HitResult.Type.MISS, pickThroughAir(wall, eye, stop, front.getOpposite()).getType());
+
+            // From behind, vanilla can test the owner before the obstructing block.
+            var stone = ORIGIN.offset(front);
+            wall.blocks.put(stone, Blocks.STONE.getDefaultState());
+            var behind = center.offset(jamb, .3);
+            var through = center.offset(jamb, .58).offset(front, 1.45);
+            var leaf = door.getOutlineShape(wall, ORIGIN).raycast(behind, through, ORIGIN);
+            assertNotNull(leaf);
+            var blocked = DoorTargeting.pick(wall, behind, leaf, null);
+            assertEquals(stone, blocked.getBlockPos());
+            assertEquals(front.getOpposite(), blocked.getSide());
+        }
+    }
+
+    private static BlockHitResult pickThroughAir(Wall wall, Vec3d eye, Vec3d end, Direction view) {
+        var miss = BlockHitResult.createMissed(end, view, BlockPos.ofFloored(end));
+        return DoorTargeting.pick(wall, eye, miss, null);
     }
 
     @Test
@@ -347,9 +558,20 @@ class BookshelfDoorBlockTest {
             var wall = new Wall();
             wall.blocks.put(ORIGIN, closed);
             var center = Vec3d.ofCenter(ORIGIN);
-            assertTrue(Block.isShapeFullCube(closed.getCollisionShape(wall, ORIGIN)));
-            assertTrue(closed.isSolidBlock(wall, ORIGIN));
-            assertEquals(15, closed.getOpacity(wall, ORIGIN));
+            assertTrue(Block.isShapeFullCube(ordinary.getCollisionShape(wall, ORIGIN)));
+            assertFalse(closed.isSolidBlock(wall, ORIGIN));
+            assertFalse(closed.shouldSuffocate(wall, ORIGIN));
+            assertFalse(closed.shouldBlockVision(wall, ORIGIN));
+            assertTrue(closed.isTransparent(wall, ORIGIN));
+            assertEquals(0, closed.getOpacity(wall, ORIGIN));
+            var slab = new Box(0, 0, 0, 1, 1, 1).shrink(
+                    -front.getOffsetX() * .75, 0, -front.getOffsetZ() * .75);
+            for (var cell : List.of(closed, closed.with(SWING_BACK, true))) {
+                assertEquals(front, openingSide(cell));
+                assertEquals(List.of(slab), cell.getCollisionShape(wall, ORIGIN).getBoundingBoxes());
+                assertEquals(List.of(slab), cell.getOutlineShape(wall, ORIGIN).getBoundingBoxes());
+                assertEquals(List.of(slab), cell.getCullingShape(wall, ORIGIN).getBoundingBoxes());
+            }
             checkRays(closed.getOutlineShape(wall, ORIGIN), front, center, true);
 
             var ends = Map.of(LEFT, front.rotateYClockwise(), RIGHT, front.rotateYCounterclockwise(),
@@ -400,18 +622,22 @@ class BookshelfDoorBlockTest {
     /** In-memory block and permission queries. The production code performs the entire traversal. */
     private static final class Wall implements PanelAccess, BlockView {
         final Map<BlockPos, BlockState> blocks = new HashMap<>();
-        BlockPos unloaded, denied, occupied, failWrite;
-        int writes;
+        BlockPos unloaded, denied, failWrite;
+        Box occupant;
+        int writes, reads, checks;
 
         public int getBottomY() { return -64; }
         public int getHeight() { return 384; }
         public BlockEntity getBlockEntity(BlockPos pos) { return null; }
         public FluidState getFluidState(BlockPos pos) { return state(pos).getFluidState(); }
-        public BlockState getBlockState(BlockPos pos) { return state(pos); }
+        public BlockState getBlockState(BlockPos pos) { reads++; return state(pos); }
         public boolean inBounds(BlockPos pos) { return !isOutOfHeightLimit(pos); }
         public boolean loaded(BlockPos pos) { return !pos.equals(unloaded); }
         public boolean mayModify(BlockPos pos) { return !pos.equals(denied); }
-        public boolean occupied(BlockPos pos) { return pos.equals(occupied); }
+        public boolean occupied(Box closing) {
+            checks++;
+            return occupant != null && closing.intersects(occupant);
+        }
 
         public BlockState state(BlockPos pos) {
             assertTrue(inBounds(pos) && loaded(pos), pos::toString);

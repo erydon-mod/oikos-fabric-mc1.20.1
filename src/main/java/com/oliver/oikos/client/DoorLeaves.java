@@ -9,18 +9,46 @@ import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.texture.Sprite;
+import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 import static com.oliver.oikos.BookshelfDoorBlock.*;
 
 /** Reuse the shelf's banks. Size the boards in their own texture space, then
- * swing the finished meshes into the room once per chunk rebuild. */
+ * reuse the transformed rows across chunk rebuilds. */
 final class DoorLeaves {
     private static final float RIM = 3 / 64f;
     private final Casework casework;
+    private final Rows rows;
+
+    // A book row has no join-dependent cull faces or wood tiles. Transform
+    // each pose once per atlas and share it between both timbers. No world
+    // or position enters the key. Unused rows and poses cost nothing.
+    static final class Rows {
+        private record Pose(Mesh row, DoorSwing size, Direction opening, boolean left) {}
+        private final ConcurrentHashMap<Pose, Mesh> poses = new ConcurrentHashMap<>();
+        private final Renderer renderer;
+
+        Rows(Renderer renderer) {
+            this.renderer = renderer;
+        }
+
+        Mesh posed(Mesh row, DoorSwing size, Direction opening, boolean left) {
+            return poses.computeIfAbsent(new Pose(row, size, opening, left), this::bake);
+        }
+
+        private Mesh bake(Pose pose) {
+            var builder = renderer.meshBuilder();
+            var transform = new Hinge(builder.getEmitter(), pose.size, pose.opening, pose.left, 0, true);
+            pose.row.forEach(transform);
+            return builder.build();
+        }
+    }
     private final BookshelfModel.Bank north, south;
 
     record Casework(BookshelfModel.Panels[] narrow, BookshelfModel.Panels[] wide, Mesh leftPull, Mesh rightPull) {
@@ -34,10 +62,11 @@ final class DoorLeaves {
 
     DoorLeaves(BakedModel shelf, Renderer renderer, Sprite[] tiles,
                BookshelfModel.Bank northBooks, BookshelfModel.Bank southBooks, BakedModel handle) {
-        this(Casework.bake(shelf, renderer, tiles, BookshelfModel.bakePull(handle, renderer)), northBooks, southBooks);
+        this(Casework.bake(shelf, renderer, tiles, BookshelfModel.bakePull(handle, renderer)), northBooks, southBooks, new Rows(renderer));
     }
 
-    DoorLeaves(Casework casework, BookshelfModel.Bank northBooks, BookshelfModel.Bank southBooks) {
+    DoorLeaves(Casework casework, BookshelfModel.Bank northBooks, BookshelfModel.Bank southBooks, Rows rows) {
+        this.rows = rows;
         this.casework = casework;
         north = northBooks;
         south = southBooks;
@@ -60,13 +89,35 @@ final class DoorLeaves {
         return builder.build();
     }
 
+    private static int jambs(BlockState state, int mask) {
+        return (state.get(SWING_BACK) ? reversed(mask) : mask) & (LEFT | RIGHT);
+    }
+
+    // The cached mesh is in the final pose. Undo its rotation around the
+    // same physical jamb as the collision geometry, including reversed cells.
+    static void pose(MatrixStack matrices, BlockState open, int mask, float progress) {
+        int sides = jambs(open, mask);
+        if (sides == 0 || progress >= 1) return;
+        Direction front = BookshelfDoorBlock.openingSide(open);
+        int sign = (sides & LEFT) != 0 ? 1 : -1;
+        var size = sides == (LEFT | RIGHT) ? DoorSwing.NARROW : DoorSwing.WIDE;
+        float nx = front.getOffsetX(), nz = front.getOffsetZ();
+        float x = .5f + .5f * nx + sign * nz * (RIM - .5f);
+        float z = .5f + .5f * nz - sign * nx * (RIM - .5f);
+        float remaining = 1 - progress;
+        // A closed shelf is flush to the front of the block. The hinge
+        // advances by one leaf thickness as the quarter-depth case swings.
+        double recess = DoorSwing.DEPTH * remaining;
+        matrices.translate(x - nx * recess, 0, z - nz * recess);
+        matrices.multiply(RotationAxis.POSITIVE_Y.rotation(sign * remaining * (float) Math.acos(size.cos)));
+        matrices.translate(-x, 0, -z);
+    }
+
     void emit(QuadEmitter out, BlockState state, BlockPos pos, int mask) {
-        int sides = mask & (LEFT | RIGHT);
+        int sides = jambs(state, mask);
         if (sides == 0) return;
-        Direction facing = state.get(FACING);
         Direction opening = BookshelfDoorBlock.openingSide(state);
-        boolean reversed = opening != facing;
-        if (reversed) sides = ((sides & LEFT) << 1) | ((sides & RIGHT) >> 1);
+        boolean reversed = state.get(SWING_BACK);
         int x = pos.getX(), y = pos.getY(), z = pos.getZ();
         var pair = Synapheia.books(x, y, z);
         int phase = Synapheia.rowPhase(x, y, z);
@@ -77,7 +128,7 @@ final class DoorLeaves {
 
     private void leaf(QuadEmitter out, BlockPos pos, Direction opening, int mask, DoorSwing size,
                       boolean left, Synapheia.BookPair pair, int phase, boolean reversed) {
-        var transform = new Hinge(out, size, opening, left, mask);
+        var transform = new Hinge(out, size, opening, left, mask, false);
         int joins = ~mask & (TOP | BOTTOM);
         for (var panels : size == DoorSwing.NARROW ? casework.narrow : casework.wide) {
             Direction face = switch (panels.face()) {
@@ -92,15 +143,16 @@ final class DoorLeaves {
         }
         boolean lower = (joins & BOTTOM) != 0;
         if (!lower) (left ? casework.leftPull : casework.rightPull).forEach(transform);
-        transform.books = true;
-        rows(north, reversed ? pair.back() : pair.front(), phase, lower, transform);
-        rows(south, reversed ? pair.front() : pair.back(), phase, lower, transform);
+        books(out, north, reversed ? pair.back() : pair.front(), phase, lower, size, opening, left);
+        books(out, south, reversed ? pair.front() : pair.back(), phase, lower, size, opening, left);
     }
 
-    private static void rows(BookshelfModel.Bank bank, int index, int phase, boolean lower, Hinge transform) {
-        bank.books()[index].upper().forEach(transform);
+    private void books(QuadEmitter out, BookshelfModel.Bank bank, int index, int phase, boolean lower,
+                       DoorSwing size, Direction opening, boolean left) {
+        Mesh upper = bank.books()[index].upper();
         Mesh base = bank.books()[Synapheia.lowerRow(index, phase)].bottom(lower);
-        base.forEach(transform);
+        rows.posed(upper, size, opening, left).outputTo(out);
+        rows.posed(base, size, opening, left).outputTo(out);
     }
 
     /** Rigid rotation of the finished leaf. No per-vertex allocation or atlas lookup. */
@@ -108,9 +160,10 @@ final class DoorLeaves {
         private final QuadEmitter out;
         private final int mask;
         private final float ox, oz, xx, xz, zx, zz, bookScale;
-        private boolean books;
+        private final boolean books;
 
-        Hinge(QuadEmitter out, DoorSwing size, Direction opening, boolean left, int mask) {
+        Hinge(QuadEmitter out, DoorSwing size, Direction opening, boolean left, int mask, boolean books) {
+            this.books = books;
             this.out = out;
             this.mask = mask;
             float dir = left ? -1 : 1;

@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    "oikos:walnut_georgian_panelling",
+    "oikos:oak_georgian_panelling",
+    "oikos:walnut_georgian_cabinet",
+    "oikos:oak_georgian_cabinet",
+    "oikos:walnut_georgian_chair",
+    "oikos:oak_georgian_chair",
+    "oikos:walnut_georgian_table",
+    "oikos:oak_georgian_table"
+  ]
+}

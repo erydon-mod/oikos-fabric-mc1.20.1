@@ -5,6 +5,7 @@ import com.oliver.oikos.BookshelfDoorBlock;
 import com.oliver.oikos.Oikos;
 import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
 import net.fabricmc.fabric.api.renderer.v1.model.ModelHelper;
+import net.fabricmc.fabric.api.renderer.v1.model.SpriteFinder;
 import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
 import net.minecraft.Bootstrap;
@@ -122,6 +123,30 @@ class BookshelfPreviewTest {
             }
             test.accept(sprites);
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(Binding.class)
+    void streamedBookQuadsMatchThePackedMeshAndRespectCulling(Binding collection) {
+        withAtlas(sprites -> {
+            var row = banks(collection, sprites).get(Direction.NORTH).books()[1].upper();
+            var expected = new ArrayList<BakedQuad>();
+            var finder = (SpriteFinder) Proxy.newProxyInstance(getClass().getClassLoader(),
+                    new Class<?>[]{SpriteFinder.class}, (proxy, method, args) -> sprites[collection.slot((QuadView) args[0])]);
+            row.forEach(q -> expected.add(q.toBakedQuad(finder.find(q))));
+            var terrain = new SodiumTerrain(null, BlockPos.ORIGIN, new SodiumTerrain.Scratch());
+            var actual = new SodiumTerrain.Quads(terrain, 64);
+            var out = new SodiumTerrain.ShelfEmitter(finder, actual, 1 << Direction.UP.getId());
+            row.outputTo(out);
+            row.forEach(q -> out.copyFrom(q).cullFace(Direction.UP).emit());
+            assertFalse(expected.isEmpty());
+            assertEquals(expected.size(), actual.size());
+            for (int i = 0; i < expected.size(); ++i) {
+                assertSame(expected.get(i).getSprite(), actual.get(i).getSprite());
+                assertEquals(expected.get(i).getFace(), actual.get(i).getFace());
+                assertArrayEquals(expected.get(i).getVertexData(), actual.get(i).getVertexData());
+            }
+        });
     }
 
     @ParameterizedTest

@@ -25,6 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -46,10 +47,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Test the shipped assets with Minecraft's model parser and quad baker, without a client or GPU. */
 class BookshelfModelTest {
+    // NativeImage ABGR for ERYDON's Bronze Gloss LabPBR map, including non-emissive alpha.
+    private static final int POLISHED_METAL = 0xff00ffff;
+
     // NativeImage stores the diffuse gold colour in ABGR order.
     private enum Binding {
-        LEATHER("leather", 12, 68, 0xff57aede),
-        ALUM_TAWED("alum_tawed", 24, 69, 0xff338bc1);
+        LEATHER("leather", 12, 68, 0xff1da0e5),
+        ALUM_TAWED("alum_tawed", 24, 69, 0xff1da0e5);
 
         final String id;
         final int count, maxQuads, gold;
@@ -69,6 +73,54 @@ class BookshelfModelTest {
     private static Stream<Arguments> shelves() {
         return Stream.of(Binding.values()).flatMap(binding ->
                 Stream.of("walnut", "oak").map(wood -> Arguments.of(wood, binding)));
+    }
+
+    @Test
+    void panelItemsResolveEachNamedProfileAndWood() {
+        for (String wood : Oikos.WOODS) {
+            for (String style : List.of("modern", "gothic", "georgian")) {
+                String panel = wood + "_" + style + "_panelling";
+                var block = new Identifier("oikos", "block/" + panel);
+                var item = load(new Identifier("oikos", "item/" + panel));
+                assertTrue(item.getModelDependencies().contains(block));
+                assertTrue(load(block).getModelDependencies().contains(new Identifier("oikos", "block/panelling/" + style)));
+                assertFalse(item.getElements().isEmpty());
+                assertEquals(new Identifier("oikos", "block/" + wood + "/0"),
+                        item.resolveSprite("particle").getTextureId());
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"klismos", "thronos", "georgian", "gothic", "shell"})
+    void chairFallbackUsesTheMatchingWoodAndFacesThePlacer(String design) throws IOException {
+        for (String wood : Oikos.WOODS) {
+            String chair = wood + "_" + design + "_chair";
+            var block = new Identifier("oikos", "block/" + chair);
+            var tile = Set.of(new Identifier("oikos", "block/" + wood + "/0"));
+            var item = load(new Identifier("oikos", "item/" + chair));
+            assertTrue(item.getModelDependencies().contains(block));
+            assertEquals(tile, bake(item, ModelRotation.X0_Y0));
+            try (var reader = reader("/assets/oikos/blockstates/" + chair + ".json")) {
+                var states = ModelVariantMap.fromJson(new ModelVariantMap.DeserializationContext(), reader);
+                assertEquals(16, states.getVariantMap().size());
+                for (String half : java.util.List.of("lower", "upper")) {
+                    for (boolean tucked : new boolean[]{true, false}) {
+                        String suffix = tucked ? "_tucked" : "";
+                        var part = new Identifier("oikos", "block/" + chair + "_" + half + suffix);
+                        for (Direction front : Direction.Type.HORIZONTAL) {
+                            String key = "facing=" + front.asString() + ",half=" + half + ",tucked=" + tucked;
+                            var variants = states.getVariant(key).getVariants();
+                            assertEquals(1, variants.size());
+                            var variant = variants.get(0);
+                            assertEquals(part, variant.getLocation());
+                            assertEquals(front, Direction.transform(variant.getRotation().getMatrix(), Direction.NORTH));
+                            assertEquals(tile, bake(load(part), variant));
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private final Map<Identifier, JsonUnbakedModel> models = new HashMap<>();
@@ -110,6 +162,7 @@ class BookshelfModelTest {
         var item = load(new Identifier("oikos", "item/" + block));
         var parent = new Identifier("oikos", "block/" + binding.id + "_bookshelf" + (door ? "_door" : "") + "_inventory");
         assertTrue(item.getModelDependencies().contains(parent), block);
+        if (door) assertTrue(item.getElements().stream().allMatch(e -> e.from.z >= 6 && e.to.z <= 10));
         assertTrue(item.getElements().stream().flatMap(e -> e.faces.values().stream())
                 .allMatch(face -> face.tintIndex == -1), "inventory contains a removable-panel marker");
         for (Direction side : List.of(Direction.NORTH, Direction.SOUTH)) {
@@ -128,7 +181,7 @@ class BookshelfModelTest {
 
     @ParameterizedTest
     @MethodSource("shelves")
-    void doorStatesReuseTheClosedShelfAndBakeTheOpenFrameAndInventory(String wood, Binding binding) throws IOException {
+    void doorStatesBakeShallowCasesAndRotateReversedOpenFrames(String wood, Binding binding) throws IOException {
         String shelf = wood + "_" + binding.id + "_bookshelf";
         var tile = new Identifier("oikos", "block/" + wood + "/0");
         var pull = new Identifier("oikos", "block/door_pull");
@@ -138,14 +191,22 @@ class BookshelfModelTest {
             for (Direction facing : Direction.Type.HORIZONTAL) {
                 for (boolean open : List.of(false, true)) {
                     String key = "facing=" + facing.asString() + ",open=" + open;
-                    var variants = states.getVariant(key + ",swing_back=false").getVariants();
-                    assertEquals(variants, states.getVariant(key + ",swing_back=true").getVariants());
-                    assertEquals(1, variants.size());
-                    var variant = variants.get(0);
-                    assertEquals(new Identifier("oikos", "block/" + shelf + (open ? "_door_open" : "")),
-                            variant.getLocation());
-                    assertEquals(facing, Direction.transform(variant.getRotation().getMatrix(), Direction.NORTH));
-                    assertEquals(Set.of(tile), bake(load(variant.getLocation()), variant));
+                    for (boolean back : List.of(false, true)) {
+                        var variants = states.getVariant(key + ",swing_back=" + back).getVariants();
+                        assertEquals(1, variants.size());
+                        var variant = variants.get(0);
+                        assertEquals(new Identifier("oikos", "block/" + shelf + (open ? "_door_open" : "_door")),
+                                variant.getLocation());
+                        assertEquals(open && back ? facing.getOpposite() : facing,
+                                Direction.transform(variant.getRotation().getMatrix(), Direction.NORTH));
+                        var model = load(variant.getLocation());
+                        assertEquals(Set.of(tile), bake(model, variant));
+                        for (var element : model.getElements()) {
+                            assertTrue(element.from.z >= 0 && element.to.z <= 4);
+                            assertTrue(element.faces.values().stream().noneMatch(f -> f.cullFace == Direction.SOUTH),
+                                    "a solid wall behind the passage must not hide the rear face");
+                        }
+                    }
                 }
             }
         }
@@ -153,10 +214,15 @@ class BookshelfModelTest {
         var inventory = bake(original, ModelRotation.X0_Y0);
         assertTrue(inventory.add(pull));
         assertEquals(inventory, checkInventory(shelf + "_door", binding, true));
-        for (int pixel : checkMaterials(pull).specular) {
-            assertEquals(255, pixel >>> 8 & 255);
-            assertEquals(183, pixel & 255);
+    }
+
+    @Test
+    void hiddenDoorPullUsesFlatCabinetBrassAndGlossyMetal() {
+        var pull = new Identifier("oikos", "block/door_pull");
+        try (var colour = image(pull)) {
+            for (int pixel : colour.copyPixelsRgba()) assertEquals(0xff1da0e5, pixel);
         }
+        for (int pixel : checkMaterials(pull).specular) assertEquals(POLISHED_METAL, pixel);
     }
 
     private static void checkCabinet(JsonUnbakedModel model) {
@@ -224,13 +290,27 @@ class BookshelfModelTest {
                         }
                         assertFalse(filter.test(new Identifier("oikos", "block/" + dir + "/trim_s")));
                     });
-                    assertFalse(filter.test(new Identifier("oikos", "block/door_pull")));
-                    assertTrue(filter.test(new Identifier("oikos", "block/door_pull_s")));
-                    assertTrue(filter.test(new Identifier("oikos", "block/door_pull_n")));
+                    for (String path : List.of("cabinet/palette", "cabinet/brass", "door_pull", "chair/gilt")) {
+                        var id = new Identifier("oikos", "block/" + path);
+                        assertFalse(filter.test(id));
+                        assertTrue(filter.test(id.withSuffixedPath("_s")));
+                        assertTrue(filter.test(id.withSuffixedPath("_n")));
+                    }
                     assertFalse(filter.test(new Identifier("erydon", "block/walnut/0_s")));
                 }
             });
         }
+    }
+
+    @Test
+    void thronosUsesFlatGoldLeafAndGlossyMetalWithoutEmission() {
+        var id = new Identifier("oikos", "block/chair/gilt");
+        try (var leaf = image(id)) {
+            for (int pixel : leaf.copyPixelsRgba()) assertEquals(Binding.LEATHER.gold, pixel);
+        }
+        var maps = checkMaterials(id);
+        for (int pixel : maps.specular) assertEquals(POLISHED_METAL, pixel);
+        for (int pixel : maps.normal) assertEquals(0xffff8080, pixel);
     }
 
     @Test
@@ -347,10 +427,10 @@ class BookshelfModelTest {
                     assertEquals(maps.normal[edge], maps.normal[i], id::toString);
                     assertEquals(maps.specular[edge], p, id::toString);
                 }
-                assertEquals(g == 231, diffuse[i] == binding.gold, id::toString);
+                assertEquals(g >= 230, diffuse[i] == binding.gold, id::toString);
                 assertEquals(leaf && u > 0 && u < width - 1 && v > 0 && v < height - 1, g == 6, id::toString);
-                if (g == 231) {
-                    assertEquals(0xff00e7e7, p, id::toString);
+                if (g >= 230) {
+                    assertEquals(POLISHED_METAL, p, id::toString);
                     assertTrue(!leaf && u < width + 4 && v < height + 4, id::toString);
                     if (inside) {
                         if (cover) covers.set(variant);

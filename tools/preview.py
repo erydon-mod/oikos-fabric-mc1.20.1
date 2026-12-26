@@ -33,9 +33,9 @@ def studio(maps, face, tx, ty, lx, ly, lz, light):
     address = ty.astype(int).clip(0, 63), tx.astype(int).clip(0, 63)
     color, spec, normal = (image[address] for image in maps)
     gloss = spec[:, 0] / 255
-    # Leave reflections on gold leaf to the in-game shader.
+    # Leave LabPBR metal reflections on leaf and brass to the in-game shader.
     tint = np.array((1., .96, .87))
-    fresnel = np.where(spec[:, 1] == 231, 0., spec[:, 1] / 255)
+    fresnel = np.where(spec[:, 1] >= 230, 0., spec[:, 1] / 255)
     nx, ny = (normal[:, :2].T-128) / 128
     # A long rectangular window reflected in the upper left of the case.
     location = {"up": (lx-.63*lz+5)/64, "west": (lz+.25*ly-9)/64,
@@ -48,9 +48,9 @@ def studio(maps, face, tx, ty, lx, ly, lz, light):
 
 
 def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, reverse=False, lower=None,
-           *, narrow=0, opening=False, handle=False, hinge=None, study=None):
+           *, narrow=0, opening=False, closed=False, handle=False, hinge=None, study=None):
     """Depth-test the three visible orientations using their actual UV rectangles."""
-    cabinet = resource("bookshelf")
+    cabinet = resource("door_case" if closed else "bookshelf")
     def volumes(number):
         return resource(f"books/{number}")["elements"] if study is None else study.layouts[number]
     upper_books = volumes(layout)
@@ -106,8 +106,11 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
         x1, y1, z1 = np.array(e["to"])*4
         left, right = 64-x1, 64-x0
         first = next(iter(e["faces"].values()))
-        if hinge is not None:
+        # The closed case and open frame are authored at their finished depth.
+        # Both poses reuse the ordinary book banks and the full-depth grips.
+        if hinge is not None or (closed and first["texture"] != "#wood"):
             z0, z1 = z0/4, z1/4
+        if hinge is not None:
             if first["texture"] == "#wood":
                 left = left if left <= 32 else left-64+width
                 right = right if right <= 32 else right-64+width
@@ -358,7 +361,7 @@ def door_wall(wood, width, height, span, rise, opened, scale, *, study=None):
                 joins |= bit
             pull = panel and not opened and i == first+span-1 and j == height-1
             view = render(wood, a, scale, 0, 0, (x, y, z), joins, False, b,
-                          narrow=narrow, opening=opening, handle=pull, study=study)
+                          narrow=narrow, opening=opening, closed=panel and not opened, handle=pull, study=study)
             page.paste(view.crop((1, 1, scale+1, scale+1)), (i*scale, j*scale))
     if opened:
         # Draw the sections furthest from eye level first, so the near stile
@@ -380,40 +383,101 @@ def door_wall(wood, width, height, span, rise, opened, scale, *, study=None):
 
 
 def passage(wood, width, height, scale):
-    """Perspective backdrop through the opening, with a wood lining and a flagstone passage."""
+    """Look through the shallow wooden frame at a wall one block behind the front."""
     nx, ny = width*scale, height*scale
     y, x = np.mgrid[:ny, :nx]
-    dx = (x+.5-nx/2)/(nx/2-3*scale/64)
-    horizon = ny*.37
-    dy = (y+.5-horizon)/np.where(y < horizon, horizon-3*scale/64, ny-horizon-3*scale/64)
-    vertical = abs(dx) > abs(dy)
-    dist = np.maximum(abs(dx), abs(dy)).clip(.05)
-    depth = (1/dist-1)*3.5
-    u = np.where(vertical, depth, x/scale + dx*depth*width/7)
-    v = np.where(vertical, (horizon+(y+.5-horizon)/dist)/scale, depth)
-    # Keep the remote plane in shadow so that the actual edges stay legible.
+    # Use the same camera as the hinged leaves. Intersect a ray through each
+    # pixel with the jambs, the floor/ceiling or the wall across the passage.
+    eye, camera, rim = height-1.19, 5, 3/64
+    dx, dy = (x+.5)/scale-width/2, (y+.5)/scale-eye
+    tx = np.abs(dx)/(width/2-rim)
+    ty = dy/np.where(dy < 0, rim-eye, height-rim-eye)
+    depth = camera*(1/np.maximum(tx, ty).clip(.01)-1)
+    frame = depth < .25
+    depth = np.where(frame, depth, camera*(1/ty.clip(.01)-1))
+    horizontal = np.where(frame, ty >= tx, depth <= 1)
+    depth = depth.clip(0, 1)
+    u = width/2 + dx*(1+depth/camera)
+    v = eye + dy*(1+depth/camera)
+    u = np.where(frame & ~horizontal, depth, u)
+    v = np.where(horizontal, depth, v)
     grain = material(f"{wood}/0")[0][(64*v).astype(int)%64, (64*u).astype(int)%64]
-    tiles = np.floor(u+.5*(np.floor(v)%2))
-    stone = 86 + 8*np.sin(37*tiles+11*np.floor(v)) + 5*np.cos(32*u+19*v)
-    grout = ((u+.5*(np.floor(v)%2))%1 < .025) | (v%1 < .025)
-    stone = stone*np.where(grout, .52, 1)
+    # Stagger the courses of the far wall. Only the top and bottom planes
+    # continue beyond the wood return, leaving the passage open at its ends.
+    v = np.where(horizontal, v, v*2)
+    row = np.floor(v)
+    u += .5*(row%2)
+    flecks = np.random.default_rng(20).normal(0, 5, (128, 128))
+    stone = 90 + 7*np.sin(37*np.floor(u)+11*row)
+    stone += flecks[(32*v).astype(int)%128, (64*u).astype(int)%128]
+    stone *= np.where(v%1 < .0625, 1.2, 1)
+    stone *= np.where((u%1 < 1/64) | (v%1 < 1/32), .55, 1)
     stone = stone[..., None]*np.array([1.07, .95, .80])
-    floor = (~vertical) & (dy > 0)
-    light = np.where(floor, 1.25, np.where(vertical, .67, .44))
-    light *= (.56 + .67*np.exp(-((depth-2.4)/1.6)**2))*np.exp(-depth.clip(0)/6)
-    rgb = np.where((depth < 1)[..., None], grain, stone)*light[..., None]
+    light = np.where(horizontal, np.where(dy > 0, 1.05, .36), .64)
+    light *= (1-.45*tx**2)*(1-.25*ty**2)
+    rgb = np.where(frame[..., None], grain, stone)*light[..., None]
     return Image.fromarray(rgb.clip(0, 255).astype(np.uint8))
+
+
+def passage_plan(page, x, y, span, size, opened):
+    """Horizontal section of the alternative installation with flush 2/8 panels."""
+    draw = ImageDraw.Draw(page)
+    width, centre = span+2, 1+span/2
+    jamb, depth = 3/64, .25
+    side, door, route = "#c49e7c", "#533826", "#685830"
+
+    def point(u, v):
+        return round(x+u*size), round(y+v*size)
+
+    def strip(left, top, right, base, colour):
+        draw.rectangle((*point(left, top), *point(right, base)), fill=colour)
+
+    strip(0, -.12, width, 0, "#bcb1a1")
+    strip(0, 0, width, 1-depth, "#ece3cf")
+    strip(0, 1-depth, 1, 1, side)
+    strip(width-1, 1-depth, width, 1, side)
+    if opened:
+        # Match the in-game hinge axes and the two widths of DoorSwing.
+        strip(1, 1-depth, 1+jamb, 1, door)
+        strip(width-1-jamb, 1-depth, width-1, 1, door)
+        angle = radians(90 if span == 1 else 60)
+        reach = 1-(2 if span == 1 else 1)*jamb
+        for sign in ((1,) if span == 1 else (1, -1)):
+            pivot = 1+jamb if sign == 1 else width-1-jamb
+            draw.polygon([point(pivot+sign*(s*cos(angle)-t*sin(angle)), 1+s*sin(angle)+t*cos(angle))
+                          for s, t in ((0, 0), (reach, 0), (reach, depth), (0, depth))], fill=door)
+        draw.line((point(centre, 1.85), point(centre, .375)), fill=route, width=4)
+        for sign in (-1, 1):
+            tip = .1 if sign == -1 else width-.1
+            draw.line((point(centre, .375), point(tip, .375)), fill=route, width=4)
+            draw.polygon([point(tip, .375), point(tip-sign*.11, .315), point(tip-sign*.11, .435)], fill=route)
+    else:
+        strip(1, 1-depth, width-1, 1, door)
+        draw.text(point(centre, .875), "Door", font=font(21), fill=PAPER, anchor="mm")
+        for position in (.5, width-.5):
+            draw.text(point(position, .875), "Panelling", font=font(21), fill=INK, anchor="mm")
+        # Dimension the depth perpendicular to the travel arrows on the right.
+        line = centre-.52
+        draw.line((point(line, 0), point(line, 1-depth)), fill=route, width=3)
+        for edge in (0, 1-depth):
+            draw.line((point(line-.05, edge), point(line+.05, edge)), fill=route, width=3)
+        draw.text(point(line+.14, .375), "3/4 block clear", font=font(22), fill=route, anchor="lm")
+        draw.text(point(0, 1.28), "Place 2/8 panelling flush with the door.", font=font(23), fill=INK)
+        draw.text(point(0, 1.52), "The gap behind stays clear when it closes.", font=font(23), fill=INK)
 
 
 def secret(span=2):
     scale = 192
     panel_width = (span+2)*scale
-    page = Image.new("RGB", (164+2*panel_width, 947), PAPER)
+    page = Image.new("RGB", (164+2*panel_width, 1480), PAPER)
     draw = ImageDraw.Draw(page)
     draw.text((58, 34), "E R Y D O N    /    O I K O S", font=font(21), fill=COPPER)
     draw.text((56, 73), "The hidden bookshelf door", font=font(46, True), fill=INK)
     draw.text((page.width-58, 110), f"Polished walnut     /     {span} × 2 doorway", fill=COPPER, font=font(23), anchor="rs")
     draw.line((58, 149, page.width-58, 149), fill="#cdbba6", width=2)
+    draw.line((58, 942, page.width-58, 942), fill="#cdbba6", width=2)
+    draw.text((56, 965), "A passage behind the wall", font=font(35, True), fill=INK)
+    draw.text((page.width-58, 1000), "Plan view     /     Shallow side panels", font=font(22), fill=COPPER, anchor="rs")
     for i, title in enumerate(("Closed", "Open")):
         left, top = 58+i*(panel_width+48), 230
         draw.text((left, 170), title, fill=INK, font=font(29, True))
@@ -426,6 +490,7 @@ def secret(span=2):
         if i:
             hint = "A 90° swing leaves 91 cm clear." if span == 1 else "Both handles swing with the bookcases."
         draw.text((left, 876), hint, font=font(22), fill=COPPER)
+        passage_plan(page, left, 1060, span, scale, bool(i))
     page.save(OUT/("single-door.png" if span == 1 else "hidden-door.png"))
 
 

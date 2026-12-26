@@ -10,14 +10,17 @@ import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
 import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.api.renderer.v1.model.ForwardingBakedModel;
 import net.fabricmc.fabric.api.renderer.v1.model.ModelHelper;
+import net.fabricmc.fabric.api.renderer.v1.model.SpriteFinder;
 import net.fabricmc.fabric.api.renderer.v1.render.RenderContext;
 import net.fabricmc.fabric.api.util.TriState;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.HorizontalFacingBlock;
+import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.render.model.BakedQuad;
 import net.minecraft.client.texture.Sprite;
+import net.minecraft.screen.PlayerScreenHandler;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.random.Random;
@@ -27,9 +30,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** One model per placed cabinet orientation. No mesh construction during chunk builds. */
+/** One model per cabinet orientation. The Fabric path emits pre-baked meshes directly. */
 final class BookshelfModel extends ForwardingBakedModel {
     // Also the temporary tint indices on the two removable supports, seen from the front.
     private static final int LEFT = 1;
@@ -82,7 +86,10 @@ final class BookshelfModel extends ForwardingBakedModel {
     @Override
     public void emitBlockQuads(BlockRenderView world, BlockState state, BlockPos pos,
                                Supplier<Random> random, RenderContext context) {
-        QuadEmitter out = context.getEmitter();
+        emit(world, state, pos, context.getEmitter(), context);
+    }
+
+    private void emit(BlockRenderView world, BlockState state, BlockPos pos, QuadEmitter out, RenderContext context) {
         if (pos == null || world == null) {
             for (Panels panels : cabinet) panels.emit(out, 0, 0);
             frontBooks.books[0].emit(out, false);
@@ -90,9 +97,22 @@ final class BookshelfModel extends ForwardingBakedModel {
             if (pull != null && state != null && state.getBlock() instanceof BookshelfDoorBlock) pull.outputTo(out);
             return;
         }
+        // A closing cell already has its closed collision state. Leave only
+        // the frame in terrain until the last moving leaf has come to rest.
+        if (state != null && state.getBlock() instanceof BookshelfDoorBlock) {
+            OpenDoorModel moving = DoorAnimations.moving(pos, state);
+            if (moving != null) {
+                moving.emitFrame(out, pos, BookshelfDoorBlock.frameMask(state, world, pos));
+                return;
+            }
+        }
         int joins = connections(world, state, pos);
         int x = pos.getX(), y = pos.getY(), z = pos.getZ();
         emitPanels(cabinet, out, pos, joins & 15);
+        // A shallow jamb no longer covers the entire side of a neighbouring
+        // full shelf. Keep the end grain behind its slim finishing book.
+        if ((joins & EDGE_LEFT) != 0) emitEnd(out, pos, left, LEFT);
+        if ((joins & EDGE_RIGHT) != 0) emitEnd(out, pos, left.getOpposite(), RIGHT);
         if (pull != null && (joins & PULL) != 0) pull.outputTo(out);
         Synapheia.BookPair pair = Synapheia.books(x, y, z);
         int phase = Synapheia.rowPhase(x, y, z);
@@ -104,8 +124,32 @@ final class BookshelfModel extends ForwardingBakedModel {
         if (open || visible(world, pos, front, context)) {
             frontBooks.emit(out, pair.front(), phase, front, leftEdge, rightEdge, lower);
         }
-        if (open || visible(world, pos, back, context)) {
+        // The door's rear bank faces space inside this cell. A wall in
+        // the next cell cannot hide it from somebody in the passage.
+        if (open || pull != null || visible(world, pos, back, context)) {
             backBooks.emit(out, pair.back(), phase, back, rightEdge, leftEdge, lower);
+        }
+    }
+
+    private void emitEnd(QuadEmitter out, BlockPos pos, Direction side, int end) {
+        int tile = Synapheia.repeatTileIndex(pos.getX(), pos.getY(), pos.getZ(), side);
+        for (Panel part : cabinet[side.getId()].parts) {
+            if (part.end == end) part.heights[0][tile].outputTo(out);
+        }
+        // The narrow binding takes the place of the normal upright. Its outside
+        // board is back-face culled from inside the bay. Reuse the opposite end
+        // with the right winding and projected grain, flush behind the books.
+        Direction inside = side.getOpposite();
+        int innerTile = Synapheia.repeatTileIndex(pos.getX(), pos.getY(), pos.getZ(), inside);
+        for (Panel part : cabinet[inside.getId()].parts) {
+            if (part.end != (end == LEFT ? RIGHT : LEFT)) continue;
+            part.heights[0][innerTile].forEach(q -> {
+                out.copyFrom(q).cullFace(null);
+                for (int i = 0; i < 4; i++) {
+                    out.pos(i, q.x(i) + side.getOffsetX(), q.y(i), q.z(i) + side.getOffsetZ());
+                }
+                out.emit();
+            });
         }
     }
 
@@ -169,7 +213,7 @@ final class BookshelfModel extends ForwardingBakedModel {
     }
 
     private static boolean visible(BlockRenderView world, BlockPos pos, Direction side, RenderContext context) {
-        if (world == null || context.hasTransform() || !context.isFaceCulled(side)) {
+        if (world == null || context != null && (context.hasTransform() || !context.isFaceCulled(side))) {
             return true;
         }
         // A matching rim can hide the cabinet edges but still leave its recessed books visible.
@@ -181,7 +225,26 @@ final class BookshelfModel extends ForwardingBakedModel {
     // Positionless callers (e.g. structure previews) need two complete book faces as well.
     @Override
     public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
-        return preview.get(ModelHelper.toFaceIndex(face));
+        var terrain = state == null || cabinet == null ? null : SodiumTerrain.current();
+        if (terrain == null) return preview.get(ModelHelper.toFaceIndex(face));
+        if (face != null) return List.of();
+        return vanilla(terrain, state, out -> emit(terrain.world, state, terrain.pos, out, null));
+    }
+
+    // Sodium 0.5 without Indium requests six directional lists, then a single
+    // unculled list. Emit once, applying the original cull faces ourselves.
+    static List<BakedQuad> vanilla(SodiumTerrain terrain, BlockState state, Consumer<QuadEmitter> emit) {
+        var atlas = MinecraftClient.getInstance().getBakedModelManager().getAtlas(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE);
+        var finder = SpriteFinder.get(atlas);
+        int hidden = 0;
+        for (Direction side : FACES) {
+            if (!Block.shouldDrawSide(state, terrain.world, terrain.pos, side, PROBE.get().set(terrain.pos, side))) {
+                hidden |= 1 << side.getId();
+            }
+        }
+        var result = new SodiumTerrain.Quads(terrain, 192);
+        emit.accept(new SodiumTerrain.ShelfEmitter(finder, result, hidden));
+        return result;
     }
 
     static List<List<BakedQuad>> preview(BakedModel... parts) {
@@ -200,7 +263,47 @@ final class BookshelfModel extends ForwardingBakedModel {
         return List.copyOf(lists);
     }
 
+    // Applied only during a resource reload. Scale two banks and the pull
+    // about the same front plane, leaving the binding and brass UVs alone.
+    static BakedModel inDoor(BakedModel source, Renderer renderer, Direction front) {
+        var material = material(source, renderer);
+        return new ForwardingBakedModel() {
+            { wrapped = source; }
+
+            @Override
+            public List<BakedQuad> getQuads(BlockState state, Direction side, Random random) {
+                var quads = source.getQuads(state, side, random);
+                if (quads.isEmpty()) return List.of();
+                var out = renderer.meshBuilder().getEmitter();
+                var result = new ArrayList<BakedQuad>(quads.size());
+                int dx = front.getOffsetX(), dz = front.getOffsetZ();
+                for (var q : quads) {
+                    out.fromVanilla(q, material, side);
+                    for (int i = 0; i < 4; i++) {
+                        float depth = .5f - dx * (out.x(i) - .5f) - dz * (out.z(i) - .5f);
+                        float shift = depth * (1 - (float) DoorSwing.DEPTH);
+                        out.pos(i, out.x(i) + dx * shift, out.y(i), out.z(i) + dz * shift);
+                    }
+                    result.add(out.toBakedQuad(q.getSprite()));
+                }
+                return result;
+            }
+        };
+    }
+
     record Bank(Books[] books, Books[] left, Books[] right) {
+        Bank inDoor(Renderer renderer, Direction front) {
+            return new Bank(mount(books, renderer, front), mount(left, renderer, front), mount(right, renderer, front));
+        }
+
+        private static Books[] mount(Books[] rows, Renderer renderer, Direction front) {
+            var result = new Books[rows.length];
+            for (int i = 0; i < rows.length; i++) {
+                result[i] = Books.bake(BookshelfModel.inDoor(rows[i].model, renderer, front), renderer);
+            }
+            return result;
+        }
+
         void emit(QuadEmitter out, int layout, int phase, Direction face,
                   Synapheia.BookPair leftEdge, Synapheia.BookPair rightEdge, boolean lower) {
             books[layout].upper.outputTo(out);

@@ -65,13 +65,19 @@ class OikosClientTest {
                         var open = closed.with(BookshelfDoorBlock.OPEN, true);
                         var other = open.with(BookshelfDoorBlock.SWING_BACK, true);
                         var door = models.wrap(opening, BlockModels.getModelId(open), baker, textures);
-                        var bookcase = models.wrap(frame, BlockModels.getModelId(closed), baker, textures);
-                        assertSame(door, models.wrap(opening, BlockModels.getModelId(other), baker, textures));
-                        assertSame(bookcase, models.wrap(frame, BlockModels.getModelId(shelf), baker, textures));
-                        for (var state : List.of(open, closed, shelf)) {
+                        var shut = models.wrap(bake(id + "_door", side, sprites[0]),
+                                BlockModels.getModelId(closed), baker, textures);
+                        var bookcase = models.wrap(frame, BlockModels.getModelId(shelf), baker, textures);
+                        var opposite = bake(id + "_door_open", side.getOpposite(), sprites[0]);
+                        var reversed = models.wrap(opposite, BlockModels.getModelId(other), baker, textures);
+                        assertSame(reversed, models.wrap(opposite, BlockModels.getModelId(
+                                open.with(HorizontalFacingBlock.FACING, side.getOpposite())), baker, textures));
+                        assertNotSame(door, reversed);
+                        assertNotSame(bookcase, shut);
+                        for (var state : List.of(open, other, closed, shelf)) {
                             var pos = BlockPos.ORIGIN;
                             var mesh = BookshelfDoorPreviewTest.render(Map.of(pos, state), pos,
-                                    state == open ? door : bookcase);
+                                    state == open ? door : state == other ? reversed : state == closed ? shut : bookcase);
                             var seen = new HashSet<Integer>();
                             mesh.forEach(q -> seen.add(binding.slot(q)));
                             assertTrue(seen.contains(BOOKS + binding.offset));

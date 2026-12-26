@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.oliver.oikos.mixin.cabinet",
+  "compatibilityLevel": "JAVA_17",
+  "plugin": "com.oliver.oikos.OikosMixinPlugin",
+  "mixins": ["DebugStickItemMixin"],
+  "injectors": {"defaultRequire": 1}
+}

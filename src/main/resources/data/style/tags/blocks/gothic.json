@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    "oikos:walnut_gothic_panelling",
+    "oikos:oak_gothic_panelling",
+    "oikos:walnut_gothic_cabinet",
+    "oikos:oak_gothic_cabinet",
+    "oikos:walnut_gothic_chair",
+    "oikos:oak_gothic_chair",
+    "oikos:walnut_gothic_table",
+    "oikos:oak_gothic_table"
+  ]
+}

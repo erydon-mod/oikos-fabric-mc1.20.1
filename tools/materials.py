@@ -7,6 +7,10 @@ from PIL import Image
 
 WOODS = ("walnut", "oak")
 N = 6 * 64
+GOLD_LEAF = (229, 160, 29)  # ERYDON bronze albedo, #e5a01d
+# Match ERYDON's cover_bronze_gloss_s. LabPBR green 255 takes the metal
+# tint from albedo, so brass and both leaf colours keep their own hue.
+POLISHED_METAL = (255, 255, 0, 255)
 
 
 def rgb(a):
@@ -14,15 +18,20 @@ def rgb(a):
 
 
 def brass():
-    """An aged brass fitting with a satin finish, using LabPBR's albedo metal."""
-    color = np.full((64, 64, 3), (127, 87, 44), dtype=float)
-    color[:, :3] = (174, 126, 66)
-    color[[0, 1, 12, 13], :3] = (192, 145, 81)
-    spec = np.full((64, 64, 4), (183, 255, 0, 255), dtype=float)
-    normal = np.full_like(spec, (128, 128, 255, 255))
+    """Match the flat cabinet brass. Only the grip normal rounds its edges."""
+    normal = np.full((64, 64, 4), (128, 128, 255, 255), dtype=float)
     normal[:, 0, 0] = 93
     normal[:, 1, 0] = 163
-    return {"": rgb(color), "_s": rgb(spec), "_n": rgb(normal)}
+    return {"": Image.new("RGB", (64, 64), GOLD_LEAF),
+            "_s": Image.new("RGBA", (64, 64), POLISHED_METAL),
+            "_n": rgb(normal)}
+
+
+def gilt():
+    """The thronos and leather bindings use the same gold leaf."""
+    return {"": Image.new("RGB", (64, 64), GOLD_LEAF),
+            "_s": Image.new("RGBA", (64, 64), POLISHED_METAL),
+            "_n": Image.new("RGBA", (64, 64), (128, 128, 255, 255))}
 
 
 def veneer(wood):
@@ -268,8 +277,8 @@ def paint_binding(index, alternate):
         diffuse[mask] = color + grain[mask, None]*5
     foil = ink == "#"
     # Flat leaf colour. The shader supplies all specular highlights.
-    diffuse[foil] = (222, 174, 87)
-    spec[foil] = (231, 231, 0, 255)
+    diffuse[foil] = GOLD_LEAF
+    spec[foil] = POLISHED_METAL
     spec[ink == "+", 0] *= .72
     for channel, axis in enumerate((1, 0)):
         emboss = foil.astype(float) - (ink == "+")*.7

@@ -3,7 +3,7 @@
   "id": "oikos",
   "version": "${version}",
   "name": "ERYDON Oikos",
-  "description": "Double-sided bookshelves and hidden bookshelf doors in polished walnut and oak for the ERYDON Collection.",
+  "description": "Klismos chairs, wall panelling, decorative cabinets, double-sided bookshelves and animated hidden doors in polished walnut and oak for the ERYDON Collection.",
   "authors": ["Oliver"],
   "contact": {
     "homepage": "https://erydon.co.uk",
@@ -16,6 +16,10 @@
     "main": ["com.oliver.oikos.Oikos"],
     "client": ["com.oliver.oikos.client.OikosClient"]
   },
+  "mixins": [
+    "oikos.cabinets.mixins.json",
+    {"config": "oikos.doors.mixins.json", "environment": "client"}
+  ],
   "custom": {
     "erydon:family_compatibility_generation": 2
   },

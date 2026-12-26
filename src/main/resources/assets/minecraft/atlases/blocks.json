@@ -4,7 +4,7 @@
       "type": "minecraft:filter",
       "pattern": {
         "namespace": "^oikos$",
-        "path": "^block/((walnut|oak|leather|alum_tawed)/[0-9]+|door_pull)_(n|s)$"
+        "path": "^block/((walnut|oak|leather|alum_tawed)/[0-9]+|door_pull|cabinet/(palette|brass)|chair/gilt)_(n|s)$"
       }
     }
   ]

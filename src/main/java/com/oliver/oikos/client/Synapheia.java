@@ -1,10 +1,18 @@
 package com.oliver.oikos.client;
 
+import com.oliver.oikos.PanellingBlock;
+import com.oliver.oikos.TableBlock;
+import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
+import net.minecraft.block.BlockState;
+import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import net.minecraft.world.BlockRenderView;
+
+import java.util.ArrayList;
 
 /**
  * Single-cell subset of Oliver's ERYDON Synapheia (erydon-mod/erydon, 5d7ef84).
- * Each cabinet stays inside its block, so no cross-cell splitting is necessary.
+ * Panel carving stays within the same grain tile at all eight depths.
  */
 final class Synapheia {
     static final int TILES = 36;
@@ -13,6 +21,30 @@ final class Synapheia {
     private static final BookPair[][] PAIRS = pairs();
 
     private Synapheia() {}
+
+    // Select references to shared, pre-rotated parts. The east end of a
+    // north rail is its clockwise neighbour. The leg belongs to that end.
+    static Mesh[] tableParts(FurnitureMeshes library, String style, int mask) {
+        var parts = new ArrayList<Mesh>();
+        for (Direction side : Direction.Type.HORIZONTAL) {
+            if (!TableBlock.exposed(mask, side)) continue;
+            int rotation = side.getHorizontal();
+            boolean east = TableBlock.exposed(mask, side.rotateYClockwise());
+            boolean west = TableBlock.exposed(mask, side.rotateYCounterclockwise());
+            int ends = (east ? 1 : 0) | (west ? 2 : 0);
+            parts.add(library.group(style + "/rail" + ends)[rotation]);
+            if (style.equals("georgian")) parts.add(library.group(style + "/ornament")[rotation]);
+            if (east) parts.add(library.group(style + "/leg")[rotation]);
+        }
+        return parts.toArray(Mesh[]::new);
+    }
+
+    // Stepped runs need their exposed moulding ends. The optional inlay is
+    // local to the arch and never interrupts the joint between matching bays.
+    static boolean joinsPanel(BlockState panel, BlockState other) {
+        return PanellingBlock.matches(panel, other)
+                && other.get(PanellingBlock.PART) == panel.get(PanellingBlock.PART);
+    }
 
     // SynapheiaRepeatSelection.GRID -> ErydonCtmService.repeatTileIndex.
     static int repeatTileIndex(int x, int y, int z, Direction face) {

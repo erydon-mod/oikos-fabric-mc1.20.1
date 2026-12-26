@@ -17,6 +17,7 @@ ROWS = (
     ("6a37448265",    "[967]a80b44"),
     ("2b41167345",    "45a3338972"),
 )
+DOOR_DEPTH = 16  # DoorSwing.DEPTH, in 64ths of a block
 DIRECTIONS = ("north", "east", "south", "west")
 
 # One continuous volume across the former end panels. Upper and lower
@@ -127,10 +128,26 @@ def end_books(side):
     return result
 
 
+def door_case(elements, *, inventory=False):
+    """Retain both banks in the leaf depth. Centre the hand-held version."""
+    offset = (64-DOOR_DEPTH)/8 if inventory else 0
+    result = []
+    for e in elements:
+        def point(p):
+            return [p[0], p[1], offset + p[2]*DOOR_DEPTH/64]
+
+        # The back now faces the passage, even with solid stone one cell behind.
+        faces = {side: {k: v for k, v in face.items()
+                        if k != "cullface" or (not inventory and side != "south")}
+                 for side, face in e["faces"].items()}
+        result.append({"from": point(e["from"]), "to": point(e["to"]), "faces": faces})
+    return result
+
+
 def doorway():
     """Open case. The renderer selects only the exposed perimeter pieces."""
     def rail(x, y, width, height, marker):
-        return box(x, y, 0, width, height, 64, {
+        return box(x, y, 0, width, height, DOOR_DEPTH, {
             face: {"texture": "#wood", "tintindex": marker}
             for face in ("north", "south", "east", "west", "up", "down")
         })
