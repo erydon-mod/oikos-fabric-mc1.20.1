@@ -6,17 +6,21 @@ import net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents;
 import net.minecraft.block.AbstractBlock;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.entity.BlockEntityType;
+import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemGroups;
 import net.minecraft.registry.Registries;
 import net.minecraft.registry.Registry;
+import net.minecraft.sound.BlockSoundGroup;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class Oikos implements ModInitializer {
     public static final String MOD_ID = "oikos";
@@ -26,6 +30,16 @@ public final class Oikos implements ModInitializer {
     public static List<PanellingBlock> PANELLING = List.of();
     public static List<TableBlock> TABLES = List.of();
     public static List<ChairBlock> CHAIRS = List.of();
+    public static Map<String, Block> POLISHED = Map.of();
+    public static List<PictureLightBlock> LIGHTS = List.of();
+    public static PictureLightBlock GEORGIAN_PICTURE_LIGHT;
+    public static List<CofferedCeilingBlock> COFFERS = List.of();
+    public static List<CorniceBlock> CORNICES = List.of();
+    public static Map<String, Block> PARQUET = Map.of();
+    public record InlaidFloor(Block block, String pattern, String trim) {}
+    public static Map<String, InlaidFloor> INLAID = Map.of();
+    public static List<SwitchBlock> SWITCHES = List.of();
+    public static BlockEntityType<SwitchBlockEntity> SWITCH_ENTITY;
 
     @Override
     public void onInitialize() {
@@ -79,6 +93,87 @@ public final class Oikos implements ModInitializer {
             }
         }
         TABLES = List.copyOf(tables);
+        var lights = new ArrayList<PictureLightBlock>();
+        for (var fixture : LightFixture.values()) {
+            var settings = AbstractBlock.Settings.create().strength(.5f).sounds(BlockSoundGroup.METAL);
+            var light = PictureLightBlock.create(settings, fixture);
+            if (fixture == LightFixture.GEORGIAN_PICTURE) GEORGIAN_PICTURE_LIGHT = light;
+            lights.add(light);
+            furniture.add(registerItem(fixture.id, light));
+        }
+        LIGHTS = List.copyOf(lights);
+        var switches = new ArrayList<SwitchBlock>();
+        for (String style : List.of("georgian", "gothic", "modern")) {
+            var plate = new SwitchBlock(AbstractBlock.Settings.create().strength(.5f).sounds(BlockSoundGroup.METAL), style);
+            var id = new Identifier(MOD_ID, plate.path());
+            switches.add(Registry.register(Registries.BLOCK, id, plate));
+            furniture.add(Registry.register(Registries.ITEM, id, new SwitchItem(plate, new Item.Settings())));
+        }
+        SWITCHES = List.copyOf(switches);
+        SWITCH_ENTITY = Registry.register(Registries.BLOCK_ENTITY_TYPE, new Identifier(MOD_ID, "light_switch"),
+                FabricBlockEntityTypeBuilder.create(SwitchBlockEntity::new, switches.toArray(Block[]::new)).build());
+        SwitchNetwork.register();
+        var polished = new LinkedHashMap<String, Block>();
+        for (var wood : WOODS) {
+            var prefix = wood + "_polished_";
+            var base = new Block(woodSettings());
+            polished.put(prefix + "block", base);
+            polished.put(prefix + "layer", WoodLayerBlock.create(woodSettings(), WoodLayerBlock.Kind.HORIZONTAL));
+            polished.put(prefix + "layer_vertical", WoodLayerBlock.create(woodSettings(), WoodLayerBlock.Kind.VERTICAL));
+            polished.put(prefix + "slice_vertical", WoodLayerBlock.create(woodSettings(), WoodLayerBlock.Kind.SLICE));
+            polished.put(prefix + "stairs", new WoodStairsBlock(base.getDefaultState(), woodSettings()));
+            polished.put(prefix + "stairs_shallow_bottom", new ShallowStairsBlock(base.getDefaultState(), woodSettings(), false));
+            polished.put(prefix + "stairs_shallow_top", new ShallowStairsBlock(base.getDefaultState(), woodSettings(), true));
+        }
+        var building = new ArrayList<Item>();
+        polished.forEach((id, block) -> building.add(registerItem(id, block)));
+        var coffers = new ArrayList<CofferedCeilingBlock>();
+        for (var style : List.of("georgian", "gothic", "modern")) {
+            for (var wood : WOODS) {
+                var ceiling = new CofferedCeilingBlock(woodSettings(), wood, style);
+                coffers.add(ceiling);
+                building.add(registerItem(ceiling.path(), ceiling));
+            }
+        }
+        COFFERS = List.copyOf(coffers);
+        POLISHED = Map.copyOf(polished);
+        var cornices = new ArrayList<CorniceBlock>();
+        for (var ceiling : COFFERS) {
+            var trim = new CorniceBlock(woodSettings(), ceiling.wood(), ceiling.style());
+            cornices.add(trim);
+            building.add(registerItem(trim.path(), trim));
+        }
+        CORNICES = List.copyOf(cornices);
+        var parquet = new LinkedHashMap<String, Block>();
+        for (var pattern : List.of("oak_herringbone", "walnut_herringbone", "basketweave",
+                "oak_floorboards", "walnut_floorboards")) {
+            floorShapes((shape, block) -> parquet.put(pattern + "_" + shape, block));
+        }
+        parquet.forEach((id, block) -> building.add(registerItem(id, block)));
+        PARQUET = Map.copyOf(parquet);
+
+        // Both border woods fit the same two-wood basketweave field.
+        var inlaid = new LinkedHashMap<String, InlaidFloor>();
+        for (String wood : WOODS) {
+            for (String finish : List.of("polished", "herringbone", "basketweave", "floorboards")) {
+                String name = wood + "_" + finish;
+                String pattern = switch (finish) {
+                    case "polished" -> wood;
+                    case "basketweave" -> finish;
+                    default -> name;
+                };
+                for (String style : List.of("georgian", "gothic", "modern")) {
+                    String trim = wood + "_" + style;
+                    floorShapes((shape, block) -> inlaid.put(name + "_" + style + "_" + shape,
+                            new InlaidFloor(block, pattern, trim)));
+                }
+            }
+        }
+        inlaid.forEach((id, floor) -> building.add(registerItem(id, floor.block())));
+        INLAID = Map.copyOf(inlaid);
+        furniture.addAll(building);
+        ItemGroupEvents.modifyEntriesEvent(ItemGroups.BUILDING_BLOCKS)
+                .register(entries -> building.forEach(entries::add));
         Registry.register(Registries.ITEM_GROUP, new Identifier(MOD_ID, "furniture"),
                 FabricItemGroup.builder()
                         .displayName(Text.translatable("itemGroup.oikos.furniture"))
@@ -87,6 +182,17 @@ public final class Oikos implements ModInitializer {
                         .build());
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.FUNCTIONAL)
                 .register(entries -> furniture.forEach(entries::add));
+    }
+
+    private static void floorShapes(java.util.function.BiConsumer<String, Block> add) {
+        var base = new Block(woodSettings());
+        add.accept("block", base);
+        add.accept("layer", WoodLayerBlock.create(woodSettings(), WoodLayerBlock.Kind.HORIZONTAL));
+        add.accept("stairs", new WoodStairsBlock(base.getDefaultState(), woodSettings()));
+    }
+
+    private static AbstractBlock.Settings woodSettings() {
+        return AbstractBlock.Settings.copy(Blocks.OAK_PLANKS);
     }
 
     private static Item registerItem(String path, Block furniture) {

@@ -450,7 +450,8 @@ class BookshelfDoorBlockTest {
             assertEquals(end, miss.getPos());
             // First 3x3 ring costs eight, the next four and then three
             // per step. Cell coordinates cross a chunk boundary here.
-            assertTrue(wall.reads <= 24, () -> "redundant probes: " + wall.reads);
+            // One upward lookup per visited voxel targets low lamps and sloping stair undersides.
+            assertTrue(wall.reads <= 24 + 6, () -> "redundant probes: " + wall.reads);
             var open = oak.with(FACING, front).with(OPEN, true);
             wall.blocks.put(ORIGIN, open);
             // Start inside the projecting single-width door. Both the

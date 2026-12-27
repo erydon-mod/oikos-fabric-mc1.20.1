@@ -75,7 +75,8 @@ final class BookshelfModel extends ForwardingBakedModel {
         this.backBooks = backBooks;
         this.cabinet = cabinet;
         this.pull = pull;
-        preview = preview(frame, frontBooks.books[0].model, backBooks.books[1].model);
+        preview = backBooks == null ? preview(frame, frontBooks.books[0].model)
+                : preview(frame, frontBooks.books[0].model, backBooks.books[1].model);
     }
 
     @Override
@@ -93,7 +94,7 @@ final class BookshelfModel extends ForwardingBakedModel {
         if (pos == null || world == null) {
             for (Panels panels : cabinet) panels.emit(out, 0, 0);
             frontBooks.books[0].emit(out, false);
-            backBooks.books[1].emit(out, false);
+            if (backBooks != null) backBooks.books[1].emit(out, false);
             if (pull != null && state != null && state.getBlock() instanceof BookshelfDoorBlock) pull.outputTo(out);
             return;
         }
@@ -124,9 +125,9 @@ final class BookshelfModel extends ForwardingBakedModel {
         if (open || visible(world, pos, front, context)) {
             frontBooks.emit(out, pair.front(), phase, front, leftEdge, rightEdge, lower);
         }
-        // The door's rear bank faces space inside this cell. A wall in
-        // the next cell cannot hide it from somebody in the passage.
-        if (open || pull != null || visible(world, pos, back, context)) {
+        // The shallow leaf has a continuous polished rear board in its
+        // frame mesh. Only the full-depth shelves have a second bank.
+        if (backBooks != null && (open || visible(world, pos, back, context))) {
             backBooks.emit(out, pair.back(), phase, back, rightEdge, leftEdge, lower);
         }
     }
@@ -198,6 +199,9 @@ final class BookshelfModel extends ForwardingBakedModel {
             return other.getBlock() instanceof BookshelfDoorBlock ? side | narrow : 0;
         }
         if (BookshelfDoorBlock.isOpen(other)) return 0;
+        // Opposing shallow cases occupy different planes. Keep both end
+        // boards rather than leaving two disconnected halves of a binding.
+        if (state.getBlock() instanceof BookshelfDoorBlock && other.get(HorizontalFacingBlock.FACING) != front) return 0;
         // Keep the end at a step if the two half-books would be at different heights.
         return above == joins(state, world.getBlockState(neighbour.move(Direction.UP)))
                 && below == joins(state, world.getBlockState(neighbour.move(Direction.DOWN, 2))) ? side : 0;
@@ -222,7 +226,7 @@ final class BookshelfModel extends ForwardingBakedModel {
         return adjacent == null || !Block.isShapeFullCube(adjacent.getCullingFace(world, neighbour, side.getOpposite()));
     }
 
-    // Positionless callers (e.g. structure previews) need two complete book faces as well.
+    // Positionless callers (e.g. structure previews) get the same bank count as placed blocks.
     @Override
     public List<BakedQuad> getQuads(BlockState state, Direction face, Random random) {
         var terrain = state == null || cabinet == null ? null : SodiumTerrain.current();
@@ -236,6 +240,15 @@ final class BookshelfModel extends ForwardingBakedModel {
     static List<BakedQuad> vanilla(SodiumTerrain terrain, BlockState state, Consumer<QuadEmitter> emit) {
         var atlas = MinecraftClient.getInstance().getBakedModelManager().getAtlas(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE);
         var finder = SpriteFinder.get(atlas);
+        if (terrain.preview) {
+            // Indium meshes require an emitter from their own renderer. Keep the
+            // exposed sides of shelves whose neighbours the cutaway omits.
+            var builder = OikosClient.meshRenderer().meshBuilder();
+            emit.accept(builder.getEmitter());
+            var quads = new SodiumTerrain.Quads(terrain, 192);
+            builder.build().forEach(q -> quads.add(q, finder.find(q)));
+            return quads;
+        }
         int hidden = 0;
         for (Direction side : FACES) {
             if (!Block.shouldDrawSide(state, terrain.world, terrain.pos, side, PROBE.get().set(terrain.pos, side))) {
@@ -263,9 +276,13 @@ final class BookshelfModel extends ForwardingBakedModel {
         return List.copyOf(lists);
     }
 
-    // Applied only during a resource reload. Scale two banks and the pull
-    // about the same front plane, leaving the binding and brass UVs alone.
-    static BakedModel inDoor(BakedModel source, Renderer renderer, Direction front) {
+    // Size the book bank and hardware separately, preserving the original UVs.
+    // The books now use 13.5 of the 16 texels. The two grips keep their recess.
+    static BakedModel mountPull(BakedModel source, Renderer renderer, Direction front) {
+        return inDoor(source, renderer, front, (float) DoorSwing.DEPTH);
+    }
+
+    private static BakedModel inDoor(BakedModel source, Renderer renderer, Direction front, float scale) {
         var material = material(source, renderer);
         return new ForwardingBakedModel() {
             { wrapped = source; }
@@ -281,7 +298,7 @@ final class BookshelfModel extends ForwardingBakedModel {
                     out.fromVanilla(q, material, side);
                     for (int i = 0; i < 4; i++) {
                         float depth = .5f - dx * (out.x(i) - .5f) - dz * (out.z(i) - .5f);
-                        float shift = depth * (1 - (float) DoorSwing.DEPTH);
+                        float shift = depth * (1 - scale);
                         out.pos(i, out.x(i) + dx * shift, out.y(i), out.z(i) + dz * shift);
                     }
                     result.add(out.toBakedQuad(q.getSprite()));
@@ -299,7 +316,7 @@ final class BookshelfModel extends ForwardingBakedModel {
         private static Books[] mount(Books[] rows, Renderer renderer, Direction front) {
             var result = new Books[rows.length];
             for (int i = 0; i < rows.length; i++) {
-                result[i] = Books.bake(BookshelfModel.inDoor(rows[i].model, renderer, front), renderer);
+                result[i] = Books.bake(BookshelfModel.inDoor(rows[i].model, renderer, front, .5f), renderer);
             }
             return result;
         }
@@ -469,10 +486,7 @@ final class BookshelfModel extends ForwardingBakedModel {
                         // Project the flat board at its physical dimensions, before
                         // the hinge rotates it beyond the owning texture cell.
                         float x = out.x(i) > .5f ? out.x(i) - 1 + (float) leaf.width : out.x(i);
-                        // Seat the hinge end just inside the wood so it cannot flicker
-                        // against the wall at 90 degrees. Keep the cap for standalone doors.
-                        if (leaf == DoorSwing.NARROW && surface.cullFace == Direction.EAST) x -= 1 / 1024f;
-                        out.pos(i, x, out.y(i), out.z(i) * (float) DoorSwing.DEPTH);
+                        out.pos(i, x, out.y(i), out.z(i));
                     }
                     out.uv(i, Synapheia.u(face, out.x(i), out.z(i)), Synapheia.v(face, out.y(i), out.z(i)));
                 }

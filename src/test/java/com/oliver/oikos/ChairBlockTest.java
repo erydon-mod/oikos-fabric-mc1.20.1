@@ -162,10 +162,18 @@ class ChairBlockTest {
                     .toList();
             for (var table : Oikos.TABLES) {
                 var top = table.getDefaultState();
+                var coffee = top.with(TableBlock.HEIGHT, TableBlock.Height.LOW);
+                room.blocks.put(tablePos, coffee);
+                assertFalse(ChairBlock.canTuck(room, base, lower));
+                assertFalse(ChairBlock.canTuck(room, base.up(), upper));
+                assertSame(lower, tucked.getStateForNeighborUpdate(front, coffee, null, base, tablePos));
                 room.blocks.put(tablePos, top);
                 assertSame(lower, chair.placement(room, base, player, side));
                 assertTrue(ChairBlock.canTuck(room, base, lower));
                 assertTrue(ChairBlock.canTuck(room, base.up(), upper));
+                var properties = chair.getStateManager().getProperties();
+                assertEquals(List.of(FACING, TUCKED), DebugStickProperties.visible(properties, lower, room, base));
+                assertEquals(List.of(FACING, TUCKED), DebugStickProperties.visible(properties, upper, room, base.up()));
                 assertSame(tucked, tucked.getStateForNeighborUpdate(front, top, null, base, tablePos));
                 var shape = top.getCollisionShape(room, tablePos).offset(front.getOffsetX(), 0, front.getOffsetZ());
                 assertFalse(VoxelShapes.matchesAnywhere(shape, tucked.getCollisionShape(room, base),
@@ -177,6 +185,23 @@ class ChairBlockTest {
             }
             assertSame(lower, tucked.getStateForNeighborUpdate(front, air, null, base, tablePos));
             assertSame(upper, upper.cycle(TUCKED).getStateForNeighborUpdate(Direction.DOWN, lower, null, base.up(), base));
+        }
+    }
+
+    @Test
+    void onlyAMatchingSecondItemCanRaiseTheClickedCoffeeTable() {
+        for (var table : Oikos.TABLES) {
+            var full = table.getDefaultState();
+            var low = full.with(TableBlock.HEIGHT, TableBlock.Height.LOW);
+            for (var other : Oikos.TABLES) {
+                var item = other.asItem().getDefaultStack();
+                for (var face : Direction.values()) {
+                    assertEquals(other == table && face == Direction.UP, TableBlock.canRaise(low, item, face, true, false));
+                    assertEquals(other == table, TableBlock.canRaise(low, item, face, true, true));
+                    assertFalse(TableBlock.canRaise(low, item, face, false, true));
+                    assertFalse(TableBlock.canRaise(full, item, face, true, true));
+                }
+            }
         }
     }
 

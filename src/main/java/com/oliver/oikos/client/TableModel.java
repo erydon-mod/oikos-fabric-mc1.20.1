@@ -29,25 +29,26 @@ final class TableModel extends ForwardingBakedModel {
     private final List<BakedQuad> inventory;
 
     TableModel(BakedModel fallback, FurnitureMeshes library, Sprite[] timber, Sprite[] veneer,
-               String style, boolean item) {
+               String style, boolean low, boolean item) {
         wrapped = fallback;
         this.library = library;
         this.timber = timber;
         this.veneer = veneer;
+        String prefix = low ? "coffee/" : "";
         boolean modern = style.equals("modern");
         for (int mask = 0; mask < (item ? 1 : parts.length); mask++) {
-            parts[mask] = Synapheia.tableParts(library, style, mask);
+            parts[mask] = Synapheia.tableParts(library, prefix, style, mask);
             // Only 47 combinations can occur. Each inside corner must
             // have both of its adjacent edges connected.
             int possible = TableBlock.possibleCorners(mask);
             for (int corners = 0; corners < 16; corners++) {
                 if ((corners & possible) != corners) continue;
                 int id = mask | (corners << 4);
-                tops[id] = library.group("top/" + (modern ? 15 : id))[Direction.NORTH.getHorizontal()];
+                tops[id] = library.group(prefix + "top/" + (modern ? 15 : id))[Direction.NORTH.getHorizontal()];
             }
         }
-        legs = library.group(style + "/leg");
-        returns = library.group(style + "/return");
+        legs = library.group(prefix + style + "/leg");
+        returns = library.group(prefix + style + "/return");
         inventory = item ? List.copyOf(bake(null, null)) : null;
     }
 

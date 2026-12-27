@@ -11,7 +11,22 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "oikos:oak_gothic_table"
+          "name": "oikos:oak_gothic_table",
+          "functions": [
+            {
+              "function": "minecraft:set_count",
+              "count": 2,
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "oikos:oak_gothic_table",
+                  "properties": {
+                    "height": "full"
+                  }
+                }
+              ]
+            }
+          ]
         }
       ]
     }

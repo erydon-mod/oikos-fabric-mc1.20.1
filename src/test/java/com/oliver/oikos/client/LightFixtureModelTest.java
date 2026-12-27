@@ -1,0 +1,309 @@
+package com.oliver.oikos.client;
+
+import com.oliver.oikos.CeilingLightBlock;
+import com.oliver.oikos.LightFixture;
+import com.oliver.oikos.Oikos;
+import com.oliver.oikos.PanellingBlock;
+import com.oliver.oikos.PictureLightBlock;
+import com.oliver.oikos.WoodLayerBlock;
+import net.fabricmc.fabric.api.renderer.v1.material.BlendMode;
+import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.client.render.block.BlockModels;
+import net.minecraft.client.render.model.BakedModel;
+import net.minecraft.client.render.model.BakedQuad;
+import net.minecraft.client.texture.Sprite;
+import net.minecraft.client.util.ModelIdentifier;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.world.BlockRenderView;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Map;
+
+import static com.oliver.oikos.client.BookshelfDoorPreviewTest.render;
+import static com.oliver.oikos.client.BookshelfPreviewTest.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class LightFixtureModelTest {
+    private static final BlockPos POS = new BlockPos(0, 62, 0);
+
+    private static LightFixtureModel wrap(OikosClient.Models models, BakedModel base, ModelIdentifier id, Sprite[] atlas) {
+        return assertInstanceOf(LightFixtureModel.class, models.wrap(base, id, null, texture -> {
+            var path = texture.getTextureId().getPath();
+            assertTrue(path.startsWith("block/lights/"));
+            if (path.endsWith("_lit") || path.endsWith("/flame") || path.endsWith("/heart")) return atlas[1];
+            if (path.endsWith("/wick")) return atlas[2];
+            return atlas[0];
+        }));
+    }
+
+    @Test
+    void onlyTheWorkingEndOfEachLightEmitsAndOnlyWhileLit() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (var block : Oikos.LIGHTS) {
+                var fixture = block.fixture();
+                if (fixture == LightFixture.GEORGIAN_PICTURE) continue;
+                var base = bake(fixture.id, Direction.NORTH, atlas[0]);
+                var item = wrap(models, base, new ModelIdentifier("oikos", fixture.id, "inventory"), atlas);
+                assertTrue(item.isVanillaAdapter());
+                var icon = item.getQuads(null, null, null);
+                assertSame(icon, item.getQuads(null, null, null));
+                assertTrue(!icon.isEmpty() && icon.size() < 1200, fixture.id);
+                for (var q : icon) for (int i = 0; i < 4; i++) for (int j = 0; j < 3; j++) {
+                    float c = Float.intBitsToFloat(q.getVertexData()[i*8 + j]);
+                    assertTrue(c > 0 && c < 1, fixture.id);
+                }
+                for (var state : block.getStateManager().getStates()) {
+                    var model = wrap(models, base, BlockModels.getModelId(state), atlas);
+                    assertTrue(SodiumTerrain.furniture(model));
+                    var quads = model.getQuads(state, null, null);
+                    assertFalse(quads.isEmpty());
+                    assertSame(quads, model.getQuads(state, null, null));
+                    boolean end = !fixture.pendant() || switch (state.get(CeilingLightBlock.PART)) {
+                        case SINGLE, BOTTOM -> true;
+                        case TOP, ROD -> false;
+                    };
+                    boolean lit = end && state.get(PictureLightBlock.LIT);
+                    boolean candles = fixture.id.startsWith("gothic") && end;
+                    assertEquals(candles, quads.stream().anyMatch(q -> q.getSprite() == atlas[2]));
+                    assertEquals(lit, quads.stream().anyMatch(q -> q.getSprite() == atlas[1]));
+                    int[] count = {0};
+                    render(Map.of(POS, state), POS, model).forEach(q -> {
+                        assertEquals(BlendMode.SOLID, q.material().blendMode());
+                        assertEquals(1, q.faceNormal().length(), .015);
+                        assertEquals(quads.get(count[0]++).getSprite() == atlas[1], q.material().emissive());
+                        if (q.material().emissive()) assertEquals(0xf000f0, q.lightmap(0));
+                    });
+                    assertEquals(quads.size(), count[0]);
+                }
+            }
+        });
+    }
+
+    @Test
+    void extensionsMeetAtTheBlockEdgesAndKeepTheApprovedSuspensionWidth() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (var block : Oikos.LIGHTS) {
+                if (!block.fixture().pendant()) continue;
+                var base = bake(block.fixture().id, Direction.NORTH, atlas[0]);
+                for (var front : Direction.Type.HORIZONTAL) {
+                    var rod = block.getDefaultState().with(CeilingLightBlock.PART, CeilingLightBlock.Part.ROD)
+                            .with(PictureLightBlock.FACING, front);
+                    var model = wrap(models, base, BlockModels.getModelId(rod), atlas);
+                    double[] span = {1, -1, 1, -1};
+                    boolean twin = block.fixture() == LightFixture.MODERN_PENDANT;
+                    render(Map.of(POS, rod), POS, model).forEach(q -> {
+                        for (int i = 0; i < 4; i++) {
+                            double across = (q.x(i)-.5)*front.getOffsetZ() - (q.z(i)-.5)*front.getOffsetX();
+                            assertEquals(twin ? .5 : 0, Math.abs(across), 1.6/64);
+                            span[0] = Math.min(span[0], q.y(i));
+                            span[1] = Math.max(span[1], q.y(i));
+                            span[2] = Math.min(span[2], across);
+                            span[3] = Math.max(span[3], across);
+                        }
+                    });
+                    assertTrue(span[2] < 0 && span[3] > 0);
+                    if (twin) {
+                        assertEquals(0, span[0]);
+                        assertEquals(1, span[1]);
+                    } else {
+                        // End links must overlap the next run or they float apart.
+                        assertTrue(span[0] < 0 && span[1] > 1);
+                    }
+                }
+            }
+        });
+    }
+
+    @Test
+    void ceilingRosesReachTheCofferDeckAndStayInsideTheCarvingOnBothRenderers() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var coffer = Oikos.COFFERS.get(0).getDefaultState();
+            for (var block : Oikos.LIGHTS) {
+                var fixture = block.fixture();
+                if (fixture.mount != LightFixture.Mount.CEILING) continue;
+                var base = bake(fixture.id, Direction.NORTH, atlas[0]);
+                for (var state : block.getStateManager().getStates()) {
+                    boolean attached = !fixture.pendant() || switch (state.get(CeilingLightBlock.PART)) {
+                        case SINGLE, TOP -> true;
+                        case ROD, BOTTOM -> false;
+                    };
+                    var model = wrap(models, base, BlockModels.getModelId(state), atlas);
+                    var flat = model.getQuads(state, null, null);
+                    var cells = Map.of(POS, state, POS.up(), coffer);
+                    var world = (BlockRenderView) Proxy.newProxyInstance(getClass().getClassLoader(),
+                            new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> cells.get(args[0]));
+                    var sodium = new ArrayList<BakedQuad>();
+                    new SodiumTerrain(world, POS).render(() -> sodium.addAll(model.getQuads(state, null, null)));
+                    int[] index = {0};
+                    float[] highest = {0};
+                    render(cells, POS, model).forEach(q -> {
+                        int n = index[0]++;
+                        var baked = sodium.get(n);
+                        if (!attached) assertSame(flat.get(n), baked);
+                        for (int i = 0; i < 4; i++) {
+                            float y = q.y(i);
+                            assertEquals(y, Float.intBitsToFloat(baked.getVertexData()[8*i + 1]));
+                            if (!fixture.pendant()) {
+                                assertEquals(Float.intBitsToFloat(flat.get(n).getVertexData()[8*i + 1]) + 3/16f, y, .00001);
+                            }
+                            if (attached && y > 1) {
+                                assertTrue(Math.abs(q.x(i) - .5) <= 4.75/16, state::toString);
+                                assertTrue(Math.abs(q.z(i) - .5) <= 4.75/16, state::toString);
+                            }
+                            highest[0] = Math.max(highest[0], y);
+                        }
+                    });
+                    assertEquals(sodium.size(), index[0]);
+                    if (attached) assertEquals(1 + 3/16f, highest[0], 1e-5, state::toString);
+                    assertSame(flat, model.getQuads(state, null, null), "flat mount cache must stay separate");
+                }
+            }
+        });
+    }
+
+    @Test
+    void fabricAndSodiumLowerBothTheLampAndItsEmissiveSurfacesWithTheDesk() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var supports = new ArrayList<BlockState>();
+            var board = Oikos.POLISHED.get("oak_polished_layer").getDefaultState();
+            for (int i = 1; i <= 8; i++) supports.add(board.with(WoodLayerBlock.LAYERS, i));
+            supports.add(Blocks.OAK_SLAB.getDefaultState());
+            supports.add(board.with(WoodLayerBlock.TOP, true));
+            for (var block : Oikos.LIGHTS) {
+                if (!block.deskMounted()) continue;
+                var base = bake(block.fixture().id, Direction.NORTH, atlas[0]);
+                var lamp = block.getDefaultState();
+                var model = wrap(models, base, BlockModels.getModelId(lamp), atlas);
+                var full = model.getQuads(lamp, null, null);
+                for (var support : supports) {
+                    var cells = Map.of(POS, lamp, POS.down(), support);
+                    var world = (BlockRenderView) Proxy.newProxyInstance(getClass().getClassLoader(),
+                            new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> cells.get(args[0]));
+                    float shift = (float) support.getOutlineShape(world, POS.down()).getMax(Direction.Axis.Y) - 1;
+                    var sodium = new ArrayList<BakedQuad>();
+                    new SodiumTerrain(world, POS).render(() -> sodium.addAll(model.getQuads(lamp, null, null)));
+                    assertEquals(full.size(), sodium.size());
+                    int[] index = {0};
+                    float[] foot = {1};
+                    render(cells, POS, model).forEach(q -> {
+                        var original = full.get(index[0]);
+                        var moved = sodium.get(index[0]++);
+                        assertSame(original.getSprite(), moved.getSprite());
+                        assertEquals(original.getSprite() == atlas[1], q.material().emissive());
+                        for (int i = 0; i < 4; i++) {
+                            assertEquals(Float.intBitsToFloat(original.getVertexData()[8*i + 1]) + shift, q.y(i));
+                            assertEquals(q.y(i), Float.intBitsToFloat(moved.getVertexData()[8*i + 1]));
+                            assertEquals(q.x(i), Float.intBitsToFloat(original.getVertexData()[8*i]));
+                            assertEquals(q.z(i), Float.intBitsToFloat(original.getVertexData()[8*i + 2]));
+                            foot[0] = Math.min(foot[0], q.y(i));
+                        }
+                    });
+                    assertEquals(full.size(), index[0]);
+                    assertEquals(shift, foot[0]);
+                }
+            }
+        });
+    }
+
+    @Test
+    void bothRenderersFollowFreestandingMountsAndSculptureArms() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (var block : Oikos.LIGHTS) {
+                if (!block.wallMounted()) continue;
+                var base = bake(block.fixture().id, Direction.NORTH, atlas[0]);
+                for (var front : Direction.Type.HORIZONTAL) {
+                    var lamp = block.getDefaultState().with(PictureLightBlock.FACING, front);
+                    for (int offset : new int[]{0, 4, 7}) {
+                        var state = lamp.with(PictureLightBlock.OFFSET, offset);
+                        verifyAperture(models, base, atlas, state, front, offset);
+                        if (block.fixture().picture()) {
+                            verifyAperture(models, base, atlas, state.with(PictureLightBlock.EXTENDED, true),
+                                    front, offset);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    private void verifyAperture(OikosClient.Models models, BakedModel base, Sprite[] atlas,
+                                BlockState state, Direction front, int offset) {
+        var model = models.wrap(base, BlockModels.getModelId(state), null, texture -> {
+            var path = texture.getTextureId().getPath();
+            return path.endsWith("_lit") || path.endsWith("/flame") || path.endsWith("/heart") ? atlas[1] : atlas[0];
+        });
+        var cells = Map.of(POS, state);
+        var world = (BlockRenderView) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{BlockRenderView.class}, (proxy, method, args) ->
+                cells.getOrDefault(args[0], Blocks.AIR.getDefaultState()));
+        var baked = new ArrayList<BakedQuad>();
+        new SodiumTerrain(world, POS).render(() -> baked.addAll(model.getQuads(state, null, null)));
+        int[] count = {0};
+        double[] limits = {1, 1, -1};
+        render(cells, POS, model).forEach(q -> {
+            var other = baked.get(count[0]++);
+            for (int i = 0; i < 4; i++) {
+                assertEquals(q.x(i), Float.intBitsToFloat(other.getVertexData()[i*8]));
+                assertEquals(q.z(i), Float.intBitsToFloat(other.getVertexData()[i*8+2]));
+                double d = .5 + (q.x(i)-.5)*front.getOffsetX() + (q.z(i)-.5)*front.getOffsetZ();
+                limits[0] = Math.min(limits[0], d);
+                if (q.material().emissive()) {
+                    limits[1] = Math.min(limits[1], d);
+                    limits[2] = Math.max(limits[2], d);
+                }
+            }
+        });
+        assertEquals(count[0], baked.size());
+        assertEquals(-offset / 8., limits[0], .25/64, state::toString);
+        double depth = PictureLightBlock.sourceDepth(state) - offset / 8.;
+        assertTrue(depth >= limits[1] - 1./64 && depth <= limits[2] + 1./64, state::toString);
+    }
+
+    @Test
+    void everySpigotReachesTheTimberAtAllEightThicknesses() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (var block : Oikos.LIGHTS) {
+                var fixture = block.fixture();
+                if (fixture.mount != LightFixture.Mount.WALL || fixture == LightFixture.GEORGIAN_PICTURE) continue;
+                var base = bake(fixture.id, Direction.NORTH, atlas[0]);
+                for (var front : Direction.Type.HORIZONTAL) {
+                    var state = block.getDefaultState().with(PictureLightBlock.FACING, front);
+                    var model = wrap(models, base, BlockModels.getModelId(state), atlas);
+                    for (int i = 1; i <= 8; i++) {
+                        var wall = Oikos.PANELLING.get(0).getDefaultState()
+                                .with(PanellingBlock.FACING, front).with(PanellingBlock.LAYERS, i);
+                        Map<BlockPos, BlockState> cells = Map.of(POS, state, POS.offset(front.getOpposite()), wall);
+                        var world = (BlockRenderView) Proxy.newProxyInstance(getClass().getClassLoader(),
+                                new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> cells.get(args[0]));
+                        var baked = new ArrayList<BakedQuad>();
+                        new SodiumTerrain(world, POS).render(() -> baked.addAll(model.getQuads(state, null, null)));
+                        double[] min = {1};
+                        int[] count = {0};
+                        render(cells, POS, model).forEach(q -> {
+                            var other = baked.get(count[0]++);
+                            for (int j = 0; j < 4; j++) {
+                                assertEquals(q.x(j), Float.intBitsToFloat(other.getVertexData()[j*8]));
+                                assertEquals(q.z(j), Float.intBitsToFloat(other.getVertexData()[j*8+2]));
+                                double d = .5 + (q.x(j)-.5)*front.getOffsetX() + (q.z(j)-.5)*front.getOffsetZ();
+                                min[0] = Math.min(min[0], d);
+                            }
+                        });
+                        assertEquals(baked.size(), count[0]);
+                        assertEquals(-(8 - i)/8.0 - PanellingMeshes.woodRecess(8.2f, i) - .03/64, min[0], 1e-6);
+                    }
+                }
+            }
+        });
+    }
+}

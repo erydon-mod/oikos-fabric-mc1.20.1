@@ -46,18 +46,19 @@ class DoorAnimationsTest {
             var poses = new DoorLeaves.Rows(renderer);
             var bank = banks(Binding.LEATHER, sprites).get(Direction.NORTH).books();
             Mesh row = bank[0].upper();
-            var first = poses.posed(row, DoorSwing.WIDE, Direction.NORTH, true);
-            assertSame(first, poses.posed(row, DoorSwing.WIDE, Direction.NORTH, true));
-            assertNotSame(first, poses.posed(row, DoorSwing.WIDE, Direction.SOUTH, true));
-            assertNotSame(first, poses.posed(row, DoorSwing.WIDE, Direction.NORTH, false));
-            assertNotSame(first, poses.posed(row, DoorSwing.NARROW, Direction.NORTH, true));
-            assertNotSame(first, poses.posed(bank[1].upper(), DoorSwing.WIDE, Direction.NORTH, true));
-            assertNotSame(first, new DoorLeaves.Rows(renderer).posed(row, DoorSwing.WIDE, Direction.NORTH, true));
+            var first = poses.posed(row, DoorSwing.WIDE, Direction.NORTH, true, false);
+            assertSame(first, poses.posed(row, DoorSwing.WIDE, Direction.NORTH, true, false));
+            assertNotSame(first, poses.posed(row, DoorSwing.WIDE, Direction.SOUTH, true, false));
+            assertNotSame(first, poses.posed(row, DoorSwing.WIDE, Direction.NORTH, true, true));
+            assertNotSame(first, poses.posed(row, DoorSwing.WIDE, Direction.NORTH, false, false));
+            assertNotSame(first, poses.posed(row, DoorSwing.NARROW, Direction.NORTH, true, false));
+            assertNotSame(first, poses.posed(bank[1].upper(), DoorSwing.WIDE, Direction.NORTH, true, false));
+            assertNotSame(first, new DoorLeaves.Rows(renderer).posed(row, DoorSwing.WIDE, Direction.NORTH, true, false));
         });
     }
 
     @Test
-    void movingLeavesUseBothBindingBanksAndStayOnTheirPhysicalHinges() {
+    void movingLeavesRetainOneDeepBankAndAPolishedBackOnTheirPhysicalHinges() {
         withAtlas(sprites -> {
             var renderer = IndigoRenderer.INSTANCE;
             var tiles = Arrays.copyOf(sprites, BOOKS);
@@ -65,8 +66,8 @@ class DoorAnimationsTest {
                 var banks = banks(binding, sprites);
                 for (String wood : List.of("walnut", "oak")) {
                     String id = binding.id(wood);
-                    var leaves = new DoorLeaves(bake(id, Direction.NORTH, tiles[0]), renderer,
-                            tiles, banks.get(Direction.NORTH), banks.get(Direction.SOUTH),
+                    var leaves = new DoorLeaves(bake(id + "_door", Direction.NORTH, tiles[0]), renderer,
+                            tiles, banks.get(Direction.NORTH).inDoor(renderer, Direction.NORTH),
                             bake("door_pull", Direction.NORTH, sprites[BRASS]));
                     var open = new OpenDoorModel(bake(id + "_door_open", Direction.NORTH, tiles[0]),
                             renderer, tiles, leaves);
@@ -100,18 +101,29 @@ class DoorAnimationsTest {
         DoorLeaves.pose(transforms, state, mask, progress);
         var span = new DoubleSummaryStatistics();
         var depth = new DoubleSummaryStatistics();
+        var books = new DoubleSummaryStatistics();
+        int[] backing = {0};
         var v = new Vector3f();
         mesh.forEach(q -> {
+            int slot = (int) ((q.u(0) + q.u(1) + q.u(2) + q.u(3)) * SLOTS / 4);
+            boolean rear = slot < BOOKS;
             for (int i = 0; i < 4; i++) {
                 v.set(q.x(i), q.y(i), q.z(i)).mulPosition(transforms.peek().getPositionMatrix());
                 double dx = 64 * v.x - 32, dz = 64 * v.z - 32;
                 double across = 29 - dx * jamb.getOffsetX() - dz * jamb.getOffsetZ();
                 double out = dx * outward.getOffsetX() + dz * outward.getOffsetZ() - 32 + 16 * (1 - progress);
                 span.accept(across * Math.cos(a) + out * Math.sin(a));
-                depth.accept(out * Math.cos(a) - across * Math.sin(a));
+                double d = out * Math.cos(a) - across * Math.sin(a);
+                depth.accept(d);
+                double fromFront = state.get(SWING_BACK) ? d : 16-d;
+                if (slot >= BOOKS && slot != BRASS) books.accept(fromFront);
+                rear &= Math.abs(fromFront - 15.5) < .002;
                 assertEquals(q.y(i), v.y, 1e-6);
             }
+            if (rear) backing[0]++;
         });
+        assertTrue(books.getMin() > 0 && books.getMax() >= 11.99 && books.getMax() <= 13.501);
+        assertEquals(1, backing[0]);
         assertEquals(0, span.getMin(), .002);
         assertEquals(narrow ? 58 : 61, span.getMax(), .002);
         assertEquals(0, depth.getMin(), .002);

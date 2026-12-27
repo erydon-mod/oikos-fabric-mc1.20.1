@@ -1,0 +1,237 @@
+package com.oliver.oikos;
+
+import net.minecraft.block.AbstractBlock;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.registry.Registries;
+import net.minecraft.registry.Registry;
+import net.minecraft.state.StateManager;
+import net.minecraft.state.property.BooleanProperty;
+import net.minecraft.state.property.EnumProperty;
+import net.minecraft.state.property.IntProperty;
+import net.minecraft.state.property.Property;
+import net.minecraft.util.Identifier;
+import net.minecraft.util.StringIdentifiable;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+
+import static com.oliver.oikos.SwitchLights.*;
+import static net.minecraft.state.property.Properties.HORIZONTAL_FACING;
+import static net.minecraft.state.property.Properties.LAYERS;
+import static net.minecraft.state.property.Properties.LIT;
+import static org.junit.jupiter.api.Assertions.*;
+
+class SwitchLightsTest {
+    private static final BlockPos A = new BlockPos(-24, 20, 14), B = A.east(3), C = B.east(3);
+    private static final BooleanProperty FRAME = BooleanProperty.of("frame");
+    private static final IntProperty OFFSET = IntProperty.of("offset_y", 0, 1);
+    private static final BooleanProperty BRIGHTNESS = BooleanProperty.of("brightness");
+    private static final EnumProperty<Mount> MOUNT = EnumProperty.of("mount", Mount.class);
+    private static BlockState lamp, pendant, wall, modern, layer, large, halo, lantern, part, chain;
+
+    private enum Mount implements StringIdentifiable {
+        PIER, HANGING, WALL;
+        public String asString() { return name().toLowerCase(java.util.Locale.ROOT); }
+    }
+
+    // A small stand-in for each foreign block's state contract. No optional mod is
+    // required on the test classpath and a vanilla LIT property alone is never enough.
+    private static BlockState fixture(String id, Property<?>... keys) {
+        var block = new Block(AbstractBlock.Settings.create()) {
+            @Override protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+                builder.add(keys);
+            }
+        };
+        return Registry.register(Registries.BLOCK, new Identifier(id), block).getDefaultState();
+    }
+
+    @BeforeAll
+    static void init() {
+        BookshelfBlockTest.registerFurniture();
+        lamp = Oikos.GEORGIAN_PICTURE_LIGHT.getDefaultState();
+        pendant = Oikos.LIGHTS.stream().filter(l -> l instanceof CeilingLightBlock).findFirst().orElseThrow().getDefaultState();
+        wall = fixture("erydon:test_light_wall", LIT, HORIZONTAL_FACING, FRAME).with(LIT, true);
+        modern = fixture("erydon:test_light_modern", LIT, HORIZONTAL_FACING, FRAME)
+                .with(HORIZONTAL_FACING, Direction.WEST).with(LIT, true);
+        layer = fixture("erydon:test_layer_vertical", LAYERS, HORIZONTAL_FACING).with(HORIZONTAL_FACING, Direction.WEST);
+        large = fixture("erydon:test_light_pendant", LIT, FRAME).with(LIT, true);
+        halo = fixture("erydon:light_pendant_halo", LIT).with(LIT, true);
+        lantern = fixture("daedalon:test_lantern", LIT, MOUNT, PictureLightBlock.SIZE, BRIGHTNESS)
+                .with(LIT, true).with(MOUNT, Mount.HANGING).with(BRIGHTNESS, false);
+        part = fixture("daedalon:lantern_part", OFFSET);
+        chain = fixture("daedalon:lantern_chain", PictureLightBlock.SIZE);
+    }
+
+    @Test
+    void overlappingSwitchesReadActualLightsAndRespectManualChanges() {
+        var world = new Scene();
+        world.put(A, lamp);
+        world.put(B, lantern);
+        world.put(C, wall);
+        var entrance = List.of(A, B);
+        var bedside = List.of(C, B);
+        assertTrue(apply(world, entrance, null));
+        assertFalse(world.state(A).get(LIT));
+        assertFalse(world.state(B).get(LIT));
+        assertTrue(apply(world, bedside, null)); // mixed group turns on
+        assertSame(lantern, world.state(B)); // dim setting preserved
+        assertSame(wall, world.state(C));
+        assertFalse(world.state(A).get(LIT));
+        assertTrue(apply(world, bedside, null));
+        world.put(A, lamp); // manual switch
+        assertTrue(apply(world, entrance, null));
+        assertSame(lamp, world.state(A));
+        assertSame(lantern, world.state(B));
+        assertFalse(world.state(C).get(LIT));
+        int writes = world.writes;
+        assertTrue(apply(world, entrance, true));
+        assertEquals(writes, world.writes);
+    }
+
+    @Test
+    void pendantAlwaysLinksToCeilingAndFindsTheNewBulb() {
+        for (var state : List.of(pendant, large)) {
+            var world = new Scene();
+            world.put(A, state);
+            world.put(A.down(), state);
+            assertEquals(A, resolve(world, A.down()).anchor());
+            world.put(A.down(2), state);
+            assertEquals(A.down(2), resolve(world, A).bottom());
+            world.autoPropagate = true;
+            assertTrue(apply(world, List.of(A, A.down(), A), null));
+            assertEquals(1, world.writes, "owner callback changes the entire fitting");
+            assertFalse(world.state(A).get(LIT));
+            assertFalse(world.state(A.down(2)).get(LIT));
+        }
+    }
+
+    @Test
+    void erydonWallStacksStopAtAFrameOrOrientationChange() {
+        var world = new Scene();
+        world.put(A, wall);
+        world.put(A.up(), wall);
+        world.put(A.down(), wall.cycle(FRAME));
+        world.put(A.up(2), wall.cycle(HORIZONTAL_FACING));
+        assertEquals(A, resolve(world, A.up()).anchor());
+        assertTrue(apply(world, List.of(A, A.up()), false));
+        assertEquals(2, world.writes);
+        assertFalse(world.state(A.up()).get(LIT));
+        assertTrue(world.state(A.up(2)).get(LIT));
+        assertTrue(world.state(A.down()).get(LIT));
+    }
+
+    @Test
+    void modernMountChecksTheActualWallPlane() {
+        var world = new Scene();
+        for (int y = 0; y < 4; y++) world.put(A.up(y), modern);
+        world.put(A.west(), layer.with(LAYERS, 3));
+        world.put(A.west().up(), layer.with(LAYERS, 3));
+        world.put(A.west().up(2), layer.with(LAYERS, 4));
+        world.put(A.west().up(3), layer.with(LAYERS, 4).with(HORIZONTAL_FACING, Direction.SOUTH));
+        assertEquals(A, resolve(world, A.up()).anchor());
+        assertTrue(apply(world, List.of(A.up()), false));
+        assertEquals(2, world.writes);
+        assertTrue(world.state(A.up(2)).get(LIT));
+        assertEquals(A.up(3), resolve(world, A.up(3)).anchor());
+        world.put(A.west().up(2), layer.with(LAYERS, 8));
+        world.put(A.west().up(3), layer.with(HORIZONTAL_FACING, Direction.EAST));
+        assertEquals(A.up(2), resolve(world, A.up(3)).anchor(), "opposite face is flush");
+    }
+
+    @Test
+    void daedalonResolvesOwnedPartsAndFollowsExtensionsOnlyToAHangingLantern() {
+        var world = new Scene();
+        world.put(A, chain);
+        world.put(A.down(), chain);
+        world.put(A.down(2), lantern);
+        world.put(A.down(3), part.with(OFFSET, 0));
+        assertEquals(A.down(2), resolve(world, A.down(3)).anchor());
+        assertEquals(A.down(2), resolve(world, A).anchor());
+        assertTrue(apply(world, List.of(A, A.down(2), A.down(3)), null));
+        assertEquals(1, world.writes);
+        assertSame(lantern.with(LIT, false), world.state(A.down(2)));
+        world.put(A.down(2), lantern.with(MOUNT, Mount.PIER));
+        assertNull(resolve(world, A));
+        assertNull(resolve(world, A.down(3)));
+        world.put(A.down(), part.with(OFFSET, 1));
+        assertNull(resolve(world, A.down()));
+        world.put(A.down(2), lantern.with(MOUNT, Mount.WALL).with(PictureLightBlock.SIZE, PictureLightBlock.Size.LARGE));
+        assertEquals(A.down(2), resolve(world, A.down()).anchor());
+        assertEquals(A.down(2), resolve(world, A.down(3)).anchor());
+    }
+
+    @Test
+    void preflightProtectsTheWholeGroupIncludingPartsAndHaloEdges() {
+        var world = new Scene();
+        world.put(A, lamp);
+        for (var state : List.of(large, pendant, wall, modern)) {
+            world.put(B, state);
+            world.put(B.up(), state);
+            world.deny = B.up();
+            assertFalse(apply(world, List.of(A, B), null));
+        }
+        world.put(B.up(), Blocks.AIR.getDefaultState());
+        world.put(B, lantern);
+        world.deny = B.down();
+        assertFalse(apply(world, List.of(A, B), null));
+        world.put(B, large);
+        world.deny = B.east();
+        assertFalse(apply(world, List.of(A, B), null));
+        world.deny = null;
+        world.unloaded = B.south(2).east(2);
+        assertFalse(apply(world, List.of(A, B), null));
+        assertEquals(0, world.writes);
+    }
+
+    @Test
+    void staleLinksAndHelpersCannotOperateUnrelatedBlocks() {
+        var world = new Scene();
+        world.put(A, halo);
+        world.put(B, Blocks.FURNACE.getDefaultState());
+        assertFalse(candidate(world.state(A)));
+        assertFalse(candidate(world.state(B)));
+        assertTrue(candidate(lamp));
+        assertTrue(candidate(lantern));
+        assertTrue(candidate(modern));
+        assertFalse(apply(world, List.of(A, B, C), true));
+        world.put(C, lamp);
+        assertFalse(apply(world, Collections.nCopies(SwitchData.MAX_LIGHTS + 1, C), false));
+        assertTrue(apply(world, List.of(A, B, C), false));
+        assertEquals(1, world.writes);
+        assertFalse(world.state(C).get(LIT));
+    }
+
+    @Test
+    void failedWriteRestoresEarlierChanges() {
+        var world = new Scene();
+        world.put(A, lamp);
+        world.put(B, lamp);
+        world.refuse = B;
+        assertFalse(apply(world, List.of(A, B), null));
+        assertSame(lamp, world.state(A));
+        assertSame(lamp, world.state(B));
+    }
+
+    private static final class Scene extends HashMap<BlockPos, BlockState> implements Access {
+        private int writes;
+        private BlockPos deny, unloaded, refuse;
+        private boolean autoPropagate;
+        public boolean loaded(BlockPos pos) { return !pos.equals(unloaded); }
+        public BlockState state(BlockPos pos) { return getOrDefault(pos, Blocks.AIR.getDefaultState()); }
+        public boolean permitted(BlockPos pos) { return loaded(pos) && !pos.equals(deny); }
+        public boolean set(BlockPos pos, BlockState state) {
+            if (pos.equals(refuse)) return false;
+            writes++;
+            put(pos, state);
+            if (autoPropagate) replaceAll((p, old) -> old.isOf(state.getBlock()) ? old.with(LIT, state.get(LIT)) : old);
+            return true;
+        }
+    }
+}

@@ -11,6 +11,9 @@ GOLD_LEAF = (229, 160, 29)  # ERYDON bronze albedo, #e5a01d
 # Match ERYDON's cover_bronze_gloss_s. LabPBR green 255 takes the metal
 # tint from albedo, so brass and both leaf colours keep their own hue.
 POLISHED_METAL = (255, 255, 0, 255)
+# Complementary and ERYDON square the red channel. (213/255)² ≈ 0.70.
+# Keep the LabPBR conductor code intact. ERYDON scales its coverage separately.
+BOOK_GILT = (213, 255, 0, 255)
 
 
 def rgb(a):
@@ -28,7 +31,7 @@ def brass():
 
 
 def gilt():
-    """The thronos and leather bindings use the same gold leaf."""
+    """Polished gold leaf for the thronos and cabinet fittings."""
     return {"": Image.new("RGB", (64, 64), GOLD_LEAF),
             "_s": Image.new("RGBA", (64, 64), POLISHED_METAL),
             "_n": Image.new("RGBA", (64, 64), (128, 128, 255, 255))}
@@ -51,28 +54,29 @@ def veneer(wood):
         k, l = (i+1) % cols, (j+1) % rows
         return ((1-u) * a[j, i] + u * a[j, k]) * (1-v) + ((1-u)*a[l, i] + u*a[l, k])*v
 
-    # Grain follows each cut through the growth rings. The coordinates wrap
-    # before cutting into 36 tiles, including at negative world positions.
-    warp = .095*noise(4, 4) + .018*noise(7, 13) + .006*noise(22, 22)
-    t = y + .085*np.sin(x+2*y) + warp
-    ribbon = np.sin(13*t + 1.2*np.sin(3*x+2*y))
-    fine = 3.7*noise(60, N) + 3.2*noise(15, 254) + 3.6*noise(N, N)
-    pores = np.maximum(0, noise(122, N)-1.04)
-    if wood == "walnut":
-        base = (61, 36, 23)
-        heart = np.sqrt(.04 + (1-np.cos(4*t+.56*np.sin(2*x))) + .63*(1-np.cos(2*x+y)))
-        ring = 53*heart + 1.2*noise(3, 8)
-        curl = np.sin(ring + .25*np.sin(ring*2))
-        value = (11*np.cos(4*t+x) + 6*noise(4, 10) + 5*ribbon + 6*curl
-                 - 12*np.maximum(0, curl)**6 + 3*np.sin(2.2*ring)
-                 + 5*np.sin(7*heart) + fine - 13*pores)
+    # Quarter-sawn oak and straight-cut walnut. The figure meanders only
+    # a few texels across six blocks. Vary the spacing along each ring and
+    # fade the darker lines out along their length to avoid regular stripes.
+    oak = wood == "oak"
+    drift = .019*noise(3, 5) + .005*noise(6, 16) + .003*noise(15, 28)
+    t = y + (1 if oak else 1.7)*drift
+    phase = (39 if oak else 30)*t + 1.1*noise(2, 11) + .28*noise(5, 21)
+    growth = np.maximum(0, np.cos(phase))
+    fibre = 3.1*noise(58, N) + 2.9*noise(11, 256) + 2.9*noise(N, N)
+    pores = np.maximum(0, noise(114, N)-1.1)
+    grain = np.clip(1 + .59*noise(5, 27), 0, 1.8)
+    if oak:
+        base = (176, 118, 64)
+        # Fine rays run along the timber between lines of open pores.
+        rays = np.maximum(0, noise(26, 163)-1.48)
+        value = (5.3*noise(3, 10) + 4.7*noise(3, 46) - 11*grain*growth**6
+                 + 2.2*np.sin(phase) + 14*rays + fibre - (10 + 26*growth)*pores)
     else:
-        base = (177, 119, 65)
-        ring = 32*(y + .67*warp + .16*np.cos(2*x+y)) + 2*np.sin(7*t)
-        early = np.maximum(0, np.sin(ring))
-        rays = np.maximum(0, noise(38, 208)-1.4)
-        value = (10*np.cos(5*t) + 6*noise(4, 13) - 16*early**5
-                 + 5*np.sin(2*ring) + 17*rays + fine - (12 + 30*early)*pores)
+        base = (61, 36, 23)
+        # Walnut has broader, softer ribbons between the dark latewood.
+        ribbon = 6*t + .5*np.sin(x+y) + .25*noise(2, 4)
+        value = (9*np.cos(ribbon) + 6*noise(3, 11) + 4.7*noise(4, 38)
+                 - 12*grain*growth**4 + 3*np.sin(phase) + fibre - 13*pores)
     contrast = {"walnut": .65, "oak": 1.0}[wood]
     diffuse = rgb(base + contrast * value[:, :, None] * (1.04, .87, .61))
     # Compute the relief on the uncut torus so that neighbouring tiles share
@@ -278,7 +282,7 @@ def paint_binding(index, alternate):
     foil = ink == "#"
     # Flat leaf colour. The shader supplies all specular highlights.
     diffuse[foil] = GOLD_LEAF
-    spec[foil] = POLISHED_METAL
+    spec[foil] = BOOK_GILT
     spec[ink == "+", 0] *= .72
     for channel, axis in enumerate((1, 0)):
         emboss = foil.astype(float) - (ink == "+")*.7

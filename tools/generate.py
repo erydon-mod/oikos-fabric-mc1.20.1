@@ -3,9 +3,12 @@ import json
 from pathlib import Path
 
 from alum_tawed import collection as alum_tawed
-from bookshelf import (DIRECTIONS, JOINTS, ROWS, bindings, box, cabinet, door_case, doorway, end_books,
+from bookshelf import (DIRECTIONS, JOINTS, ROWS, bindings, box, cabinet, door_inventory, doorway, end_books,
                        joint, layout, pull, reverse)
+from lights.collection import LIGHTS, materials as light_materials, silhouette
+from lights.fixture import diffuser, elements as light_elements
 from panelling.inventory import inventory as panel_inventory
+from polished import inlaid_models, polished_models
 from materials import BOOKS, WOODS, brass, gilt, leather, rgb, veneer
 
 ROOT = Path(__file__).resolve().parents[1] / "src/main/resources"
@@ -37,12 +40,17 @@ def model(name, parent, textures, elements=None):
     write(ASSETS / "models" / (name + ".json"), obj)
 
 
-def register(name, variants, layered=False, lower_only=False):
+def register(name, variants, layered=False, lower_only=False, table=False):
     bid = f"oikos:{name}"
     entry = {"type": "minecraft:item", "name": bid}
     if lower_only:
         entry["conditions"] = [{"condition": "minecraft:block_state_property",
                                 "block": bid, "properties": {"half": "lower"}}]
+    if table:
+        entry["functions"] = [
+            {"function": "minecraft:set_count", "count": 2,
+             "conditions": [{"condition": "minecraft:block_state_property", "block": bid,
+                             "properties": {"height": "full"}}]}]
     if layered:
         # One item per layer deposited. A single layer uses the default count.
         entry["functions"] = [
@@ -79,8 +87,13 @@ def book_models(material, layouts, joints):
     item = cabinet(placed=False) + layouts[0] + list(reverse(layouts[1]))
     textures = {"particle": "#wood", **bindings(item, material)}
     model(f"block/{material}_bookshelf_inventory", "minecraft:block/block", textures, item)
+    door_item(material, layouts[0])
+
+
+def door_item(material, books):
     model(f"block/{material}_bookshelf_door_inventory", "minecraft:block/block",
-          {**textures, "pull": "oikos:block/door_pull"}, door_case(item + pull(), inventory=True))
+          {"particle": "#wood", **bindings(books, material), "pull": "oikos:block/door_pull"},
+          door_inventory(books))
 
 
 def register_cases(material, ids, doors):
@@ -308,7 +321,7 @@ def register_chairs():
     return chairs
 
 
-def table_parts(style):
+def table_parts(style, low=False):
     # A freestanding bay for vanilla renderers. The connected mesh is selected in world.
     parts = []
 
@@ -319,23 +332,33 @@ def table_parts(style):
             part["rotation"] = {"origin": [(64-x-w/2)/4, y/4, (z+d/2)/4], "axis": "y", "angle": 45}
         parts.append(part)
 
-    board(0, 60, 0, 64, 4, 64)
+    underside, edge_y = (29, 21.5) if low else (60, 50)
+    board(0, underside, 0, 64, 3 if low else 4, 64)
     if style != "modern":
         for edge in (4, 57):
-            board(4, 50, edge, 56, 10, 3, ends=("down",))
-            board(edge, 50, 7, 3, 10, 50, ends=("down",))
+            board(4, edge_y, edge, 56, underside-edge_y, 3, ends=("down",))
+            board(edge, edge_y, 7, 3, underside-edge_y, 50, ends=("down",))
 
     for x in (3, 61):
         for z in (3, 61):
             if style == "modern":
                 # Step the taper in three sections, leaving the underside open between legs.
-                for y, h, w in ((0, 20, 2.5), (20, 20, 3), (40, 20, 3.5)):
+                sections = ((0, 9, 3.5), (9, 10, 4.2), (19, 10, 5)) if low else (
+                    (0, 20, 2.5), (20, 20, 3), (40, 20, 3.5))
+                for y, h, w in sections:
                     board(x-w/2, y, z-w/2, w, h, w, ends=("down",))
             elif style == "georgian":
                 # A turned foot, slender shaft and two collars below the square head.
-                for y, h, w in ((0, 3, 3), (3, 4, 2.5), (7, 26, 2.8), (33, 3, 3.5), (36, 9, 3),
-                                (45, 2, 4), (47, 13, 5)):
-                    board(x-w/2, y, z-w/2, w, h, w, ends=("down",) if y == 47 else ("up", "down"))
+                sections = ((0, 2, 4.5), (2, 2, 3.4), (4, 9, 3.6), (13, 2, 4.2), (15, 4, 3.6),
+                            (19, 2, 4.8), (21, 8, 5.3)) if low else (
+                    (0, 3, 3), (3, 4, 2.5), (7, 26, 2.8), (33, 3, 3.5), (36, 9, 3),
+                    (45, 2, 4), (47, 13, 5))
+                for y, h, w in sections:
+                    board(x-w/2, y, z-w/2, w, h, w, ends=("down",) if y+h == underside else ("up", "down"))
+            elif low:
+                board(x-2.25, 0, z-2.25, 4.5, 3, 4.5)
+                board(x-2.6, 18, z-2.6, 5.2, 11, 5.2, ends=("down",))
+                board(x-1.65, 3, z-1.65, 3.3, 15, 3.3, bevel=True, ends=())
             else:
                 board(x-1.75, 0, z-1.75, 3.5, 6, 3.5)
                 board(x-2.5, 46, z-2.5, 5, 14, 5, ends=("down",))
@@ -348,34 +371,97 @@ def register_tables():
     for style in TABLE_STYLES:
         parent = f"block/{style}_table"
         model(parent, "minecraft:block/block", {"particle": "#wood"}, table_parts(style))
+        model(parent + "_low", "minecraft:block/block", {"particle": "#wood"}, table_parts(style, low=True))
         for wood in WOODS:
             name = f"{wood}_{style}_table"
-            model("block/" + name, "oikos:" + parent, {"wood": f"oikos:block/{wood}/0"})
+            for suffix in ("", "_low"):
+                model("block/" + name + suffix, "oikos:" + parent + suffix, {"wood": f"oikos:block/{wood}/0"})
             write(ASSETS / "models/item" / (name + ".json"), {
                 "parent": "oikos:block/" + name,
                 "display": {"gui": {"rotation": [20, 225, 0], "scale": [.67, .67, .67]}}})
-            tables.append(register(name, {"": {"model": "oikos:block/" + name}}))
+            tables.append(register(name, {
+                "height=full": {"model": "oikos:block/" + name},
+                "height=low": {"model": "oikos:block/" + name + "_low"}
+            }, table=True))
     for kind in ("items", "blocks"):
         write(ROOT / f"data/oikos/tags/{kind}/tables.json", {"replace": False, "values": tables})
     return tables
 
 
-def style_tags():
+def register_picture_light():
+    name = "georgian_picture_light"
+    variants = {}
+    for lit in (False, True):
+        suffix = "_lit" if lit else ""
+        art("light", "diffuser" + suffix, diffuser(lit))
+        path = "block/" + name + suffix
+        model(path, "minecraft:block/block", {
+            "particle": "#bronze", "bronze": "oikos:block/cabinet/brass",
+            "diffuser": "oikos:block/light/diffuser" + suffix
+        }, light_elements())
+        for i, side in enumerate(DIRECTIONS):
+            variants[f"facing={side},lit={str(lit).lower()}"] = {"model": "oikos:" + path, "y": i * 90}
+    model("item/" + name, "oikos:block/" + name, {})
+    lights = [register(name, variants)]
+    for material, maps in light_materials():
+        art("lights", material, maps)
+    for name, (style, kind) in LIGHTS.items():
+        if name == "georgian_picture_light":
+            continue
+        variants = {}
+        hanging = kind == "pendant_light"
+        for part in (("single", "top", "rod", "bottom") if hanging else ("single",)):
+            for lit in (False, True):
+                section = "" if part == "single" else "_"+part
+                suffix = "_lit" if lit and part in ("single", "bottom") else ""
+                path = "block/"+name+section+suffix
+                if not lit or suffix:
+                    textures, elements = silhouette(style, kind, lit, part)
+                    model(path, "minecraft:block/block", textures, elements)
+                for i, side in enumerate(DIRECTIONS):
+                    key = f"facing={side},lit={str(lit).lower()}" + (",part="+part if hanging else "")
+                    variants[key] = {"model": "oikos:"+path, "y": i*90}
+        model("item/"+name, "oikos:block/"+name, {})
+        lights.append(register(name, variants))
+    lights.extend(f"oikos:{style}_light_switch" for style in PANEL_STYLES)
+    write(ROOT / "data/minecraft/tags/blocks/mineable/pickaxe.json", {"replace": False, "values": lights})
+
+
+def register_trim(profile):
+    ids = [f"oikos:{wood}_{style}_{profile}" for style in PANEL_STYLES for wood in WOODS]
+    for bid in ids:
+        write(ROOT / f"data/oikos/loot_tables/blocks/{bid.split(':')[1]}.json", {
+            "type": "minecraft:block", "pools": [{
+                "rolls": 1, "conditions": [{"condition": "minecraft:survives_explosion"}],
+                "entries": [{"type": "minecraft:item", "name": bid}]
+            }]
+        })
+    for kind in ("blocks", "items"):
+        write(ROOT / f"data/oikos/tags/{kind}/{profile}s.json", {"replace": False, "values": ids})
+    return ids
+
+
+def style_tags(inlaid):
     # Extend the Collection's matching searches with each Oikos wood finish.
-    profiles = {style: [f"{style}_panelling", f"{style}_cabinet"] for style in PANEL_STYLES}
+    profiles = {style: [f"{style}_panelling", f"{style}_cabinet", f"{style}_coffered_ceiling", f"{style}_cornice"]
+                for style in PANEL_STYLES}
     for design, style in CHAIR_STYLES.items():
         profiles.setdefault(style, []).append(f"{design}_chair")
     for style in TABLE_STYLES:
         profiles.setdefault(style, []).append(f"{style}_table")
     for style, members in profiles.items():
         ids = [f"oikos:{wood}_{profile}" for profile in members for wood in WOODS]
+        ids.extend("oikos:"+name for name, (family, _) in LIGHTS.items() if family == style)
+        if style in PANEL_STYLES:
+            ids.append(f"oikos:{style}_light_switch")
+            ids.extend(inlaid[style])
         for kind in ("items", "blocks"):
             write(ROOT / f"data/style/tags/{kind}/{style}.json", {"replace": False, "values": ids})
 
 
 def generate():
     model("block/bookshelf", "minecraft:block/block", {"particle": "#wood"}, cabinet())
-    model("block/door_case", "minecraft:block/block", {"particle": "#wood"}, door_case(cabinet()))
+    model("block/door_case", "minecraft:block/block", {"particle": "#wood"}, cabinet(door=True))
     model("block/door_frame", "minecraft:block/block", {"particle": "#wood"}, doorway())
     art("", "door_pull", brass())
     art("chair", "gilt", gilt())
@@ -405,9 +491,22 @@ def generate():
     panels = register_panelling()
     chairs = register_chairs()
     tables = register_tables()
-    style_tags()
+    trim = register_trim("coffered_ceiling") + register_trim("cornice")
+    flooring = ("oak_herringbone", "walnut_herringbone", "basketweave", "oak_floorboards", "walnut_floorboards")
+    floor_states = {}
+    parquet = [bid for pattern in flooring
+               for bid in polished_models(pattern, register, model, floor_states, parquet=True)]
+    polished = [bid for wood in WOODS for bid in polished_models(wood, register, model, floor_states)]
+    inlaid = inlaid_models(WOODS, PANEL_STYLES, floor_states, register, model)
+    bordered = [bid for group in inlaid.values() for bid in group]
+    for kind in ("blocks", "items"):
+        write(ROOT / f"data/oikos/tags/{kind}/parquet.json", {"replace": False, "values": parquet})
+        write(ROOT / f"data/oikos/tags/{kind}/inlaid_flooring.json", {"replace": False, "values": bordered})
+    register_picture_light()
+    style_tags(inlaid)
     write(ROOT / "data/minecraft/tags/blocks/mineable/axe.json",
-          {"replace": False, "values": ids + doors + cabinets + panels + chairs + tables})
+          {"replace": False, "values": ids + doors + cabinets + panels + chairs + tables + polished + trim + parquet
+           + bordered})
     for tag in ("oikos/tags/blocks/bookshelves",
                 "oikos/tags/items/bookshelves"):
         write(ROOT / "data" / (tag+".json"), {"replace": False, "values": ids + doors})

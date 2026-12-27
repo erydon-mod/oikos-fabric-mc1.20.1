@@ -1,5 +1,13 @@
 package com.oliver.oikos.client;
 
+import com.oliver.oikos.CofferedCeilingBlock;
+import com.oliver.oikos.CorniceBlock;
+import com.oliver.oikos.LightFixture;
+import com.oliver.oikos.PanellingBlock;
+import com.oliver.oikos.PictureLightBlock;
+import com.oliver.oikos.ShallowStairsBlock;
+import com.oliver.oikos.SwitchBlock;
+import net.minecraft.block.BlockState;
 import net.minecraft.block.ShapeContext;
 import net.minecraft.entity.Entity;
 import net.minecraft.util.hit.BlockHitResult;
@@ -11,6 +19,7 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.world.BlockView;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -18,11 +27,11 @@ import java.util.List;
 import static com.oliver.oikos.BookshelfDoorBlock.*;
 
 /** Vanilla only tests the shapes of blocks the ray enters. A swung shelf can
- * instead occupy the next cell out from its jamb and the diagonal beside it. */
+ * reach two adjacent cells, and lamps project into panels or overhang their cell. */
 public final class DoorTargeting {
-    // BookshelfDoorBlock precomputes four facings × sixteen frame masks.
+    // Four facings × sixteen door frame masks, plus two overhanging pendant designs.
     // Reuse their decompositions on the client thread, with no world references.
-    private static final IdentityHashMap<VoxelShape, List<Box>> OPEN_BOXES = new IdentityHashMap<>(64);
+    private static final IdentityHashMap<VoxelShape, List<Box>> OPEN_BOXES = new IdentityHashMap<>(96);
     private final BlockView world;
     private final Vec3d eye;
     private final BlockPos.Mutable probe = new BlockPos.Mutable();
@@ -30,7 +39,7 @@ public final class DoorTargeting {
     private BlockHitResult nearest;
 
     // Each DDA step moves one cell along one axis. Within the same Y layer,
-    // remember which positions of the previous 3×3 window held no open door.
+    // remember which positions of the previous 3×3 window held no projecting shape.
     // One padding bit per row keeps horizontal shifts from wrapping.
     private static final int WINDOW = 0x777, CENTER = 0x020;
     private int previousY, previousOffset, clear;
@@ -41,19 +50,55 @@ public final class DoorTargeting {
         nearest = vanilla;
         // From the passage, vanilla can reach the owner first and return an
         // outlying leaf before testing a solid block between it and the eye.
-        obstructionContext = projectedDoor(world, vanilla)
+        obstructionContext = projectedOwner(world, vanilla) != null
                 ? (camera == null ? ShapeContext.absent() : ShapeContext.of(camera)) : null;
     }
 
     public static BlockHitResult pick(BlockView world, Vec3d eye, BlockHitResult vanilla, Entity camera) {
+        return pick(world, eye, vanilla, camera, Double.POSITIVE_INFINITY);
+    }
+
+    public static BlockHitResult pick(BlockView world, Vec3d eye, BlockHitResult vanilla, Entity camera, double reach) {
         var ray = new DoorTargeting(world, eye, vanilla, camera);
-        return BlockView.raycast(eye, vanilla.getPos(), ray, DoorTargeting::visit, r -> r.nearest);
+        var hit = BlockView.raycast(eye, vanilla.getPos(), ray, DoorTargeting::visit, r -> r.nearest);
+        // A panel's rectangular outline can stop the ray at the cornice
+        // plane, before a switch recessed in the field. Test only the plate
+        // on the struck face, within the original reach.
+        var side = hit.getSide();
+        if (hit.getType() != HitResult.Type.BLOCK || !side.getAxis().isHorizontal()) return hit;
+        var wall = world.getBlockState(hit.getBlockPos());
+        if (!(wall.getBlock() instanceof PanellingBlock)
+                || wall.get(PanellingBlock.FACING).getAxis() != side.getAxis()) return hit;
+        var owner = hit.getBlockPos().offset(side);
+        var state = world.getBlockState(owner);
+        if (!(state.getBlock() instanceof SwitchBlock) || state.get(SwitchBlock.FACING) != side) return hit;
+        var delta = hit.getPos().subtract(eye);
+        var end = eye.add(delta.normalize().multiply(Math.min(reach, delta.length() + 1)));
+        var plate = state.getOutlineShape(world, owner).raycast(eye, end, owner);
+        return plate == null ? hit : plate;
     }
 
     private BlockHitResult visit(BlockPos cell) {
         if (obstructionContext != null && !cell.equals(nearest.getBlockPos())) {
             var state = world.getBlockState(cell);
             if (!state.isAir()) test(cell, state.getOutlineShape(world, cell, obstructionContext));
+        }
+        // A lamp on low layers can lie wholly below the cell that owns it.
+        // The lower half of a shallow stair also projects into this cell.
+        probe.set(cell, Direction.UP);
+        var above = world.getBlockState(probe);
+        if ((above.getBlock() instanceof PictureLightBlock lamp && lamp.deskMounted())
+                || (above.getBlock() instanceof ShallowStairsBlock stair && !stair.upper())) {
+            test(probe, above.getOutlineShape(world, probe));
+        }
+        // The rose (or the entire flush lamp) can sit above its owner cell.
+        if (Math.min(eye.y, nearest.getPos().y) < cell.getY() + CofferedCeilingBlock.RECESS
+                && world.getBlockState(cell).getBlock() instanceof CofferedCeilingBlock) {
+            probe.set(cell, Direction.DOWN);
+            var below = world.getBlockState(probe);
+            if (below.getBlock() instanceof PictureLightBlock light && light.fixture().mount == LightFixture.Mount.CEILING) {
+                testCached(probe, below.getOutlineShape(world, probe));
+            }
         }
         int offset = 4 * cell.getX() + cell.getZ();
         clear = cell.getY() == previousY ? Integer.rotateRight(clear, offset - previousOffset) & WINDOW : 0;
@@ -65,15 +110,36 @@ public final class DoorTargeting {
             int dx = (slot >> 2) - 1, dz = (slot & 3) - 1;
             probe.set(cell.getX() + dx, cell.getY(), cell.getZ() + dz);
             var state = world.getBlockState(probe);
-            if (!isOpen(state)) {
+            var light = state.getBlock() instanceof PictureLightBlock lamp ? lamp : null;
+            boolean plate = state.getBlock() instanceof SwitchBlock;
+            if (state.getBlock() instanceof CorniceBlock) {
+                if (nearest.getType() != HitResult.Type.BLOCK || !probe.equals(nearest.getBlockPos())) {
+                    test(probe, state.getOutlineShape(world, probe));
+                }
+                continue;
+            }
+            if (!plate && light == null && !isOpen(state)) {
                 clear |= 1 << slot;
                 continue;
             }
             if (nearest.getType() == HitResult.Type.BLOCK && probe.equals(nearest.getBlockPos())) continue;
+            if (plate) {
+                var facing = state.get(SwitchBlock.FACING);
+                if (dx == facing.getOffsetX() && dz == facing.getOffsetZ()) test(probe, state.getOutlineShape(world, probe));
+                continue;
+            }
+            if (light != null) {
+                if (light.projects(state, dx, dz)) {
+                    var shape = state.getOutlineShape(world, probe);
+                    if (light.wallMounted()) test(probe, shape);
+                    else testCached(probe, shape);
+                }
+                continue;
+            }
             // An open door can face a later cell, so keep checking its direction.
             var front = openingSide(state);
             if (dx * front.getOffsetX() + dz * front.getOffsetZ() != -1) continue;
-            testDoor(probe, state.getOutlineShape(world, probe));
+            testCached(probe, state.getOutlineShape(world, probe));
         }
         // A neighbouring shape can extend into a later cell. Keep checking
         // for a nearer hit until the ray reaches the selected surface.
@@ -87,12 +153,12 @@ public final class DoorTargeting {
         if (hit != null) nearest = hit;
     }
 
-    private void testDoor(BlockPos owner, VoxelShape shape) {
+    private void testCached(BlockPos owner, VoxelShape shape) {
         if (shape.isEmpty()) return;
         var boxes = OPEN_BOXES.get(shape);
         if (boxes == null) {
             // Other mods may supply dynamic shapes. Never grow this cache for them.
-            if (OPEN_BOXES.size() >= 64) {
+            if (OPEN_BOXES.size() >= 96) {
                 test(owner, shape);
                 return;
             }
@@ -114,21 +180,44 @@ public final class DoorTargeting {
         if (hit != null) nearest = hit;
     }
 
-    private static boolean projectedDoor(BlockView world, BlockHitResult hit) {
-        if (hit.getType() != HitResult.Type.BLOCK) return false;
+    @Nullable
+    private static BlockState projectedOwner(BlockView world, BlockHitResult hit) {
+        if (hit.getType() != HitResult.Type.BLOCK) return null;
         var owner = hit.getBlockPos();
         var p = hit.getPos();
-        return (Math.abs(p.x - owner.getX() - .5) > .5000001 || Math.abs(p.z - owner.getZ() - .5) > .5000001)
-                && isOpen(world.getBlockState(owner));
+        if (p.y >= owner.getY() - .0000001 && p.y <= owner.getY() + 1.0000001
+                && Math.abs(p.x - owner.getX() - .5) <= .5000001
+                && Math.abs(p.z - owner.getZ() - .5) <= .5000001) {
+            return null;
+        }
+        var state = world.getBlockState(owner);
+        return isOpen(state) || state.getBlock() instanceof CorniceBlock
+                || state.getBlock() instanceof PictureLightBlock || state.getBlock() instanceof SwitchBlock
+                ? state : null;
     }
 
     /** The 1.20.1 server rejects hits over one block from the owner centre
      * on any axis. Keep the real surface for aiming and entity occlusion,
-     * then use the physical hinge for both predicted use and its packet. */
+     * then use the hinge or unrecessed fitting for predicted use and its packet. */
     public static BlockHitResult interactionHit(BlockView world, BlockHitResult hit) {
-        if (!projectedDoor(world, hit)) return hit;
+        var state = projectedOwner(world, hit);
+        if (state == null) return hit;
         var pos = hit.getBlockPos();
-        var state = world.getBlockState(pos);
+        if (state.getBlock() instanceof CorniceBlock) {
+            var p = hit.getPos();
+            return new BlockHitResult(new Vec3d(MathHelper.clamp(p.x, pos.getX(), pos.getX()+1.0), p.y,
+                    MathHelper.clamp(p.z, pos.getZ(), pos.getZ()+1.0)), hit.getSide(), pos, hit.isInsideBlock());
+        }
+        if (state.getBlock() instanceof PictureLightBlock lamp && lamp.deskMounted()) {
+            var surface = hit.getPos().add(0, PictureLightBlock.deskDrop(world, pos) / 8.0, 0);
+            return new BlockHitResult(surface, hit.getSide(), pos, hit.isInsideBlock());
+        }
+        if (!isOpen(state)) {
+            double inset = PictureLightBlock.inset(world, pos, state);
+            if (inset == 0) return hit;
+            var surface = hit.getPos().offset(state.get(PictureLightBlock.FACING), inset);
+            return new BlockHitResult(surface, hit.getSide(), pos, hit.isInsideBlock());
+        }
         var front = openingSide(state);
         int mask = frameMask(state, world, pos);
         if (state.get(SWING_BACK)) mask = reversed(mask);

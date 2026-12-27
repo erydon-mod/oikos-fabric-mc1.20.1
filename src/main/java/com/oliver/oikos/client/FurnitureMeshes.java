@@ -28,7 +28,10 @@ class FurnitureMeshes {
         this(renderer, asset, palette, null);
     }
 
-    FurnitureMeshes(Renderer renderer, String asset, Sprite palette, Sprite brass) {
+    // Optional finishes follow the five built-in materials in the OIK1 table.
+    record Finish(Sprite sprite, RenderMaterial material) {}
+
+    FurnitureMeshes(Renderer renderer, String asset, Sprite palette, Sprite brass, Finish... finishes) {
         this.renderer = renderer;
         this.palette = palette;
         this.brass = brass;
@@ -47,12 +50,22 @@ class FurnitureMeshes {
                 for (int group = 0; group < count; group++) {
                     String name = input.readUTF();
                     int faces = input.readUnsignedShort();
+                    // Item icons use only the unrotated mesh. Keep legacy furniture
+                    // orientation rules untouched for groups outside the finish table.
+                    boolean icon = finishes.length != 0 && name.endsWith("/icon");
                     var emitters = new QuadEmitter[4];
                     for (int i = 0; i < 4; i++) emitters[i] = builders[i].getEmitter();
                     for (int j = 0; j < faces; j++) {
                         int kind = input.readUnsignedByte();
                         Sprite material = kind == BRASS ? brass : palette;
-                        if (kind > BRASS || (material == null && kind >= PALETTE)) {
+                        RenderMaterial surface = kind == GLASS ? translucent : solid;
+                        if (kind > BRASS) {
+                            int index = kind - BRASS - 1;
+                            if (index >= finishes.length) throw new IOException("Unknown finish in " + name);
+                            material = finishes[index].sprite();
+                            surface = finishes[index].material();
+                        }
+                        if (material == null && kind >= PALETTE) {
                             throw new IOException("Unknown material in " + name);
                         }
                         for (int i = 3; i >= 0; i--) {
@@ -67,14 +80,16 @@ class FurnitureMeshes {
                                 v = material.getFrameV(v);
                             }
                             emitters[Direction.NORTH.getHorizontal()].pos(i, x, y, z).uv(i, u, v);
+                            if (icon) continue;
                             emitters[Direction.EAST.getHorizontal()].pos(i, 1-z, y, x).uv(i, u, v);
                             emitters[Direction.SOUTH.getHorizontal()].pos(i, 1-x, y, 1-z).uv(i, u, v);
                             emitters[Direction.WEST.getHorizontal()].pos(i, z, y, 1-x).uv(i, u, v);
                         }
                         for (QuadEmitter out : emitters) {
+                            if (icon && out != emitters[Direction.NORTH.getHorizontal()]) continue;
                             finishFace(out, kind < PALETTE);
-                            out.color(-1, -1, -1, -1).colorIndex(-1).tag(kind)
-                                    .material(kind == GLASS ? translucent : solid).emit();
+                            if (surface.emissive()) out.lightmap(0xf000f0, 0xf000f0, 0xf000f0, 0xf000f0);
+                            out.color(-1, -1, -1, -1).colorIndex(-1).tag(kind).material(surface).emit();
                         }
                     }
                     Mesh[] baked = new Mesh[4];

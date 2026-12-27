@@ -105,6 +105,46 @@ class PanellingModelTest {
         });
     }
 
+    @Test
+    void aCorniceLowersOnlyItsOwnFaceIncludingTheLastPanelAtARecessedReturn() {
+        withAtlas(sprites -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (var block : Oikos.PANELLING) {
+                var trim = Oikos.CORNICES.stream().filter(c -> c.wood().equals(block.wood())
+                        && c.style().equals(block.style())).findFirst().orElseThrow().getDefaultState();
+                for (var part : List.of(SINGLE, TOP, CROWN)) for (var face : Direction.Type.HORIZONTAL) {
+                    var state = block.getDefaultState().with(PART, part).with(FACING, face).with(LAYERS, 8);
+                    var panel = panel(models, state, sprites);
+                    var plain = render(Map.of(POS,state), POS, panel);
+                    var mount = POS.offset(face);
+                    var fitted = render(Map.of(POS,state, mount,trim.with(FACING,face)), POS, panel);
+                    var a = faceHeights(plain, face);
+                    var b = faceHeights(fitted, face);
+                    assertNotEquals(a, b);
+                    assertTrue(b.stream().anyMatch(y -> Math.abs(y*64-46.5f) < .01), "clear of 48/64 frieze");
+                    assertEquals(faceHeights(plain, face.getOpposite()), faceHeights(fitted, face.getOpposite()));
+
+                    var across = face.rotateYClockwise();
+                    var turn = mount.offset(across);
+                    var thin = state.with(FACING, across).with(LAYERS, 1);
+                    var cells = Map.of(POS,state, mount,thin, turn,trim.with(FACING,across),
+                            turn.offset(across),trim.with(FACING,face));
+                    assertEquals(b, faceHeights(render(cells, POS, panel), face), "return reaches diagonal panel");
+                    assertEquals(a, faceHeights(render(Map.of(POS,state), POS, panel), face), "removed trim");
+                }
+            }
+        });
+    }
+
+    private static Set<Float> faceHeights(Mesh mesh, Direction face) {
+        var heights = new HashSet<Float>();
+        mesh.forEach(q -> {
+            assertTrue(q.faceNormal().isFinite());
+            if (q.lightFace() == face) for (int i = 0; i < 4; i++) heights.add(q.y(i));
+        });
+        return heights;
+    }
+
     private static float frontEdge(Mesh mesh, Direction front) {
         float[] edge = {0};
         mesh.forEach(q -> {
@@ -314,7 +354,8 @@ class PanellingModelTest {
             int north = Direction.NORTH.getHorizontal();
             for (var style : List.of("modern", "glazed", "georgian", "gothic")) {
                 String panel = style.equals("glazed") ? "modern" : style;
-                var wall = panels.sized(panels.group(panel + "/extra/body")[north], Direction.NORTH, 8, false, false);
+                var wall = panels.sized(panels.group(panel + "/extra/body")[north], Direction.NORTH, 8,
+                        PanellingMeshes.Head.NORMAL, PanellingMeshes.Head.NORMAL);
                 for (var part : List.of("base", "extra", "middle")) {
                     var unit = cabinets.group(style + "/" + part + "/case")[north];
                     for (int edge = 0; edge <= 1; edge++) {

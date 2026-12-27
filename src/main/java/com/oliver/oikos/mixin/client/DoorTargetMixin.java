@@ -19,6 +19,6 @@ abstract class DoorTargetMixin {
                                      Operation<HitResult> original) {
         var hit = original.call(camera, reach, tickDelta, fluids);
         return hit instanceof BlockHitResult block
-                ? DoorTargeting.pick(camera.getWorld(), camera.getCameraPosVec(tickDelta), block, camera) : hit;
+                ? DoorTargeting.pick(camera.getWorld(), camera.getCameraPosVec(tickDelta), block, camera, reach) : hit;
     }
 }

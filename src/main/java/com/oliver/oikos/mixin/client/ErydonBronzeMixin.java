@@ -1,6 +1,9 @@
 package com.oliver.oikos.mixin.client;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.oliver.oikos.client.BronzeMaterials;
+import net.minecraft.client.texture.Sprite;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -23,5 +26,12 @@ abstract class ErydonBronzeMixin {
         if (profile == null) return;
         args.set(0, "erydon");
         args.set(1, profile);
+    }
+
+    @ModifyExpressionValue(method = "readSprite", require = 0, remap = false,
+            at = @At(value = "INVOKE", target = "Lcom/oliver/erydon/client/MetallicMaterials;coverage([I[IZ)[B"))
+    private static byte[] oikos$bookGilt(byte[] coverage, @Local(argsOnly = true) Sprite sprite) {
+        var id = sprite.getContents().getId();
+        return BronzeMaterials.adjustBookGilt(id.getNamespace(), id.getPath(), coverage);
     }
 }

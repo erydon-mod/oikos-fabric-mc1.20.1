@@ -106,8 +106,24 @@ public class PanellingBlock extends HorizontalFacingBlock {
         return style;
     }
 
+    /** Distance from an adjacent fitting to the exposed face, measured in layers. */
+    public static int insetEighths(BlockView world, BlockPos pos, Direction front) {
+        var wall = world.getBlockState(pos.offset(front.getOpposite()));
+        return wall.getBlock() instanceof PanellingBlock && wall.get(FACING) == front
+                ? 8 - wall.get(PanellingBlock.LAYERS) : 0;
+    }
+
     public static boolean inlay(BlockState state) {
         return state.contains(INLAY) && state.get(INLAY);
+    }
+
+    /** Shared by the carved mesh and the switches seated on it. Preserve the
+     * first 2.5 texels, compressing deeper cuts to fit both faces of thin walls. */
+    public static float recess(float z, int layers, boolean inlay) {
+        if (layers >= 3 || z <= 2.5f / 64) return z;
+        float scale = layers == 1 ? .21875f : .90625f;
+        // Retain the veneer clearance after chunk vertex quantisation.
+        return 2.5f / 64 + (z - 2.5f / 64) * scale - (inlay ? (1 - scale) / 1024 : 0);
     }
 
     @Override

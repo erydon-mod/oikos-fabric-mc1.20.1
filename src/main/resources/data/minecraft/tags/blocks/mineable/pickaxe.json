@@ -1,0 +1,23 @@
+{
+  "replace": false,
+  "values": [
+    "oikos:georgian_picture_light",
+    "oikos:modern_picture_light",
+    "oikos:modern_desk_lamp",
+    "oikos:modern_wall_sconce",
+    "oikos:modern_flush_ceiling_light",
+    "oikos:modern_pendant_light",
+    "oikos:georgian_desk_lamp",
+    "oikos:georgian_wall_sconce",
+    "oikos:georgian_flush_ceiling_light",
+    "oikos:georgian_pendant_light",
+    "oikos:gothic_desk_lamp",
+    "oikos:gothic_wall_sconce",
+    "oikos:gothic_pendant_light",
+    "oikos:georgian_table_lamp",
+    "oikos:gothic_table_lamp",
+    "oikos:modern_light_switch",
+    "oikos:gothic_light_switch",
+    "oikos:georgian_light_switch"
+  ]
+}

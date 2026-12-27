@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const zlib = require('node:zlib');
 
-module.exports = function writeMeshes(directory, groups, material) {
+module.exports = function writeMeshes(directory, groups, material, overhang = 0) {
   // OIK1 is big-endian. Each named group holds a count followed by quads
   // (one material byte and 4 XYZUV tuples, fixed-point precision 8 and 10).
   const header = Buffer.alloc(6);
@@ -19,7 +19,7 @@ module.exports = function writeMeshes(directory, groups, material) {
       p = buf.writeUInt8(kind, p);
       for (let i = 0; i < 4; i++) {
         for (const xyz of quad.pts[i]) {
-          if (!(xyz >= 0 && xyz <= 64)) throw Error('Outside ' + name + ': ' + quad.pts[i]);
+          if (!(xyz >= -overhang && xyz <= 64 + overhang)) throw Error('Outside ' + name + ': ' + quad.pts[i]);
           p = buf.writeInt16BE(Math.round(xyz * 256), p);
         }
         for (const coord of uv[i]) {

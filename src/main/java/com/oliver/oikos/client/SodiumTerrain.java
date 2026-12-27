@@ -40,7 +40,7 @@ public final class SodiumTerrain {
     // on to the next block. Never share this storage with a cached model,
     // a separate worker, an item or a positionless preview.
     public static final class Scratch {
-        private final int[][] data = new int[1024][];
+        private final int[][] data = new int[2200][]; // Largest panel-mounted sconce plus its spigot.
         private QuadEmitter editor;
     }
 
@@ -112,7 +112,26 @@ public final class SodiumTerrain {
 
     public static boolean furniture(BakedModel model) {
         return model instanceof TableModel || model instanceof ChairModel || model instanceof CabinetModel || model instanceof PanellingModel
-                || model instanceof BookshelfModel || model instanceof OpenDoorModel;
+                || model instanceof BookshelfModel || model instanceof OpenDoorModel || model instanceof PictureLightModel
+                || model instanceof LightFixtureModel || model instanceof PolishedModel || model instanceof CofferModel
+                || model instanceof CorniceModel;
+    }
+
+    // A room preview needs the same world-aware quads but does not install
+    // a terrain renderer or change which mesh path the game uses.
+    boolean preview;
+
+    void preview(Runnable draw) {
+        preview = true;
+        var previous = ACTIVE.get();
+        ACTIVE.set(this);
+        try {
+            draw.run();
+        } finally {
+            preview = false;
+            if (previous == null) ACTIVE.remove();
+            else ACTIVE.set(previous);
+        }
     }
 
     static SodiumTerrain current() {

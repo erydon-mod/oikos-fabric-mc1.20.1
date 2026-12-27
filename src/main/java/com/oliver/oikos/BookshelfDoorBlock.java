@@ -9,6 +9,7 @@ import net.minecraft.entity.ai.pathing.NavigationType;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemPlacementContext;
+import net.minecraft.item.Items;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.state.StateManager;
@@ -244,7 +245,8 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
     @Override
     public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
                               Hand hand, BlockHitResult hit) {
-        if (hit.getSide().getAxis().isVertical()) return ActionResult.PASS;
+        if (hit.getSide().getAxis().isVertical() || player.getMainHandStack().isOf(Items.DEBUG_STICK)
+                || player.getOffHandStack().isOf(Items.DEBUG_STICK)) return ActionResult.PASS;
         if (player.isSneaking() && player.getStackInHand(hand).getItem() instanceof BlockItem) {
             return ActionResult.PASS;
         }

@@ -1,6 +1,8 @@
 package com.oliver.oikos.client;
 
+import com.oliver.oikos.CorniceBlock;
 import com.oliver.oikos.PanellingBlock;
+import com.oliver.oikos.client.PanellingMeshes.Head;
 import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
 import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
@@ -24,6 +26,7 @@ final class PanellingModel extends ForwardingBakedModel {
     private final PanellingMeshes library;
     private final Sprite[] timber, veneer;
     private final Direction front, left;
+    private final Head fitted;
     final Mesh body;
     private final Mesh leftEnd, rightEnd, leftJoin, rightJoin;
 
@@ -34,6 +37,15 @@ final class PanellingModel extends ForwardingBakedModel {
         this.timber = timber;
         this.veneer = veneer;
         this.front = front;
+        fitted = switch (part) {
+            case SINGLE -> style.equals("georgian") ? Head.SINGLE_GEORGIAN : Head.SINGLE;
+            case TOP, CROWN -> switch (style) {
+                case "georgian" -> Head.GEORGIAN;
+                case "gothic" -> Head.GOTHIC;
+                default -> Head.MODERN;
+            };
+            default -> Head.NORMAL;
+        };
         left = front.rotateYClockwise();
         int facing = front.getHorizontal();
         String prefix = style + "/" + part.asString() + "/";
@@ -66,9 +78,26 @@ final class PanellingModel extends ForwardingBakedModel {
         return result;
     }
 
-    private static boolean covered(BlockRenderView world, BlockPos pos, Direction face) {
+    private Head head(BlockRenderView world, BlockPos pos, Direction face, boolean flush) {
         var next = pos.offset(face);
-        return world.getBlockState(next).isOpaqueFullCube(world, next);
+        var neighbour = world.getBlockState(next);
+        if (flush && neighbour.isOpaqueFullCube(world, next)) return Head.HIDDEN;
+        if (fitted == Head.NORMAL) return Head.NORMAL;
+        // At a thin inside turn the last part of the return is carried by
+        // the diagonally adjacent cornice. The crossing panel gives its direction.
+        boolean diagonal = neighbour.getBlock() instanceof PanellingBlock;
+        if (diagonal) {
+            var across = neighbour.get(PanellingBlock.FACING);
+            if (across.getAxis() == face.getAxis() || neighbour.get(PanellingBlock.LAYERS) == 8) return Head.NORMAL;
+            next = next.offset(across);
+            neighbour = world.getBlockState(next);
+        }
+        if (neighbour.getBlock() instanceof CorniceBlock) {
+            var fit = CorniceBlock.layout(world, next, neighbour);
+            if (fit.turn() == CorniceBlock.Turn.INNER && (fit.front() == face || fit.cross() == face)) return fitted;
+            if (!diagonal && fit.turn() == CorniceBlock.Turn.STRAIGHT && fit.front() == face) return fitted;
+        }
+        return Head.NORMAL;
     }
 
     // Both Indigo / Indium and the Sodium 0.5 worker use the same board selection.
@@ -89,10 +118,10 @@ final class PanellingModel extends ForwardingBakedModel {
         boolean r = join && Synapheia.joinsPanel(state, world.getBlockState(pos.offset(left.getOpposite())));
         // The anchored face always touches a cell boundary. The growing
         // face only reaches its neighbour once the panel is eight layers deep.
-        boolean hideBack = join && covered(world, pos, front.getOpposite());
-        boolean hideFront = join && layers == 8 && covered(world, pos, front);
-        library.sized(body, front, layers, hideFront, hideBack).forEach(draw);
-        library.sized(l ? leftJoin : leftEnd, front, layers, hideFront, hideBack).forEach(draw);
-        library.sized(r ? rightJoin : rightEnd, front, layers, hideFront, hideBack).forEach(draw);
+        Head back = join ? head(world, pos, front.getOpposite(), true) : Head.NORMAL;
+        Head face = join ? head(world, pos, front, layers == 8) : Head.NORMAL;
+        library.sized(body, front, layers, face, back).forEach(draw);
+        library.sized(l ? leftJoin : leftEnd, front, layers, face, back).forEach(draw);
+        library.sized(r ? rightJoin : rightEnd, front, layers, face, back).forEach(draw);
     }
 }

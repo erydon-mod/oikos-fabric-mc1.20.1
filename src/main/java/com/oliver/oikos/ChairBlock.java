@@ -257,7 +257,7 @@ public final class ChairBlock extends HorizontalFacingBlock {
     public BlockState getStateForNeighborUpdate(BlockState state, Direction side, BlockState neighbor,
                                                 WorldAccess world, BlockPos pos, BlockPos neighborPos) {
         var half = state.get(HALF);
-        if (half == LOWER && side == state.get(FACING) && !(neighbor.getBlock() instanceof TableBlock)) {
+        if (half == LOWER && side == state.get(FACING) && !TableBlock.isFull(neighbor)) {
             return state.with(TUCKED, false);
         }
         if (side != (half == LOWER ? Direction.UP : Direction.DOWN)) return state;
@@ -268,7 +268,7 @@ public final class ChairBlock extends HorizontalFacingBlock {
     static boolean canTuck(BlockView world, BlockPos pos, BlockState state) {
         Direction front = state.get(FACING);
         BlockPos table = (state.get(HALF) == LOWER ? pos : pos.down()).offset(front);
-        if (!(world.getBlockState(table).getBlock() instanceof TableBlock)) return false;
+        if (!TableBlock.isFull(world.getBlockState(table))) return false;
         // The Thronos stops short of the table edge. The other chairs share
         // the table's corners with any seats tucked in from either side.
         return ((ChairBlock) state.getBlock()).design == Design.THRONOS

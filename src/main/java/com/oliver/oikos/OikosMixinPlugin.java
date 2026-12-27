@@ -35,11 +35,22 @@ public final class OikosMixinPlugin implements IMixinConfigPlugin {
                 mod.findPath("com/oliver/erydon/client/pom/MetallicLookupTexture.class")).isPresent()) {
             hooks.add("ErydonBronzeMixin");
         }
+        // Only instrument the known Iris uniform and in-memory program APIs.
+        if (supportsPictureLights()) {
+            hooks.addAll(List.of("PictureLightWorldMixin", "PictureLightProgramMixin",
+                    "PictureLightUniformMixin", "PictureLightSamplerMixin"));
+        }
         if (loader.isModLoaded("indium")) return hooks;
         boolean supported = loader.getModContainer("sodium").map(mod ->
                 mod.getMetadata().getVersion().getFriendlyString().equals("0.5.13+mc1.20.1")).orElse(false);
         if (supported) hooks.addAll(List.of("SodiumCabinetMixin", "SodiumMeshingMixin", "SodiumGlassMixin"));
         return hooks;
+    }
+
+    /** Gate both the Iris hooks and the client chunk index on the same API version. */
+    public static boolean supportsPictureLights() {
+        return FabricLoader.getInstance().getModContainer("iris").map(mod ->
+                mod.getMetadata().getVersion().getFriendlyString().equals("1.7.6+mc1.20.1")).orElse(false);
     }
 
     @Override public boolean shouldApplyMixin(String target, String mixin) { return true; }

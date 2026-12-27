@@ -24,7 +24,8 @@ final class Synapheia {
 
     // Select references to shared, pre-rotated parts. The east end of a
     // north rail is its clockwise neighbour. The leg belongs to that end.
-    static Mesh[] tableParts(FurnitureMeshes library, String style, int mask) {
+    static Mesh[] tableParts(FurnitureMeshes library, String prefix, String style, int mask) {
+        String path = prefix + style + "/";
         var parts = new ArrayList<Mesh>();
         for (Direction side : Direction.Type.HORIZONTAL) {
             if (!TableBlock.exposed(mask, side)) continue;
@@ -32,9 +33,9 @@ final class Synapheia {
             boolean east = TableBlock.exposed(mask, side.rotateYClockwise());
             boolean west = TableBlock.exposed(mask, side.rotateYCounterclockwise());
             int ends = (east ? 1 : 0) | (west ? 2 : 0);
-            parts.add(library.group(style + "/rail" + ends)[rotation]);
-            if (style.equals("georgian")) parts.add(library.group(style + "/ornament")[rotation]);
-            if (east) parts.add(library.group(style + "/leg")[rotation]);
+            parts.add(library.group(path + "rail" + ends)[rotation]);
+            if (style.equals("georgian")) parts.add(library.group(path + "ornament")[rotation]);
+            if (east) parts.add(library.group(path + "leg")[rotation]);
         }
         return parts.toArray(Mesh[]::new);
     }
