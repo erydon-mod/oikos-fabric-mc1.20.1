@@ -114,7 +114,7 @@ public final class SodiumTerrain {
         return model instanceof TableModel || model instanceof ChairModel || model instanceof CabinetModel || model instanceof PanellingModel
                 || model instanceof BookshelfModel || model instanceof OpenDoorModel || model instanceof PictureLightModel
                 || model instanceof LightFixtureModel || model instanceof PolishedModel || model instanceof CofferModel
-                || model instanceof CorniceModel;
+                || model instanceof CorniceModel || model instanceof BedroomModel;
     }
 
     // A room preview needs the same world-aware quads but does not install

@@ -40,6 +40,32 @@ final class Synapheia {
         return parts.toArray(Mesh[]::new);
     }
 
+    // Mirror bits are left, right, below and above as seen from the room.
+    // Check the mounting surface too so a change of panelling depth ends a frame.
+    static int mirrorMask(BlockRenderView world, BlockPos pos, BlockState state, Direction front, int inset) {
+        return mirrorEdge(world, pos.offset(front.rotateYClockwise()), state, front, inset, 1)
+                | mirrorEdge(world, pos.offset(front.rotateYCounterclockwise()), state, front, inset, 2)
+                | mirrorEdge(world, pos.down(), state, front, inset, 4)
+                | mirrorEdge(world, pos.up(), state, front, inset, 8);
+    }
+
+    private static int mirrorEdge(BlockRenderView world, BlockPos neighbor, BlockState state,
+                                  Direction front, int inset, int bit) {
+        return world.getBlockState(neighbor) == state && PanellingBlock.insetEighths(world, neighbor, front) == inset
+                ? bit : 0;
+    }
+
+    // Only query a diagonal if both of its rails continue. Order is
+    // lower left, lower right, upper left, upper right, seen from the front.
+    static boolean mirrorReturn(BlockRenderView world, BlockPos pos, BlockState state, Direction front,
+                                int inset, int mask, int corner) {
+        int rails = (1 << (corner & 1)) | (4 << (corner >> 1));
+        if ((mask & rails) != rails) return false;
+        var side = (corner & 1) == 0 ? front.rotateYClockwise() : front.rotateYCounterclockwise();
+        var diagonal = pos.offset(side).up(corner < 2 ? -1 : 1);
+        return mirrorEdge(world, diagonal, state, front, inset, 1) == 0;
+    }
+
     // Stepped runs need their exposed moulding ends. The optional inlay is
     // local to the arch and never interrupts the joint between matching bays.
     static boolean joinsPanel(BlockState panel, BlockState other) {

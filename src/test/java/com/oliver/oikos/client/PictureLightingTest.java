@@ -1,6 +1,8 @@
 package com.oliver.oikos.client;
 
 import com.oliver.oikos.CeilingLightBlock;
+import com.oliver.oikos.DressingTableBlock;
+import com.oliver.oikos.FourPosterBedBlock;
 import com.oliver.oikos.LightFixture;
 import com.oliver.oikos.Oikos;
 import com.oliver.oikos.PanellingBlock;
@@ -120,17 +122,18 @@ class PictureLightingTest {
     }
 
     @Test
-    void onlyCandlesAndTranslucentBowlsReachBothSidesOfTheAperture() {
+    void onlyCandlesAndDiffusersReachBothSidesOfTheAperture() {
         BlockPos pos = new BlockPos(0, 70, 0);
         for (var light : Oikos.LIGHTS) {
             var f = light.fixture();
             var params = PictureLighting.profile(f);
             boolean radial = switch (f) {
-                case GOTHIC_DESK, GOTHIC_TABLE, GOTHIC_WALL, GOTHIC_PENDANT -> true;
+                case GOTHIC_DESK, GOTHIC_WALL, GOTHIC_PENDANT -> true;
                 default -> false;
             };
             boolean diffuser = f == LightFixture.GEORGIAN_WALL || f == LightFixture.GEORGIAN_PENDANT
-                    || f == LightFixture.GEORGIAN_FLUSH || f == LightFixture.GEORGIAN_TABLE;
+                    || f == LightFixture.GEORGIAN_FLUSH || f == LightFixture.GEORGIAN_TABLE
+                    || f == LightFixture.GOTHIC_TABLE || f == LightFixture.MODERN_TABLE;
             assertEquals(diffuser, PictureLighting.optics(f).y > 0, f.id);
             assertEquals(diffuser, PictureLighting.optics(f).z > 0, f.id);
             boolean up = f == LightFixture.GEORGIAN_WALL || f == LightFixture.GEORGIAN_PENDANT;
@@ -214,6 +217,36 @@ class PictureLightingTest {
         var core = PictureLighting.sculptureCore(cell);
         assertTrue(core.contains(.5, .5, .5));
         assertFalse(core.contains(.5, .7, .9));
+    }
+
+    @Test
+    void bedroomLightPassesBetweenPostsAndUnderTheDressingTableButStopsAtTheBronzeCube() {
+        var scene = new Scene();
+        var pos = BlockPos.ORIGIN;
+        for (var piece : Oikos.BEDROOM) {
+            BlockState state;
+            if (piece instanceof DressingTableBlock table) state = table.getDefaultState();
+            else if (piece instanceof FourPosterBedBlock bed) state = bed.getDefaultState();
+            else continue;
+            scene.blocks.put(pos, state);
+            // Clip the shadow query to a narrow strip of air above the bed
+            // or in front of the chair. Both strips lie inside the overall outline.
+            double y = piece instanceof FourPosterBedBlock ? .8 : .3;
+            var air = new Box(.4, y, .4, .6, y + .1, .6);
+            assertTrue(state.getOutlineShape(scene, pos).getBoundingBox().intersects(air));
+            assertEquals(0, PictureLighting.shadows(scene, Vec3d.ZERO, Direction.SOUTH,
+                    LightFixture.GEORGIAN_TABLE, air, .5).data().m10());
+        }
+        var cube = Oikos.LIGHTS.stream().filter(b -> b.fixture() == LightFixture.MODERN_TABLE)
+                .findFirst().orElseThrow().getDefaultState();
+        scene.blocks.put(pos.down(), Blocks.OAK_SLAB.getDefaultState());
+        for (var state : List.of(cube, cube.cycle(PictureLightBlock.LIT).cycle(PictureLightBlock.SHADE))) {
+            scene.blocks.put(pos, state);
+            var data = PictureLighting.describe(scene, pos, state).data();
+            assertEquals(PictureLighting.pack(-7.81/64, 7.81/64), data.m10());
+            assertEquals(PictureLighting.pack((.57 - 28.94)/128, (16.19 - 28.94)/128), data.m20());
+            assertEquals(data.m10(), data.m30());
+        }
     }
 
     @Test
@@ -313,8 +346,7 @@ class PictureLightingTest {
             var b = PictureLighting.profile(f, true);
             assertTrue(b.w < a.w && a.w < 0);
             assertTrue(b.y > a.y);
-            if (f == LightFixture.GOTHIC_TABLE) assertEquals(0, b.x); // one larger pillar
-            else assertTrue(b.x > a.x);
+            assertTrue(b.x > a.x);
         }
     }
 

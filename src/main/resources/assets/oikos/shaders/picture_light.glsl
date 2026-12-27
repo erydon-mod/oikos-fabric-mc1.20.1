@@ -74,8 +74,8 @@ float oikosPictureWash(int address, vec3 point, vec3 surfaceNormal, bool wax) {
             beam *= 1.0 - smoothstep(0.03, 1.0, drop / reach);
             beam *= 1.0 - smoothstep(9.0, 12.25, dot(point.xz - emitter.xz, point.xz - emitter.xz));
         }
-        // Only translucent bowls emit through the body. Share the shadow
-        // ray with the main beam and move it towards the glass for spill.
+        // Only translucent bowls and fabric shades emit through the body. Share the shadow
+        // ray with the main beam and move it towards the diffuser for spill.
         if (optics.y > 0.0) {
             vec3 delta = ray - vec3(0.0, optics.w, 0.0);
             float d2 = dot(delta, delta) / (optics.y * optics.y);

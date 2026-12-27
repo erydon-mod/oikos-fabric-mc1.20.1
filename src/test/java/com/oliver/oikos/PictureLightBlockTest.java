@@ -159,7 +159,7 @@ class PictureLightBlockTest {
 
     @Test
     void eachFittingHasOneItemNoCollisionAndTracksOnlyItsOwnSupport() {
-        assertEquals(15, Oikos.LIGHTS.size());
+        assertEquals(16, Oikos.LIGHTS.size());
         var world = new Wall();
         var air = Blocks.AIR.getDefaultState();
         var wall = Oikos.PANELLING.get(0).getDefaultState().with(LAYERS, 1);
@@ -167,8 +167,9 @@ class PictureLightBlockTest {
             var fixture = lamp.fixture();
             assertSame(lamp, assertInstanceOf(BlockItem.class, lamp.asItem()).getBlock());
             int variants = lamp.wallMounted() ? 64 : fixture.pendant() ? 32 : 8;
-            assertEquals(variants * (fixture.flames != null || fixture.picture() ? 2 : 1),
-                    lamp.getStateManager().getStates().size());
+            boolean alternate = fixture.flames != null || fixture.picture() || fixture == LightFixture.MODERN_TABLE;
+            assertEquals(variants * (alternate ? 2 : 1), lamp.getStateManager().getStates().size());
+            assertEquals(fixture == LightFixture.MODERN_TABLE, lamp.getDefaultState().contains(SHADE));
             assertEquals(fixture.pendant(), lamp instanceof CeilingLightBlock);
             for (var front : Direction.Type.HORIZONTAL) {
                 var state = lamp.getDefaultState().with(FACING, front);
@@ -257,6 +258,20 @@ class PictureLightBlockTest {
     }
 
     @Test
+    void modernTableLampDefaultsToSquareAndKeepsTheSameBulbWhenChangingShades() {
+        var world = new Wall();
+        var square = Oikos.LIGHTS.stream().filter(b -> b.fixture() == LightFixture.MODERN_TABLE)
+                .findFirst().orElseThrow().getDefaultState();
+        assertEquals(Shade.SQUARE, square.get(SHADE));
+        var round = square.cycle(SHADE);
+        assertEquals(Shade.ROUND, round.get(SHADE));
+        assertEquals(source(world, WALL, square), source(world, WALL, round));
+        assertEquals(27.14 / 64, square.getOutlineShape(world, WALL).getBoundingBox().getXLength(), 1e-6);
+        assertEquals(30.72 / 64, round.getOutlineShape(world, WALL).getBoundingBox().getXLength(), 1e-6);
+        assertSame(square, round.cycle(SHADE));
+    }
+
+    @Test
     void changingTheDeskHeightMovesTheFootAndApertureTogether() {
         var world = new Wall();
         var owner = WALL.up();
@@ -269,17 +284,25 @@ class PictureLightBlockTest {
                     var board = Oikos.POLISHED.get(wood + "_polished_layer").getDefaultState();
                     for (int i = 1; i <= 8; i++) {
                         var bottom = board.with(LAYERS, i);
-                        checkDesk(world, state, bottom, i);
-                        checkDesk(world, state, bottom.with(WoodLayerBlock.TOP, true), 8);
+                        checkDesk(world, state, bottom, i * 8);
+                        checkDesk(world, state, bottom.with(WoodLayerBlock.TOP, true), 64);
                     }
                 }
                 for (var table : Oikos.TABLES) {
-                    checkDesk(world, state, table.getDefaultState().with(TableBlock.HEIGHT, TableBlock.Height.LOW), 4);
-                    checkDesk(world, state, table.getDefaultState(), 8);
+                    checkDesk(world, state, table.getDefaultState().with(TableBlock.HEIGHT, TableBlock.Height.LOW), 32);
+                    checkDesk(world, state, table.getDefaultState(), 64);
+                }
+                for (var piece : Oikos.BEDROOM) {
+                    if (piece instanceof BedsideBlock bedside) checkDesk(world, state, bedside.getDefaultState(), 40);
+                    if (piece instanceof DressingTableBlock table) {
+                        var left = table.getDefaultState();
+                        checkDesk(world, state, left, 54);
+                        checkDesk(world, state, left.cycle(DressingTableBlock.HALF), 54);
+                    }
                 }
                 for (var type : SlabType.values()) {
                     var slab = Blocks.OAK_SLAB.getDefaultState().with(Properties.SLAB_TYPE, type);
-                    checkDesk(world, state, slab, type == SlabType.BOTTOM ? 4 : 8);
+                    checkDesk(world, state, slab, type == SlabType.BOTTOM ? 32 : 64);
                 }
                 for (var key : List.of("oak_polished_layer_vertical", "walnut_polished_slice_vertical")) {
                     var narrow = Oikos.POLISHED.get(key).getDefaultState().with(LAYERS, 7);
@@ -297,14 +320,14 @@ class PictureLightBlockTest {
         world.blocks.put(WALL, support);
         assertTrue(supports(support, world, WALL, Direction.UP));
         assertSame(state, state.getStateForNeighborUpdate(Direction.DOWN, support, null, owner, WALL));
-        assertEquals(8 - height, deskDrop(world, owner));
-        var surface = Vec3d.ofBottomCenter(WALL).add(0, height / 8d, 0);
+        assertEquals(64 - height, deskDrop64(world, owner));
+        var surface = Vec3d.ofBottomCenter(WALL).add(0, height / 64d, 0);
         var shape = state.getOutlineShape(world, owner);
         assertEquals(surface.y, shape.getBoundingBox().offset(owner).minY);
         assertSame(shape, state.cycle(LIT).getOutlineShape(world, owner));
         var expected = surface.offset(front, fixture.sourceDepth / 64 - .5).add(0, fixture.sourceY / 64, 0);
         assertEquals(expected, source(world, owner, state));
-        if (height == 8) return;
+        if (height == 64) return;
 
         // A ray grazing the foot can stay entirely in the board's cell.
         var point = surface.add(0, 1 / 64d, 0);
@@ -320,7 +343,7 @@ class PictureLightBlockTest {
         var packet = DoorTargeting.interactionHit(world, hit);
         assertEquals(owner, packet.getBlockPos());
         assertEquals(owner, BlockPos.ofFloored(packet.getPos()));
-        assertEquals(hit.getPos().add(0, 1 - height / 8d, 0), packet.getPos());
+        assertEquals(hit.getPos().add(0, 1 - height / 64d, 0), packet.getPos());
         assertEquals(front, packet.getSide());
         assertSame(packet, DoorTargeting.interactionHit(world, packet));
         var nearer = new BlockHitResult(point.offset(front, .45), front, WALL, false);

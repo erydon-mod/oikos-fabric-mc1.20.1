@@ -2,7 +2,7 @@
 
 [![Verify](https://github.com/erydon-mod/oikos/actions/workflows/verify.yml/badge.svg)](https://github.com/erydon-mod/oikos/actions/workflows/verify.yml)
 
-A furniture mod for **Minecraft 1.20.1 on Fabric**. Combine polished building blocks, lighting, tables, chairs, wall panelling, decorative cabinets, double-sided bookshelves and hidden doors in polished walnut and oak. Choose dark leather or pale alum-tawed bindings for the books.
+A furniture mod for **Minecraft 1.20.1 on Fabric**. Combine polished building blocks, lighting, bedroom furniture, mirrors, tables, chairs, wall panelling, decorative cabinets, double-sided bookshelves and hidden doors in polished walnut and oak. Choose dark leather or pale alum-tawed bindings for the books.
 
 [Lighting](docs/lighting.png) · [Switches](docs/light-switches.png) · [Ceilings](docs/coffered-ceiling.png) · [Cornices](docs/cornices.png) · [Parquet](docs/parquet.png) · [Boards](docs/floorboards.png) · [Inlay](docs/floor-inlays.png) · [Tables](docs/tables.png) · [Chairs](docs/chairs.png) · [Wall panelling](docs/panelling.png) · [Cabinets](docs/cabinets.png) · [Tall cupboards](docs/cabinet-stacks.png) · [Displays](docs/cabinet-displays.png) · [Leather shelves](docs/bookshelf.png) · [Alum-tawed shelves](docs/alum-tawed-library.png) · [Hidden doors](docs/alum-tawed-doors.png) · [Report an issue](https://github.com/erydon-mod/oikos/issues)
 
@@ -76,6 +76,16 @@ The Georgian chair has cabriole legs and a pierced vase splat. The star on its c
 The Shell has a dished wooden seat sized to pass between the table legs with a downturned front edge. Two bentwood arches support the seat. A single curved spine carries the wraparound back. Look for the contrasting ply along both edges and two wooden pins on the back.
 
 ![Klismos, thronos, Georgian, Gothic and Shell chairs in walnut above and oak below](docs/chairs.png)
+
+## Furnishing a bedroom
+
+Search for **Four-Poster Bed**, **Bedside Table**, **Dressing Table** or **Mirror** in Creative. Each comes in oak and walnut, in Georgian, Gothic and Modern styles. The matching tall cabinets serve as wardrobes.
+
+**Beds** need two free blocks from foot to head and three blocks of clear height. Place a matching bed against either long side to make a double. Both halves share the canopy, with a separate sleeping place and respawn point on each side. Click a mattress or post to sleep. Remove one side to turn the other back into a single.
+
+**Dressing tables** are two blocks wide. Place a chair against either front half with both chair spaces clear. It centres itself between the drawers. Empty both hands and right-click to slide it under the top. Bedside tables are five eighths of a block tall. The [table lamps](#lighting) sit directly on either surface.
+
+**Mirrors** follow the depth of the panelling behind them. Place matching tiles on the same plane to extend the glass across or upwards. The stepped bronze trim, Georgian shells or Gothic spandrels move to the new perimeter. ERYDON with Iris 1.7.6 and Complementary Unbound r5 gives the glass its Silver Gloss finish. Reflections depend on what the shader can see on screen. Without shaders the glass is plain silver.
 
 ## Building in polished oak and walnut
 
@@ -156,19 +166,19 @@ To hide or restore the Gothic inlay or Georgian star, sneak and right-click eith
 
 ## Lighting
 
-Find the fifteen fittings in Creative by searching for a style or using the ERYDON Oikos tab.
+Find the sixteen fittings in Creative by searching for a style or using the ERYDON Oikos tab.
 
 | Style | Freestanding | Wall | Ceiling |
 | --- | --- | --- | --- |
-| Modern | Curved desk lamp | Angled picture light and shaded sconce | Flush disc and wide bar pendant |
-| Georgian | Brass desk lamp and pleated Selenephos table lamp | Bronze picture light and Selenephos uplighter | Flush bowl and suspended Selenephos uplighter |
-| Gothic | Desk candlestick and open iron table lantern | Two or three candles | Eight or twelve candles on a wheel |
+| Modern | Curved desk lamp and polished bronze cube table lamp | Angled picture light and shaded sconce | Flush disc and wide bar pendant |
+| Georgian | Brass desk lamp and slim table lamp with a white shade | Bronze picture light and Selenephos uplighter | Flush bowl and suspended Selenephos uplighter |
+| Gothic | Desk candlestick and brass urn table lamp with a fluted Selenephos shade | Two or three candles | Eight or twelve candles on a wheel |
 
 **Hang a pendant** under a solid ceiling. Place another of the same pendant on its underside to lower the fitting one block. Repeat to lengthen the drop. Break the lowest section to shorten it. The Gothic chandelier and Georgian bowl each have one central extension chain, with three supports fanning out from the bottom. The Modern bar hangs from two cables. The two flush ceiling lights stay against the ceiling.
 
 **Switch any fitting** by right-clicking it. You can keep a block or tool in hand. Sneak with a block to build against the fitting. The debug stick still edits properties. On a pendant you can click the ceiling plate, the drop or the fitting itself. The whole pendant switches together and keeps its setting as you extend it. A pickaxe removes a fitting. Ceiling and tabletop fittings drop if you remove their support. Picture lights and sconces stay in place.
 
-**Enlarge a Gothic candle fitting** with the debug stick. Left-click to select `size`, then right-click to change `standard` to `large`. The desk and wall versions gain a taller centre candle. The table lantern grows around a single larger pillar candle. The chandelier gains a wider wheel and four more candles. You can change its size from any part of the drop.
+**Enlarge a Gothic candle fitting** with the debug stick. Left-click to select `size`, then right-click to change `standard` to `large`. The desk and wall versions gain a taller centre candle. The chandelier gains a wider wheel and four more candles. You can change its size from any part of the drop.
 
 **Mount a picture light or sconce** by clicking a side or the underside of an overhang. A top or bottom click turns the fitting towards you. You can remove a temporary mounting block and rotate the fitting with the debug stick. Leave the adjacent space clear. The plate follows the wood from 1/8 to 8/8 as you add layers. Place a picture light a block above the frame. The [Georgian Picture Light](docs/georgian-picture-light.png) has a stepped rose on Georgian panelling, a quatrefoil on Gothic and a plain disc on Modern. Its bronze shade houses [two frosted candle bulbs](docs/georgian-picture-light-bulbs.png).
 
@@ -176,11 +186,15 @@ Find the fifteen fittings in Creative by searching for a style or using the ERYD
 
 **Light a sculpture** by setting `extended=true` on either picture light. The longer arm puts the aperture 55/64 of a block out from the plate. The Modern light also aims more steeply downwards. Use the short arm for paintings. DAEDALON busts and statues cast shadows from a smaller solid core so that light can reach the carved surface.
 
-**Place a desk lamp, table lamp or candlestick** on an Oikos table, a solid top face, a slab or a flat horizontal layer. Keep the cell above the board free. The base, outline and light follow the surface through all eight thicknesses and both table heights. You can switch the lamp by clicking the fitting even on the thinnest board.
+**Place a desk lamp, table lamp or candlestick** on a bedside table, either half of a dressing table, a coffee or dining table, a solid top face, a slab or a flat horizontal layer. Leave the block above the surface free. The base, click target and light follow the exact height of the top, even on the thinnest board.
 
-**For visible light on nearby surfaces**, use Iris 1.7.6 and Complementary Unbound r5 for Minecraft 1.20.1. Select labPBR under RP Support for the polished metal. Directional Blocklight controls how surfaces catch light. Georgian sconces and suspended bowls send most light upwards, with a softer glow through the bowl. The flush bowl spreads light down and to the sides. Picture lights wash the frame, desk lamps light the work surface and the Modern pendant casts a broad strip along the table. Opaque shades keep the light below them. The Gothic tapers give off a soft glow in every direction. The wax scatters light around the candle body while the flame, wick and metalwork keep their own finishes.
+**Choose a table lamp** by searching for `Table Lamp` in Creative. The Modern lamp has a square linen shade on a 25 cm cube of polished bronze. Left-click with a debug stick to select `shade`, then right-click to alternate between `square` and `round`. The Georgian lamp has a slender brass stem and a small toggle at the foot. Use `facing` to choose which side the toggle sits on. The Gothic lamp carries the fluted shade and turned brass base of the earlier Georgian design.
 
-![Georgian table lamp and Gothic table lantern in a lighting study](docs/table-lamps.png)
+Existing Georgian and Gothic table lamps keep their positions and switch links. After the update, a placed Georgian lamp takes the new slender design and a Gothic table lantern becomes the urn lamp.
+
+**For visible light on nearby surfaces**, use Iris 1.7.6 and Complementary Unbound r5 for Minecraft 1.20.1. Select labPBR under RP Support for the polished metal. Directional Blocklight controls how surfaces catch light. Georgian sconces and suspended bowls send most light upwards, with a softer glow through the bowl. The flush bowl spreads light down and to the sides. Picture lights wash the frame, desk lamps light the work surface and the Modern pendant casts a broad strip along the table. Table lamps cast light down onto the top and a softer glow through the shade. Opaque shades keep the light below them. The Gothic tapers give off a soft glow in every direction. The wax scatters light around the candle body while the flame, wick and metalwork keep their own finishes.
+
+![Georgian, Gothic and Modern table lamps at the same scale](docs/table-lamps.png)
 
 The effect is visual. Minecraft light levels and mob spawning stay unchanged. Without a compatible shader, fittings still switch, but leave the surrounding surfaces unlit. Oikos applies the lighting in memory and leaves the installed pack unchanged.
 
@@ -301,14 +315,18 @@ Left-click with a debug stick to select a property and right-click to change it.
 | Vertical layers and slices | `layers` and `facing` |
 | Stairs | `facing` and, on regular stairs, `half` |
 | Tables | `height` (low or full) |
+| Mirrors and bedsides | `facing` |
+| Four-poster beds and dressing tables | Automatic assembly, no editable properties |
 | Chairs | `facing`, plus `tucked` when the chair can slide in or out |
 | Cabinets | `display`, `facing`, `open` and, on carved doors, `inlay` |
 | Panelling | `facing`, `layers` and `inlay` where the panel has a decorative motif |
 | Hidden bookshelf doors | `facing` and `open` |
 | Fixed bookshelves | `facing` |
 | Wall lights | `facing`, `lit` and `offset`, plus `extended` on picture lights and `size` on the Gothic sconce |
-| Flush ceiling lights and Georgian table lamp | `lit` |
-| Desk lamps, Gothic table lantern and pendants | `lit` and `facing`, plus `size` on Gothic fittings |
+| Flush ceiling lights and Gothic table lamp | `lit` |
+| Modern table lamp | `lit` and `shade` (square or round) |
+| Georgian table lamp | `lit` and `facing` |
+| Desk lamps and pendants | `lit` and `facing`, plus `size` on Gothic fittings |
 
 Oikos manages chair halves, stack positions and the swing direction of hidden doors. The stick skips those properties. If it remembers a setting that is unavailable on the targeted block, the first click selects an available setting and leaves the block unchanged.
 
@@ -344,6 +362,8 @@ Fittings use baked meshes. Pendant blocks share the ceiling plate, extension and
 
 The optional Iris integration tracks sources through chunk palettes and edits. A long opening uses the nearest point on the aperture for lighting. Diffusers share a shadow test with the main beam. Each group of flames shares one lighting calculation. The shader models a single flame, a group or a ring, depending on the fitting. Adjacent shadow boxes merge along continuous surfaces. Each fitting stores the first four boxes alongside its beam and reads extra groups of four as needed. Recessed cupboard fronts receive light, while the back boards and ends of shelves block light from the other side. Glass lets light through.
 
+Beds and dressing tables cast shadows from their individual parts, leaving the space above the mattress and under the drawers open to light. The Modern lamp’s bronze base blocks light from other fittings even when the lamp itself is off.
+
 A 3D grid groups lights into cells 2.5 blocks across. For each surface the shader looks up the fittings that can reach its cell. There is no fixed count of eight lights per room. Lighting fades at 30–32 blocks. Overlapping lights still add work. The grid uses a single texture managed through Iris. Moving the camera within a few blocks only changes the view offset unless the lights or their surroundings change.
 
 Both woods share 12 book models per binding collection, baked in four rotations. The two collections share wooden panels, hinged cases and brass pulls across each resource reload. Four shelf types and four facings give 16 ordinary shelf states. Doors also store whether they are open and which way they swung, giving 64 door states. During a chunk rebuild, the renderer checks above, below and to either side. A matching side neighbour gets up to two diagonal checks so the shelf heights line up. Bookshelves and hidden doors have no saved join flags, block entities or ticks.
@@ -358,7 +378,7 @@ Each half of a chair design shares four rotated meshes across both woods per res
 
 Table sections read four neighbours and check diagonals only between two connected sides. Collision and rendering use the same 47 layouts at each height so the inlay, mitred rails and corner legs move together. A fully surrounded section needs just two quads, one each for the top and underside. Both woods share the same baked rails and legs. Table joins use no saved properties, entities or ticking.
 
-Brass and the Thronos gilt use ERYDON’s flat bronze colour (`#e5a01d`) and LabPBR specular map (`255, 255, 0, 255`). With a compatible ERYDON metal renderer and Complementary Unbound in LabPBR mode, Oikos registers its sprites for the same coloured reflections as ERYDON bronze. The lookup is built at atlas upload. Standalone fittings, pulls and the Thronos crest use the bronze profile. Both book collections use the embedded profile with a 70% mask for the gold leaf. Their LabPBR map uses `213, 255, 0, 255` for about 70% smoothness after Complementary squares the red channel. The green channel keeps the metallic material code. Without ERYDON, the reduced smoothness still applies but the embedded coverage adjustment is unavailable. A separate sprite keeps cabinet brass independent of copper, glass and silver. Oikos also works without ERYDON, using the shader pack’s native response.
+The Modern table lamp base, cabinet brass and the Thronos gilt use ERYDON’s flat bronze colour (`#e5a01d`) and LabPBR specular map (`255, 255, 0, 255`). With a compatible ERYDON metal renderer and Complementary Unbound in LabPBR mode, Oikos registers its sprites for the same coloured reflections as ERYDON bronze. The lookup is built at atlas upload. Polished bronze fittings, pulls and the Thronos crest use the bronze profile. Georgian and Gothic table lamps retain their lighter brass finish. Both book collections use the embedded profile with a 70% mask for the gold leaf. Their LabPBR map uses `213, 255, 0, 255` for about 70% smoothness after Complementary squares the red channel. The green channel keeps the metallic material code. Without ERYDON, the reduced smoothness still applies but the embedded coverage adjustment is unavailable. A separate sprite keeps cabinet brass independent of copper, glass and silver. Oikos also works without ERYDON, using the shader pack’s native response.
 
 Breaking a piece of Oikos furniture creates up to 16 dust particles, regardless of how many boxes make up its outline. Each half of a chair gets eight. Ordinary mining hits and other mods’ particles are unchanged.
 
@@ -387,6 +407,7 @@ The checked-in resources are ready to use. To edit the native artwork and geomet
 - `tools/gothic.cjs` draws the shared tracery and inlay. After changing it, rebuild both the cabinet and panelling meshes. `tools/moulding.cjs` gives their bevels the same mitred corners.
 - `node tools/cabinets/generate.cjs` rebuilds the shared cabinet meshes, palette, LabPBR maps and inventory models using Node.js without additional packages.
 - `python tools/cabinets/preview.py` renders the cabinet and interior illustrations.
+- `node tools/bedroom/generate.cjs` cuts the four-posters, dressing tables, bedsides and mirror frames into block-sized meshes. Both woods share the same rotations. Run the main Python generator for the silver and linen maps.
 - `node tools/lights/generate.cjs` rebuilds the light fittings and switch plates, including the suspension sections and inventory icons. The main Python generator uses `tools/lights/fixture.py` and `tools/lights/collection.py` for the material maps and fallback models.
 - `python tools/parquet/generate.py` cuts the five parquet and floorboard sheets into matching colour, normal and specular tiles.
 - `python tools/parquet/inlay.py` generates the six sets of 47 connected overlays and their LabPBR maps.

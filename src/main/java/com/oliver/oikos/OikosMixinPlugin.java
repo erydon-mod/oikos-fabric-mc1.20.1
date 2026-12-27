@@ -39,6 +39,7 @@ public final class OikosMixinPlugin implements IMixinConfigPlugin {
         if (supportsPictureLights()) {
             hooks.addAll(List.of("PictureLightWorldMixin", "PictureLightProgramMixin",
                     "PictureLightUniformMixin", "PictureLightSamplerMixin"));
+            if (loader.isModLoaded("erydon")) hooks.add("MirrorProgramMixin");
         }
         if (loader.isModLoaded("indium")) return hooks;
         boolean supported = loader.getModContainer("sodium").map(mod ->

@@ -200,7 +200,7 @@ public final class ChairBlock extends HorizontalFacingBlock {
     private final Design design;
 
     ChairBlock(Settings settings, String wood, Design design) {
-        super(settings.nonOpaque().pistonBehavior(PistonBehavior.DESTROY));
+        super(settings.nonOpaque().dynamicBounds().pistonBehavior(PistonBehavior.DESTROY));
         this.wood = wood;
         this.design = design;
         setDefaultState(getDefaultState().with(FACING, Direction.NORTH).with(HALF, LOWER).with(TUCKED, false));
@@ -232,18 +232,21 @@ public final class ChairBlock extends HorizontalFacingBlock {
     public BlockState getPlacementState(ItemPlacementContext context) {
         World world = context.getWorld();
         BlockPos above = context.getBlockPos().up();
-        if (above.getY() >= world.getTopY() || !world.getBlockState(above).canReplace(context)) return null;
         BlockState lower = placement(world, context.getBlockPos(), context.getHorizontalPlayerFacing(),
                 context.canReplaceExisting() ? Direction.UP : context.getSide());
-        var player = context.getPlayer();
-        var shape = player == null ? ShapeContext.absent() : ShapeContext.of(player);
-        return world.canPlace(lower.with(HALF, UPPER), above, shape) ? lower : null;
+        var front = lower.get(FACING);
+        var desk = world.getBlockState(context.getBlockPos().offset(front));
+        if (facesDresser(desk, front) && lateral(world, context.getBlockPos(), lower) == 0) return null;
+        return BedroomItem.canExtend(context, above, lower.with(HALF, UPPER)) ? lower : null;
     }
 
     BlockState placement(BlockView world, BlockPos pos, Direction playerFacing, Direction clickedSide) {
-        if (clickedSide.getAxis().isHorizontal()
-                && world.getBlockState(pos.offset(clickedSide.getOpposite())).getBlock() instanceof TableBlock) {
-            return getDefaultState().with(FACING, clickedSide.getOpposite());
+        if (clickedSide.getAxis().isHorizontal()) {
+            var front = clickedSide.getOpposite();
+            var table = world.getBlockState(pos.offset(front));
+            if (table.getBlock() instanceof TableBlock || facesDresser(table, front)) {
+                return getDefaultState().with(FACING, front);
+            }
         }
         return getDefaultState().with(FACING, playerFacing.getOpposite());
     }
@@ -257,18 +260,47 @@ public final class ChairBlock extends HorizontalFacingBlock {
     public BlockState getStateForNeighborUpdate(BlockState state, Direction side, BlockState neighbor,
                                                 WorldAccess world, BlockPos pos, BlockPos neighborPos) {
         var half = state.get(HALF);
-        if (half == LOWER && side == state.get(FACING) && !TableBlock.isFull(neighbor)) {
+        var front = state.get(FACING);
+        if (half == LOWER && side == front && !TableBlock.isFull(neighbor) && !facesDresser(neighbor, front)) {
             return state.with(TUCKED, false);
+        }
+        if (state.get(TUCKED) && side.getAxis().isHorizontal() && side.getAxis() != front.getAxis()
+                && !neighbor.isAir() && world != null) {
+            var seat = half == LOWER ? pos : pos.down();
+            var table = world.getBlockState(seat.offset(front));
+            if (facesDresser(table, front) && side == DressingTableBlock.towardsCentre(table)) {
+                return state.with(TUCKED, false);
+            }
         }
         if (side != (half == LOWER ? Direction.UP : Direction.DOWN)) return state;
         if (!neighbor.isOf(this) || neighbor.get(HALF) == half) return Blocks.AIR.getDefaultState();
         return neighbor.with(HALF, half);
     }
 
+    private static boolean facesDresser(BlockState table, Direction front) {
+        return table.getBlock() instanceof DressingTableBlock && table.get(FACING) == front.getOpposite();
+    }
+
+    /** Half a block to the chair's right (+) or left (-) centres it over the knee opening.
+     * Both the mesh and collision use the same position even with the seat pulled out. */
+    public static float lateral(BlockView world, BlockPos pos, BlockState state) {
+        if (world == null || pos == null || state == null) return 0;
+        var front = state.get(FACING);
+        var seat = state.get(HALF) == LOWER ? pos : pos.down();
+        var table = world.getBlockState(seat.offset(front));
+        if (!facesDresser(table, front)) return 0;
+        var side = DressingTableBlock.towardsCentre(table);
+        var next = seat.offset(side);
+        if (!world.getBlockState(next).isAir() || !world.getBlockState(next.up()).isAir()) return 0;
+        return side == front.rotateYClockwise() ? .5f : -.5f;
+    }
+
     static boolean canTuck(BlockView world, BlockPos pos, BlockState state) {
         Direction front = state.get(FACING);
         BlockPos table = (state.get(HALF) == LOWER ? pos : pos.down()).offset(front);
-        if (!TableBlock.isFull(world.getBlockState(table))) return false;
+        var support = world.getBlockState(table);
+        if (facesDresser(support, front)) return lateral(world, pos, state) != 0;
+        if (!TableBlock.isFull(support)) return false;
         // The Thronos stops short of the table edge. The other chairs share
         // the table's corners with any seats tucked in from either side.
         return ((ChairBlock) state.getBlock()).design == Design.THRONOS
@@ -348,6 +380,11 @@ public final class ChairBlock extends HorizontalFacingBlock {
     @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
         var shapes = state.get(TUCKED) ? design.tucked : design.shapes;
-        return shapes[state.get(HALF).ordinal()][state.get(FACING).getHorizontal()];
+        var front = state.get(FACING);
+        var shape = shapes[state.get(HALF).ordinal()][front.getHorizontal()];
+        float distance = lateral(world, pos, state);
+        if (distance == 0) return shape;
+        var right = front.rotateYClockwise();
+        return shape.offset(right.getOffsetX() * distance, 0, right.getOffsetZ() * distance);
     }
 }

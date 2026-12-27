@@ -29,6 +29,7 @@ public final class Oikos implements ModInitializer {
     public static List<CabinetBlock> CABINETS = List.of();
     public static List<PanellingBlock> PANELLING = List.of();
     public static List<TableBlock> TABLES = List.of();
+    public static List<BedroomFurniture> BEDROOM = List.of();
     public static List<ChairBlock> CHAIRS = List.of();
     public static Map<String, Block> POLISHED = Map.of();
     public static List<PictureLightBlock> LIGHTS = List.of();
@@ -93,6 +94,17 @@ public final class Oikos implements ModInitializer {
             }
         }
         TABLES = List.copyOf(tables);
+        var bedroom = new ArrayList<BedroomFurniture>();
+        for (String style : List.of("modern", "georgian", "gothic")) {
+            for (String wood : WOODS) {
+                bedroom.add(new FourPosterBedBlock(woodSettings(), wood, style));
+                bedroom.add(new BedsideBlock(woodSettings(), wood, style));
+                bedroom.add(new DressingTableBlock(woodSettings(), wood, style));
+                bedroom.add(new MirrorBlock(woodSettings(), wood, style));
+            }
+        }
+        BEDROOM = List.copyOf(bedroom);
+        for (var piece : BEDROOM) furniture.add(registerItem(piece.path(), (Block) piece));
         var lights = new ArrayList<PictureLightBlock>();
         for (var fixture : LightFixture.values()) {
             var settings = AbstractBlock.Settings.create().strength(.5f).sounds(BlockSoundGroup.METAL);
@@ -198,6 +210,8 @@ public final class Oikos implements ModInitializer {
     private static Item registerItem(String path, Block furniture) {
         Identifier id = new Identifier(MOD_ID, path);
         Block block = Registry.register(Registries.BLOCK, id, furniture);
-        return Registry.register(Registries.ITEM, id, new BlockItem(block, new Item.Settings()));
+        var item = block instanceof FourPosterBedBlock || block instanceof DressingTableBlock
+                ? new BedroomItem(block, new Item.Settings()) : new BlockItem(block, new Item.Settings());
+        return Registry.register(Registries.ITEM, id, item);
     }
 }

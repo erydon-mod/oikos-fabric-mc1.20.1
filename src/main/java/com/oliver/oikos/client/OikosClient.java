@@ -95,6 +95,8 @@ public final class OikosClient implements ClientModInitializer {
 
         private final Map<String, ChairBlock> chairs = new HashMap<>();
         private FurnitureMeshes chairShapes;
+        private final Map<ModelIdentifier, BedroomModel.Key> bedroom = new HashMap<>();
+        private BedroomModel.Library bedroomShapes;
         private final Map<String, TableBlock> tables = new HashMap<>();
         private FurnitureMeshes tableShapes;
         private FurnitureMeshes corniceShapes;
@@ -134,6 +136,12 @@ public final class OikosClient implements ClientModInitializer {
             Oikos.POLISHED.forEach((path, block) -> registerSurface(path, block, path.substring(0, path.indexOf('_')), null));
             Oikos.PARQUET.forEach((path, block) -> registerSurface(path, block, path.substring(0, path.lastIndexOf('_')), null));
             Oikos.INLAID.forEach((path, floor) -> registerSurface(path, floor.block(), floor.pattern(), floor.trim()));
+            for (var piece : Oikos.BEDROOM) {
+                for (var state : ((Block) piece).getStateManager().getStates()) {
+                    bedroom.put(BlockModels.getModelId(state), new BedroomModel.Key(piece, state));
+                }
+                bedroom.put(new ModelIdentifier(Oikos.MOD_ID, piece.path(), "inventory"), new BedroomModel.Key(piece, null));
+            }
             for (var block : Oikos.TABLES) tables.put(block.path(), block);
             for (var block : Oikos.CHAIRS) {
                 chairs.put(block.path(), block);
@@ -197,6 +205,8 @@ public final class OikosClient implements ClientModInitializer {
                 }
                 return surfaces.wrap(model, surface.state(), "inventory".equals(id.getVariant()), border);
             }
+            var piece = bedroom.get(id);
+            if (piece != null) return bedroom(model, piece, textures);
             TableBlock table = tables.get(id.getPath());
             if (table != null) return table(model, table, id.getVariant(), textures);
             Style style = styles.get(id.getPath());
@@ -303,6 +313,17 @@ public final class OikosClient implements ClientModInitializer {
         private static Sprite sprite(Function<SpriteIdentifier, Sprite> textures, String path) {
             return textures.apply(new SpriteIdentifier(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE,
                     new Identifier(Oikos.MOD_ID, path)));
+        }
+
+        private synchronized BedroomModel bedroom(BakedModel model, BedroomModel.Key key,
+                                                   Function<SpriteIdentifier, Sprite> textures) {
+            if (bedroomShapes == null) {
+                bedroomShapes = new BedroomModel.Library(renderer, path -> sprite(textures, "block/" + path));
+            }
+            var main = tiles.computeIfAbsent(key.piece().wood(), wood -> loadTiles(wood, textures));
+            String other = key.piece().wood().equals("oak") ? "walnut" : "oak";
+            var veneer = tiles.computeIfAbsent(other, wood -> loadTiles(wood, textures));
+            return new BedroomModel(model, bedroomShapes, main, veneer, key);
         }
 
         private synchronized TableModel table(BakedModel model, TableBlock block, String variant,

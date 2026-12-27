@@ -1,11 +1,13 @@
 package com.oliver.oikos.client;
 
+import com.oliver.oikos.BedroomFurniture;
 import com.oliver.oikos.BookshelfBlock;
 import com.oliver.oikos.BookshelfDoorBlock;
 import com.oliver.oikos.CabinetBlock;
 import com.oliver.oikos.CofferedCeilingBlock;
 import com.oliver.oikos.CorniceBlock;
 import com.oliver.oikos.CeilingLightBlock;
+import com.oliver.oikos.FourPosterBedBlock;
 import com.oliver.oikos.LightFixture;
 import com.oliver.oikos.OikosMixinPlugin;
 import com.oliver.oikos.PanellingBlock;
@@ -219,7 +221,6 @@ public final class PictureLighting {
             // One radial calculation per fitting. The desk tripod uses the
             // effective radius of its central flame and two outboard tapers.
             case GOTHIC_DESK -> new Vector4f(11.5f/64, 2.25f, .21f, -5.2f);
-            case GOTHIC_TABLE -> new Vector4f(0, 145/64f, .22f, -5.2f);
             case GOTHIC_WALL -> new Vector4f(15f/64, 2.75f, .21f, -4.5f);
             case GOTHIC_PENDANT -> new Vector4f(41f/64, 3.875f, .71f, -5.8f);
             default -> throw new IllegalArgumentException(fixture.id);
@@ -234,7 +235,10 @@ public final class PictureLighting {
     // to the main aperture. Opaque shades always have zero diffuser output.
     static Vector4f optics(LightFixture fixture) {
         return switch (fixture) {
-            case GEORGIAN_TABLE -> new Vector4f(0, 1.7f, 1.35f, .04f);
+            // Use one source at the bulb, with soft spill centred on the fabric or glass.
+            case GEORGIAN_TABLE -> new Vector4f(0, 1.8f, 1.4f, .02f);
+            case MODERN_TABLE -> new Vector4f(0, 1.6f, 1.12f, .065f);
+            case GOTHIC_TABLE -> new Vector4f(0, 1.7f, 1.35f, .04f);
             case GEORGIAN_WALL -> new Vector4f(0, 1.65f, 1.5f, -.085f);
             case GEORGIAN_PENDANT -> new Vector4f(0, 2.3f, .85f, -.125f);
             case GEORGIAN_FLUSH -> new Vector4f(0, 1.4f, .6f, .075f);
@@ -284,8 +288,31 @@ public final class PictureLighting {
                 alcoveShadows(state, pos, boxes, bounds, origin);
                 return;
             }
+            if (state.getBlock() instanceof PictureLightBlock light && light.fixture() == LightFixture.MODERN_TABLE) {
+                // The bronze cube is opaque even when the lamp is off. Keep its
+                // chamfer outside the volume so the bevel still catches light.
+                double foot = pos.getY() - PictureLightBlock.deskDrop64(world, pos) / 64.0;
+                double x = pos.getX() + .5, z = pos.getZ() + .5, r = 7.81 / 64;
+                addBox(boxes, bounds, origin, new Box(x-r, foot+.57/64, z-r, x+r, foot+16.19/64, z+r));
+                return;
+            }
             var shape = state.getCollisionShape(world, pos);
             if (shape.isEmpty()) return;
+            if (state.getBlock() instanceof BedroomFurniture) {
+                // A single envelope would block the air over the mattress and
+                // across the kneehole. Inset the solid cores inside the carved
+                // faces, keeping the shared edges of adjacent cells closed.
+                double inset = state.getBlock() instanceof FourPosterBedBlock ? 3 / 64.0 : 1 / 64.0;
+                shape.forEachBox((x0, y0, z0, x1, y1, z1) -> {
+                    double dx = Math.min(inset, (x1 - x0) / 4);
+                    double dy = Math.min(inset, (y1 - y0) / 4);
+                    double dz = Math.min(inset, (z1 - z0) / 4);
+                    addBox(boxes, bounds, origin, new Box(
+                            x0 == 0 ? 0 : x0 + dx, y0 == 0 ? 0 : y0 + dy, z0 == 0 ? 0 : z0 + dz,
+                            x1 == 1 ? 1 : x1 - dx, y1 == 1 ? 1 : y1 - dy, z1 == 1 ? 1 : z1 - dz).offset(pos));
+                });
+                return;
+            }
             // An open door's frame surrounds a walkable opening. Its bounding
             // box alone would continue to cast the entire closed-door shadow.
             if (BookshelfDoorBlock.isOpen(state) || state.getBlock() instanceof CorniceBlock) {

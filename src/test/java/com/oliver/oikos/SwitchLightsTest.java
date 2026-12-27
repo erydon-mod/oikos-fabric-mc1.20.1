@@ -70,6 +70,20 @@ class SwitchLightsTest {
     }
 
     @Test
+    void bedroomSwitchesKeepTheSelectedShadeAndFacing() {
+        var world = new Scene();
+        for (var light : Oikos.LIGHTS) {
+            if (!light.fixture().id.endsWith("_table_lamp")) continue;
+            for (var state : light.getStateManager().getStates()) {
+                world.put(A, state);
+                assertTrue(candidate(state));
+                assertTrue(apply(world, List.of(A), null));
+                assertSame(state.cycle(LIT), world.state(A));
+            }
+        }
+    }
+
+    @Test
     void overlappingSwitchesReadActualLightsAndRespectManualChanges() {
         var world = new Scene();
         world.put(A, lamp);

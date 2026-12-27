@@ -1,6 +1,8 @@
 package com.oliver.oikos.client;
 
+import com.oliver.oikos.BedsideBlock;
 import com.oliver.oikos.CeilingLightBlock;
+import com.oliver.oikos.DressingTableBlock;
 import com.oliver.oikos.LightFixture;
 import com.oliver.oikos.Oikos;
 import com.oliver.oikos.PanellingBlock;
@@ -69,7 +71,7 @@ class LightFixtureModelTest {
                         case TOP, ROD -> false;
                     };
                     boolean lit = end && state.get(PictureLightBlock.LIT);
-                    boolean candles = fixture.id.startsWith("gothic") && end;
+                    boolean candles = fixture.flames != null && end;
                     assertEquals(candles, quads.stream().anyMatch(q -> q.getSprite() == atlas[2]));
                     assertEquals(lit, quads.stream().anyMatch(q -> q.getSprite() == atlas[1]));
                     int[] count = {0};
@@ -81,6 +83,40 @@ class LightFixtureModelTest {
                     });
                     assertEquals(quads.size(), count[0]);
                 }
+            }
+        });
+    }
+
+    @Test
+    void bothModernShadesSitOnTheSameQuarterMetrePolishedBronzeCube() {
+        withAtlas(atlas -> {
+            var block = Oikos.LIGHTS.stream().filter(b -> b.fixture() == LightFixture.MODERN_TABLE)
+                    .findFirst().orElseThrow();
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var base = bake(block.fixture().id, Direction.NORTH, atlas[0]);
+            for (var state : block.getStateManager().getStates()) {
+                var model = models.wrap(base, BlockModels.getModelId(state), null, texture -> {
+                    var path = texture.getTextureId().getPath();
+                    if (path.equals("block/lights/bronze")) return atlas[1];
+                    if (path.startsWith("block/lights/oyster")) return atlas[2];
+                    return atlas[0];
+                });
+                var quads = model.getQuads(state, null, null);
+                boolean round = state.get(PictureLightBlock.SHADE) == PictureLightBlock.Shade.ROUND;
+                assertEquals(round ? 40 : 4, quads.stream().filter(q -> q.getSprite() == atlas[2]).count());
+                float[] min = {1, 1, 1}, max = {0, 0, 0};
+                for (var quad : quads) {
+                    if (quad.getSprite() != atlas[1]) continue;
+                    for (int i = 0; i < 4; i++) {
+                        if (Float.intBitsToFloat(quad.getVertexData()[i*8 + 1]) > 16.4 / 64) continue;
+                        for (int axis = 0; axis < 3; axis++) {
+                            float v = Float.intBitsToFloat(quad.getVertexData()[i*8 + axis]);
+                            min[axis] = Math.min(min[axis], v);
+                            max[axis] = Math.max(max[axis], v);
+                        }
+                    }
+                }
+                for (int axis = 0; axis < 3; axis++) assertEquals(.25f, max[axis] - min[axis], .001f);
             }
         });
     }
@@ -178,6 +214,11 @@ class LightFixtureModelTest {
             for (int i = 1; i <= 8; i++) supports.add(board.with(WoodLayerBlock.LAYERS, i));
             supports.add(Blocks.OAK_SLAB.getDefaultState());
             supports.add(board.with(WoodLayerBlock.TOP, true));
+            for (var piece : Oikos.BEDROOM) {
+                if (!piece.wood().equals("oak") || !piece.style().equals("modern")) continue;
+                if (piece instanceof BedsideBlock bedside) supports.add(bedside.getDefaultState());
+                if (piece instanceof DressingTableBlock table) supports.add(table.getDefaultState());
+            }
             for (var block : Oikos.LIGHTS) {
                 if (!block.deskMounted()) continue;
                 var base = bake(block.fixture().id, Direction.NORTH, atlas[0]);

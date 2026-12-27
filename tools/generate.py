@@ -5,6 +5,7 @@ from pathlib import Path
 from alum_tawed import collection as alum_tawed
 from bookshelf import (DIRECTIONS, JOINTS, ROWS, bindings, box, cabinet, door_inventory, doorway, end_books,
                        joint, layout, pull, reverse)
+from bedroom import resources as bedroom
 from lights.collection import LIGHTS, materials as light_materials, silhouette
 from lights.fixture import diffuser, elements as light_elements
 from panelling.inventory import inventory as panel_inventory
@@ -40,12 +41,12 @@ def model(name, parent, textures, elements=None):
     write(ASSETS / "models" / (name + ".json"), obj)
 
 
-def register(name, variants, layered=False, lower_only=False, table=False):
+def register(name, variants, layered=False, lower_only=False, table=False, drop_if=None):
     bid = f"oikos:{name}"
     entry = {"type": "minecraft:item", "name": bid}
-    if lower_only:
+    if lower_only or drop_if:
         entry["conditions"] = [{"condition": "minecraft:block_state_property",
-                                "block": bid, "properties": {"half": "lower"}}]
+                                "block": bid, "properties": drop_if or {"half": "lower"}}]
     if table:
         entry["functions"] = [
             {"function": "minecraft:set_count", "count": 2,
@@ -292,6 +293,33 @@ def chair_parts(design, half=None, tucked=False):
     return boards
 
 
+def register_bedroom():
+    for name, maps in bedroom.finishes():
+        art("bedroom", name, maps)
+    ids, beds = [], []
+    for style in PANEL_STYLES:
+        for wood in WOODS:
+            for piece in bedroom.PIECES:
+                name = f"{wood}_{style}_{piece}"
+                textures = {"wood": f"oikos:block/{wood}/0", "particle": "#wood"}
+                if piece == "mirror":
+                    textures["silver"] = "oikos:block/bedroom/silver"
+                if piece == "four_poster_bed":
+                    textures["cloth"] = f"oikos:block/bedroom/{style}_cloth"
+                    beds.append("oikos:" + name)
+                model("block/" + name, "minecraft:block/block", textures, bedroom.silhouette(piece))
+                angle = [8, 195, 0] if piece == "mirror" else [20, 215, 0]
+                write(ASSETS / f"models/item/{name}.json", {
+                    "parent": "oikos:block/" + name, "display": {"gui": {"rotation": angle, "scale": [.85]*3}}})
+                variants = {f"facing={side}": {"model": f"oikos:block/{name}", "y": i*90}
+                            for i, side in enumerate(DIRECTIONS)}
+                ids.append(register(name, variants, drop_if=bedroom.DROPS.get(piece)))
+    for kind in ("blocks", "items"):
+        write(ROOT / f"data/minecraft/tags/{kind}/beds.json", {"replace": False, "values": beds})
+        write(ROOT / f"data/oikos/tags/{kind}/bedroom.json", {"replace": False, "values": ids})
+    return ids
+
+
 def register_chairs():
     chairs = []
     halves = ("lower", "upper")
@@ -449,6 +477,7 @@ def style_tags(inlaid):
         profiles.setdefault(style, []).append(f"{design}_chair")
     for style in TABLE_STYLES:
         profiles.setdefault(style, []).append(f"{style}_table")
+        profiles[style].extend(f"{style}_{piece}" for piece in bedroom.PIECES)
     for style, members in profiles.items():
         ids = [f"oikos:{wood}_{profile}" for profile in members for wood in WOODS]
         ids.extend("oikos:"+name for name, (family, _) in LIGHTS.items() if family == style)
@@ -491,6 +520,7 @@ def generate():
     panels = register_panelling()
     chairs = register_chairs()
     tables = register_tables()
+    suites = register_bedroom()
     trim = register_trim("coffered_ceiling") + register_trim("cornice")
     flooring = ("oak_herringbone", "walnut_herringbone", "basketweave", "oak_floorboards", "walnut_floorboards")
     floor_states = {}
@@ -505,7 +535,7 @@ def generate():
     register_picture_light()
     style_tags(inlaid)
     write(ROOT / "data/minecraft/tags/blocks/mineable/axe.json",
-          {"replace": False, "values": ids + doors + cabinets + panels + chairs + tables + polished + trim + parquet
+          {"replace": False, "values": ids + doors + cabinets + panels + chairs + tables + suites + polished + trim + parquet
            + bordered})
     for tag in ("oikos/tags/blocks/bookshelves",
                 "oikos/tags/items/bookshelves"):

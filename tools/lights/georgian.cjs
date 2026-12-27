@@ -9,7 +9,7 @@ module.exports = function georgian(type, part = 'body', icon = false, _large = f
     Z = [0, 0, 1],
     DOWN = [0, -1, 0],
     O = [0, 0, 0];
-  const B = type === 'desk' || type === 'table' ? 'brass' : 'bronze',
+  const B = type === 'desk' || type === 'urn' ? 'brass' : 'bronze',
     A = type === 'desk' ? 'brass' : 'antique',
     G = 'selenephos',
     E = 'bulb';
@@ -754,7 +754,7 @@ module.exports = function georgian(type, part = 'body', icon = false, _large = f
       );
     acorn(add(pull, DOWN, 11.32), DOWN, 0.42, 8);
   }
-  function table() {
+  function urn() {
     // A bell of ten paired flutes over a turned urn. The base and shade
     // use the same angular stations so the ribs line up in a low side view.
     const n = 20;
@@ -812,8 +812,8 @@ module.exports = function georgian(type, part = 'body', icon = false, _large = f
     acorn([0, 39.33, 0], Y, 1.15, 8);
   }
   switch (type) {
-    case 'table':
-      table();
+    case 'urn':
+      urn();
       break;
     case 'desk':
       desk();

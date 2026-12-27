@@ -28,9 +28,11 @@ class DebugStickPropertiesTest {
     void lightControlsHideUnneededRotationAndAutomaticSuspensionParts() {
         for (var light : Oikos.LIGHTS) {
             boolean rotate = light.fixture().pendant() || light.wallMounted()
-                    || light.deskMounted() && light.fixture() != LightFixture.GEORGIAN_TABLE;
+                    || light.deskMounted() && light.fixture() != LightFixture.GOTHIC_TABLE
+                    && light.fixture() != LightFixture.MODERN_TABLE;
             for (var state : light.getStateManager().getStates()) {
                 var expected = new java.util.ArrayList<>(rotate ? List.of("facing", "lit") : List.of("lit"));
+                if (light.fixture() == LightFixture.MODERN_TABLE) expected.add("shade");
                 if (light.fixture().picture()) expected.add(0, "extended");
                 if (light.wallMounted()) expected.add("offset");
                 if (light.fixture().flames != null) expected.add("size");

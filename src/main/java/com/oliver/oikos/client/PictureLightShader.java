@@ -98,6 +98,7 @@ public final class PictureLightShader {
             Supplier<Vector4f> view = PictureLighting::view;
             vector.invoke(holder, frame, NAME, view);
             vector.invoke(holder, frame, WAX, (Supplier<Vector4f>) () -> waxBounds);
+            vector.invoke(holder, frame, MirrorShader.UNIFORM, (Supplier<Vector4f>) MirrorShader::bounds);
             LOG.debug("[oikos] Picture light uniforms registered");
         } catch (ReflectiveOperationException e) {
             LOG.warn("[oikos] Iris picture light uniforms unavailable", e);

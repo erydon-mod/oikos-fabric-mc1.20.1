@@ -31,9 +31,10 @@ import java.util.function.Supplier;
 /** Static meshes shared across switch states, extension lengths and panel depths. */
 final class LightFixtureModel extends ForwardingBakedModel {
     static final class Library {
-        // OIK1 order in tools/lights/fixtures.cjs. Only the last five finishes emit.
+        // OIK1 order in tools/lights/fixtures.cjs.
         private static final String[] NAMES = {"dark", "bronze", "antique", "black", "iron", "wax", "wick", "brass",
-                "glass", "bulb", "selenephos", "glass_lit", "bulb_lit", "selenephos_lit", "flame", "heart"};
+                "glass", "bulb", "selenephos", "glass_lit", "bulb_lit", "selenephos_lit", "flame", "heart",
+                "porcelain", "oyster", "binding", "porcelain_lit", "oyster_lit", "binding_lit"};
         private final FurnitureMeshes.Finish[] finishes = new FurnitureMeshes.Finish[NAMES.length];
         private final FurnitureMeshes shapes;
         private final Map<Mesh, List<BakedQuad>> vanilla = new ConcurrentHashMap<>();
@@ -43,9 +44,10 @@ final class LightFixtureModel extends ForwardingBakedModel {
             var glow = renderer.materialFinder().blendMode(BlendMode.SOLID).emissive(true)
                     .disableDiffuse(true).ambientOcclusion(TriState.FALSE).find();
             for (int i = 0; i < NAMES.length; i++) {
-                Sprite sprite = textures.apply(NAMES[i]);
-                var surface = i < 11 ? solid : glow;
-                if (NAMES[i].equals("wax")) {
+                String name = NAMES[i];
+                Sprite sprite = textures.apply(name);
+                var surface = name.endsWith("_lit") || name.equals("flame") || name.equals("heart") ? glow : solid;
+                if (name.equals("wax")) {
                     PictureLightShader.wax(sprite);
                     surface = renderer.materialFinder().blendMode(BlendMode.SOLID).disableDiffuse(true).find();
                 }
@@ -107,13 +109,13 @@ final class LightFixtureModel extends ForwardingBakedModel {
         } else if (fixture.pendant() && variant.contains("part=rod")) {
             shapes = new Mesh[]{part.apply("/rod")};
         } else {
-            String size = variant.contains("size=large") ? "/large" : "";
+            String profile = variant.contains("size=large") ? "/large" : variant.contains("shade=round") ? "/round" : "";
             String lit = variant.contains("lit=true") ? "/on" : "/off";
-            Mesh body = part.apply(size), shade = part.apply(size + lit);
+            Mesh body = part.apply(profile), shade = part.apply(profile + lit);
             if (fixture.pendant()) {
                 boolean bottom = variant.contains("part=bottom");
-                shapes = new Mesh[]{part.apply(bottom ? "/bottom" : "/canopy"), part.apply(size + "/stays"), body, shade};
-                if (!bottom) recessed = new Mesh[]{part.apply("/raised_canopy"), part.apply(size + "/raised_stays"), body, shade};
+                shapes = new Mesh[]{part.apply(bottom ? "/bottom" : "/canopy"), part.apply(profile + "/stays"), body, shade};
+                if (!bottom) recessed = new Mesh[]{part.apply("/raised_canopy"), part.apply(profile + "/raised_stays"), body, shade};
             } else {
                 shapes = new Mesh[]{body, shade};
                 if (fixture.mount == LightFixture.Mount.CEILING) {
@@ -174,7 +176,7 @@ final class LightFixtureModel extends ForwardingBakedModel {
 
     private int mountLayers(BlockRenderView world, BlockState state, BlockPos pos) {
         if (world == null || state == null) return 0;
-        if (desk) return PictureLightBlock.deskDrop(world, pos);
+        if (desk) return PictureLightBlock.deskDrop64(world, pos);
         if (spigot == null && !(state.getBlock() instanceof SwitchBlock)) return 0;
         var wall = world.getBlockState(pos.offset(front.getOpposite()));
         if (wall.getBlock() instanceof PanellingBlock) return wall.get(PanellingBlock.LAYERS);
@@ -186,7 +188,7 @@ final class LightFixtureModel extends ForwardingBakedModel {
     private void onLayers(BlockRenderView world, BlockState state, BlockPos pos, int layers, QuadEmitter out,
                          SodiumTerrain.Quads result) {
         if (desk) {
-            for (Mesh shape : shapes) draw(shape, layers / 8f, 0, 0, out, result);
+            for (Mesh shape : shapes) draw(shape, layers / 64f, 0, 0, out, result);
             return;
         }
         float inset = (float) PictureLightBlock.inset(world, pos, state);

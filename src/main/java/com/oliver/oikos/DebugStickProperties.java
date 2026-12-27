@@ -14,7 +14,8 @@ public final class DebugStickProperties {
     public static Collection<Property<?>> visible(Collection<Property<?>> properties, BlockState state,
                                                    BlockView world, BlockPos pos) {
         var block = state.getBlock();
-        if (block instanceof SwitchBlock) return java.util.List.of();
+        if (block instanceof SwitchBlock || block instanceof FourPosterBedBlock
+                || block instanceof DressingTableBlock) return java.util.List.of();
         if (block instanceof WoodLayerBlock) {
             return properties.stream().filter(p -> p != WoodLayerBlock.WATERLOGGED).toList();
         }
@@ -25,7 +26,8 @@ public final class DebugStickProperties {
         if (block instanceof PictureLightBlock light) {
             // Freestanding wall lights can be rotated inside niches.
             boolean rotate = light.wallMounted() || light.fixture().pendant()
-                    || light.deskMounted() && light.fixture() != LightFixture.GEORGIAN_TABLE;
+                    || light.deskMounted() && light.fixture() != LightFixture.GOTHIC_TABLE
+                    && light.fixture() != LightFixture.MODERN_TABLE;
             return properties.stream().filter(p -> p != CeilingLightBlock.PART
                     && (p != PictureLightBlock.FACING || rotate)).toList();
         }

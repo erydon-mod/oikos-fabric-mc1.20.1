@@ -37,7 +37,7 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
     return arr(n, (j) => at(r * cos(start + (T * j) / n), s * sin(start + (T * j) / n)));
   }
   function turn(p, profile, k = I, n = 10, ends = 3, axis = Y, x = Z) {
-    if (icon && type !== 'table') n = n > 24 ? 16 : 4;
+    if (icon) n = n > 24 ? 16 : 4;
     let last;
     for (let [d, r, c = k, offset = 0] of profile) {
       const pts = loop(plus(plus(p, axis, d), x, offset), x, cross(axis, x), r, r, n);
@@ -478,72 +478,6 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
       taper(cup, 13.62 + sign * .26, 1.11, 2 + sign);
     }
   }
-  function table() {
-    // Six open lancets around one pillar candle. Set a flat, rather than a
-    // corner, towards the player so the flame sits in the middle of the arch.
-    const r = 6.64, a = r/2, apothem = r*cos(PI/6);
-    const drum = icon ? 6 : 12;
-    turn(O, icon ? [
-      [0, 8], [1, 8], [2, 6.5], [5.4, 6.5], [6.2, 7.8], [7, 7.8, B]
-    ] : [
-      [0, 7.7], [.28, 8], [1.02, 8], [1.31, 7.59, A], [1.43, 7.27, B],
-      [1.98, 6.09], [2.21, 6.02, B], [5.36, 6.02],
-      [5.47, 6.3, A], [5.89, 6.76], [6.39, 7.82], [6.81, 7.84, B],
-      [7.08, 7.45, A], [7.08, 6.94], [6.73, 6.61], [6.73, 3.83],
-      [7.14, 3.37, A], [7.65, 3.29], [7.84, 3.49, B], [8.33, 3.45, B], [8.36, 2.68, A]
-    ], I, drum);
-
-    for (let i = 0; i < 6; i++) {
-      const v = radial(i*PI/3), u = cross(Y, v), at = span(times(v, apothem), u, Y);
-      const post = at(a, 0);
-      // A bevelled pier carries the ends of two adjacent ribs.
-      turn(post, icon ? [[6.6, .48], [28, .48]] : [
-        [6.62, .71], [8.1, .69], [8.41, .51, B], [8.53, .39],
-        [20.52, .39], [20.87, .6, B], [21.3, .73, A], [21.72, .73, B],
-        [21.98, .52], [27.91, .43]
-      ], I, 6, 0);
-      const tracery = [
-        [-a, 21.41], [-a+.27, 22.95], [-a+.93, 24.36], [-1.39, 25.51], [0, 26.73],
-        [1.39, 25.51], [a-.93, 24.36], [a-.27, 22.95], [a, 21.41]
-      ];
-      bar(tracery.map(([x, y]) => at(x, y)), v, .62, I);
-      if (icon) continue;
-      bar(tracery.map(([x, y]) => plus(at(x*.936, 21.25 + (y-21.41)*.977), v, .39)), v, .184, B);
-      for (const s of [-1, 1]) {
-        leaf(plus(at(s*a, 25.29), v, .19), u, Y, v, 3.14, .76, A, .43);
-      }
-      // The raised band repeats the quatrefoil from Gothic joinery.
-      const quatrefoil = arr(16, (k) => {
-        const t = T*k/16, radius = k%4 === 2 ? .83 : k%2 ? 1.19 : 1.32;
-        return plus(at(radius*cos(t), 3.78+radius*sin(t)), v, .142);
-      });
-      bar(quatrefoil, v, .19, A, 4, true);
-      const diamond = [at(0, 3.16), at(.4, 3.78), at(0, 4.4), at(-.4, 3.78)];
-      link(diamond, diamond.map((p) => plus(p, v, .39)), B);
-      cap(diamond.map((p) => plus(p, v, .39)), B);
-    }
-    taper([0, 8.32, 0], 13.58, 2.63, 3);
-
-    // A shallow ogee hood with six gilt seams and a pierced carrying ring.
-    turn(O, icon ? [
-      [27.74, 7.77], [28.85, 7.77, A], [31.23, 3.19], [33.84, 1.21]
-    ] : [
-      [27.9, 1.2], [27.9, 5.89], [27.53, 7.54], [27.87, 7.97, B],
-      [28.54, 7.97, A], [28.83, 7.64, B], [29.01, 6.88],
-      [29.72, 5.06], [30.76, 3.46], [32.04, 2.32], [33.55, 1.67]
-    ], I, 6, 3);
-    if (!icon) for (let i = 0; i < 6; i++) {
-      const v = radial((i+.5)*PI/3);
-      curve(O, v, Y, [[7.34, 28.75], [5.17, 29.73], [3.53, 30.83], [2.41, 32.11], [1.74, 33.47]], .195, A);
-    }
-    turn(O, [[33.3, 1.29], [33.58, 1.91, A], [34.14, 1.84, B], [34.36, .77], [35, .67, A]], I, drum);
-    const loop = arr(icon ? 10 : 16, (j) => {
-      const angle = T*j/(icon ? 10 : 16);
-      return [2*cos(angle), 36.67+2*sin(angle), 0];
-    });
-    bar(loop, Z, .41, I, 4, true);
-    if (large) for (const face of faces) face.pts = face.pts.map((p) => times(p, 1.25));
-  }
   function sling(a, b, u) {
     // Alternating welded oval links. The line serves as the axis of tension.
     const v = unit(plus(b, a, -1)),
@@ -675,6 +609,6 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
       const shape = loop([0, -2 - 4 * i, 0], Y, side, 2.32, 1.21, 10, 0);
       bar(shape, cross(Y, side), 0.36, metal, 4, true);
     }
-  } else ({ desk, table, wall, pendant })[type]();
+  } else ({ desk, wall, pendant })[type]();
   return faces;
 };

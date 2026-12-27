@@ -25,12 +25,20 @@ MATERIALS = {
     "bulb_lit": ((255, 226, 173), (74, 10, 0, 178)),
     "glass": ((228, 222, 206), (133, 12, 0, 255)),
     "glass_lit": ((251, 221, 173), (133, 12, 0, 124)),
+    # The lining and both bound edges are separate surfaces. The thicker
+    # folded edge transmits less of the bulb's light than the open weave.
+    "porcelain": ((255, 248, 233), (39, 8, 0, 255)),
+    "porcelain_lit": ((255, 233, 195), (39, 8, 0, 98)),
+    "oyster": ((227, 207, 178), (27, 8, 0, 255)),
+    "oyster_lit": ((246, 212, 165), (27, 8, 0, 77)),
+    "binding": ((223, 207, 183), (48, 8, 0, 255)),
+    "binding_lit": ((231, 198, 157), (48, 8, 0, 46)),
 }
 
 TYPES = ("picture_light", "desk_lamp", "wall_sconce", "flush_ceiling_light", "pendant_light")
 LIGHTS = {style+"_"+kind: (style, kind) for style in ("modern", "georgian", "gothic")
           for kind in (TYPES if style != "gothic" else ("desk_lamp", "wall_sconce", "pendant_light"))}
-for style in ("georgian", "gothic"):
+for style in ("modern", "georgian", "gothic"):
     LIGHTS[style + "_table_lamp"] = (style, "table_lamp")
 
 
@@ -55,13 +63,15 @@ def silhouette(style, kind, lit, part):
     """Use the same mounting plane as the meshes. Positions are centres in 64ths."""
     modern, gothic = style == "modern", style == "gothic"
     metal = "dark" if modern else "iron" if gothic else "bronze"
-    if kind in ("desk_lamp", "table_lamp") and style == "georgian":
+    if kind == "table_lamp":
+        metal = "bronze" if modern else "brass"
+    elif kind == "desk_lamp" and style == "georgian":
         metal = "brass"
     out = []
     textures = {"particle": "oikos:block/lights/"+metal}
 
     def draw(x, y, d, width, height, depth, material=metal):
-        suffix = "_lit" if lit and material in ("selenephos", "bulb", "glass") else ""
+        suffix = "_lit" if lit and (material == "selenephos" or material + "_lit" in MATERIALS) else ""
         textures[material] = "oikos:block/lights/"+material+suffix
         faces = {side: {"texture": "#"+material, "uv": [0, 0, 16, 16]}
                  for side in ("north", "south", "west", "east", "up", "down")}
@@ -82,19 +92,16 @@ def silhouette(style, kind, lit, part):
         for x in (-9, 9):
             draw(x, 35.7, 21, 13, .3, 2, "bulb")
     elif kind == "table_lamp":
-        draw(0, 0, 32, 15, 2, 15)
-        if gothic:
-            draw(0, 2, 32, 12, 4, 12)
-            draw(0, 6, 32, 15, 1, 15, "antique")
-            candle(0, 7, 32, 13.5)
-            for x in (-5, 5):
-                for d in (27, 37):
-                    draw(x, 7, d, 1, 21, 1)
-            draw(0, 28, 32, 15, 1, 15, "antique")
-            draw(0, 29, 32, 12, 2, 12)
-            draw(0, 31, 32, 8, 2, 8)
-            draw(0, 33, 32, 3, 6, 3, "bronze")
-        else:
+        if modern:
+            draw(0, 0, 32, 15, .38, 15, "black")
+            draw(0, .38, 32, 16, 16, 16)
+            draw(0, 16.38, 32, 1.5, 7.32, 1.5)
+            draw(0, 23.7, 32, 27, .4, 27, "binding")
+            draw(0, 24.1, 32, 26, 9, 26, "oyster")
+            draw(0, 33.1, 32, 24, 9, 24, "oyster")
+            draw(0, 42.1, 32, 24.2, .4, 24.2, "binding")
+        elif gothic:
+            draw(0, 0, 32, 15, 2, 15)
             draw(0, 2, 32, 10, 2, 10)
             draw(0, 4, 32, 4, 22, 4)
             draw(0, 9, 32, 8, 7, 8)
@@ -104,6 +111,13 @@ def silhouette(style, kind, lit, part):
             draw(0, 33, 32, 17, 5, 17, "selenephos")
             draw(0, 38, 32, 17, 1, 17)
             draw(0, 39, 32, 3, 4, 3)
+        else:
+            draw(0, 0, 32, 9.75, 1.5, 9.75)
+            draw(0, 1.5, 32, 4.5, 2.5, 4.5)
+            draw(4.4, 1.5, 33.6, 2.8, .5, .5)
+            draw(0, 4, 32, 1, 35.6, 1)
+            draw(0, 39.6, 32, 17.75, 6.4, 17.75, "porcelain")
+            draw(0, 46, 32, 16.5, 6.5, 16.5, "porcelain")
     elif kind == "desk_lamp":
         draw(0, 0, 29, 15, 2, 13)
         if gothic:

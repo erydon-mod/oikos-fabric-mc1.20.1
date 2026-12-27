@@ -44,6 +44,13 @@ public class PictureLightBlock extends HorizontalFacingBlock {
 
     public static final EnumProperty<Size> SIZE = EnumProperty.of("size", Size.class);
 
+    public enum Shade implements StringIdentifiable {
+        SQUARE, ROUND;
+        @Override public String asString() { return this == ROUND ? "round" : "square"; }
+    }
+
+    public static final EnumProperty<Shade> SHADE = EnumProperty.of("shade", Shade.class);
+
     public static boolean large(BlockState state) {
         return state.contains(SIZE) && state.get(SIZE) == Size.LARGE;
     }
@@ -62,9 +69,18 @@ public class PictureLightBlock extends HorizontalFacingBlock {
         if (fixture.pendant()) return fixture.flames == null ? new CeilingLightBlock(settings, fixture)
                 : new CeilingLightBlock.Wheel(settings);
         if (fixture.picture()) return new Picture(settings, fixture);
+        if (fixture == LightFixture.MODERN_TABLE) return new ModernTableLamp(settings);
         if (fixture.mount == LightFixture.Mount.WALL) return fixture.flames == null
                 ? new WallLight(settings, fixture) : new WallCandelabra(settings, fixture);
         return fixture.flames == null ? new PictureLightBlock(settings, fixture) : new Candelabra(settings, fixture);
+    }
+
+    private static final class ModernTableLamp extends PictureLightBlock {
+        ModernTableLamp(Settings settings) { super(settings, LightFixture.MODERN_TABLE); }
+        @Override protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+            super.appendProperties(builder);
+            builder.add(SHADE);
+        }
     }
 
     private static class WallLight extends PictureLightBlock {
@@ -101,17 +117,19 @@ public class PictureLightBlock extends HorizontalFacingBlock {
 
     private final LightFixture fixture;
     private final VoxelShape[][] outlines;
-    private final VoxelShape[][] largeOutlines;
+    private final VoxelShape[][] alternateOutlines;
 
     public PictureLightBlock(Settings settings, LightFixture fixture) {
         super(settings.noCollision().nonOpaque().dynamicBounds().luminance(state -> 0)
                 .pistonBehavior(PistonBehavior.DESTROY));
         this.fixture = fixture;
         outlines = shapes(false);
-        largeOutlines = getDefaultState().contains(SIZE) || fixture.picture() ? shapes(true) : outlines;
+        alternateOutlines = getDefaultState().contains(SIZE) || fixture.picture() || fixture == LightFixture.MODERN_TABLE
+                ? shapes(true) : outlines;
         var state = getDefaultState().with(FACING, Direction.NORTH).with(LIT, true);
         if (state.contains(OFFSET)) state = state.with(OFFSET, 0);
         if (state.contains(EXTENDED)) state = state.with(EXTENDED, false);
+        if (state.contains(SHADE)) state = state.with(SHADE, Shade.SQUARE);
         setDefaultState(state.contains(SIZE) ? state.with(SIZE, Size.STANDARD) : state);
     }
 
@@ -121,29 +139,32 @@ public class PictureLightBlock extends HorizontalFacingBlock {
         return world.getBlockState(pos.up()).getBlock() instanceof CofferedCeilingBlock;
     }
 
-    private VoxelShape[][] shapes(boolean large) {
-        int variants = wallMounted() || deskMounted() ? 8 : fixture.pendant() ? PARTS * 2 : 2;
+    // Eight usual layer drops, plus the dressing table's exact 54/64 surface.
+    private static final int DRESSING_DROP = 64 - DressingTableBlock.HEIGHT;
+
+    private VoxelShape[][] shapes(boolean alternate) {
+        int variants = deskMounted() ? 9 : wallMounted() ? 8 : fixture.pendant() ? PARTS * 2 : 2;
         var shapes = new VoxelShape[4][variants];
         for (Direction front : Direction.Type.HORIZONTAL) {
             var row = shapes[front.getHorizontal()];
             if (fixture.pendant()) {
                 for (var role : CeilingLightBlock.Part.values()) {
-                    row[role.ordinal()] = new Outline(front, fixture, role, large, 0).shape;
+                    row[role.ordinal()] = new Outline(front, fixture, role, alternate, 0).shape;
                     row[PARTS + role.ordinal()] = switch (role) {
-                        case SINGLE, TOP -> new Outline(front, fixture, role, large, 64 * CofferedCeilingBlock.RECESS).shape;
+                        case SINGLE, TOP -> new Outline(front, fixture, role, alternate, 64 * CofferedCeilingBlock.RECESS).shape;
                         default -> row[role.ordinal()];
                     };
                 }
                 continue;
             }
-            var shape = new Outline(front, fixture, CeilingLightBlock.Part.SINGLE, large, 0).shape;
+            var shape = new Outline(front, fixture, CeilingLightBlock.Part.SINGLE, alternate, 0).shape;
             row[0] = shape;
             if (fixture.mount == LightFixture.Mount.CEILING) {
                 row[1] = shape.offset(0, CofferedCeilingBlock.RECESS, 0);
                 continue;
             }
             for (int i = 1; i < variants; i++) {
-                row[i] = deskMounted() ? shape.offset(0, -i / 8.0, 0)
+                row[i] = deskMounted() ? shape.offset(0, i == 8 ? -DRESSING_DROP / 64.0 : -i / 8.0, 0)
                         : shape.offset(-i * front.getOffsetX() / 8.0, 0, -i * front.getOffsetZ() / 8.0);
             }
         }
@@ -170,10 +191,11 @@ public class PictureLightBlock extends HorizontalFacingBlock {
         private final ArrayDeque<VoxelShape> pieces = new ArrayDeque<>();
         private final VoxelShape shape;
 
-        Outline(Direction front, LightFixture fixture, CeilingLightBlock.Part role, boolean large, double rise) {
+        Outline(Direction front, LightFixture fixture, CeilingLightBlock.Part role, boolean alternate, double rise) {
             this.front = front;
+            boolean large = alternate && fixture.flames != null;
             base = fixture.mountY;
-            extra = large && fixture.picture() ? 55 - fixture.sourceDepth : 0;
+            extra = alternate && fixture.picture() ? 55 - fixture.sourceDepth : 0;
             depth = fixture.mount == LightFixture.Mount.WALL ? 0 : 32;
             boolean canopy = role == CeilingLightBlock.Part.SINGLE || role == CeilingLightBlock.Part.TOP;
             boolean body = role == CeilingLightBlock.Part.SINGLE || role == CeilingLightBlock.Part.BOTTOM;
@@ -199,18 +221,32 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                     part(20, -10.375, -5, 19.75, 25.25);
                 }
                 case GEORGIAN_TABLE -> {
+                    disc(4.9, 0, 1.55);
+                    disc(2.65, 1.55, 4.5);
+                    box(4.5, 1.7, 1.5, 1.35, 2.25, .85);
+                    disc(1, 4.5, 39.6);
+                    disc(8.9, 39.6, 46);
+                    disc(8.5, 46, 52.5);
+                }
+                case MODERN_TABLE -> {
+                    part(8, 0, 16.4, -8, 8);
+                    part(1.55, 16.4, 16.75, -1.55, 1.55);
+                    part(.85, 16.75, 23.7, -.85, .85);
+                    if (alternate) {
+                        disc(15.36, 23.7, 33);
+                        disc(14.25, 33, 42.5);
+                    } else {
+                        part(13.57, 23.7, 33, -13.57, 13.57);
+                        part(12.6, 33, 42.5, -12.6, 12.6);
+                    }
+                }
+                case GOTHIC_TABLE -> {
                     disc(7.5, 0, 4);
                     disc(4.5, 4, 22);
                     disc(14, 22, 29);
                     disc(12, 29, 34);
                     disc(10, 34, 39);
                     disc(2, 39, 43);
-                }
-                case GOTHIC_TABLE -> {
-                    double scale = large ? 1.25 : 1;
-                    disc(large ? 11 : 8, 0, 26 * scale);
-                    disc(6 * scale, 26 * scale, 32 * scale);
-                    disc(3 * scale, 32 * scale, 39 * scale);
                 }
                 case MODERN_WALL -> {
                     part(2.75, -6.75, 6.75, 0, 1.5);
@@ -420,7 +456,7 @@ public class PictureLightBlock extends HorizontalFacingBlock {
 
     static boolean supports(BlockState support, BlockView world, BlockPos pos, Direction face) {
         if (face == Direction.UP && (support.getBlock() instanceof TableBlock
-                || recess(support, world, pos) > 0)) return true;
+                || recess64(support, world, pos) > 0)) return true;
         if (face.getAxis().isHorizontal() && support.getBlock() instanceof PanellingBlock) {
             return support.get(FACING).getAxis() == face.getAxis();
         }
@@ -444,23 +480,25 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                 ? Blocks.AIR.getDefaultState() : state;
     }
 
-    // A desk light owns the cell above the board. Only a flat, full-width
-    // layer or slab can carry its foot. Check the outline instead of relying
-    // on a particular mod's "top" flag or on its registry name.
-    private static int recess(BlockState support, BlockView world, BlockPos pos) {
-        if (TableBlock.isLow(support)) return 4;
-        if (support == null || (!support.contains(Properties.LAYERS) && !support.contains(Properties.SLAB_TYPE))) return 0;
+    // A desk light owns the cell above its board. For other mods accept flat,
+    // full-width layers or slabs without depending on a particular "top" flag.
+    private static int recess64(BlockState support, BlockView world, BlockPos pos) {
+        if (support == null) return 0;
+        if (TableBlock.isLow(support)) return 32;
+        if (support.getBlock() instanceof BedsideBlock) return 64 - BedsideBlock.HEIGHT;
+        if (support.getBlock() instanceof DressingTableBlock) return DRESSING_DROP;
+        if (!support.contains(Properties.LAYERS) && !support.contains(Properties.SLAB_TYPE)) return 0;
         var shape = support.getOutlineShape(world, pos);
         if (shape.isEmpty()) return 0;
         double height = shape.getMax(Direction.Axis.Y);
         if (height <= 0 || height >= 1 || height * 8 != Math.rint(height * 8)) return 0;
         var board = VoxelShapes.cuboid(0, 0, 0, 1, height, 1);
-        return VoxelShapes.matchesAnywhere(board, shape, BooleanBiFunction.NOT_SAME) ? 0 : 8 - (int) (height * 8);
+        return VoxelShapes.matchesAnywhere(board, shape, BooleanBiFunction.NOT_SAME) ? 0 : 64 - (int) (height * 64);
     }
 
-    public static int deskDrop(BlockView world, BlockPos pos) {
+    public static int deskDrop64(BlockView world, BlockPos pos) {
         var below = pos.down();
-        return recess(world.getBlockState(below), world, below);
+        return recess64(world.getBlockState(below), world, below);
     }
 
     public static double inset(BlockView world, BlockPos pos, BlockState state) {
@@ -477,14 +515,13 @@ public class PictureLightBlock extends HorizontalFacingBlock {
     /** Absolute centre of the light aperture or candle flame. */
     public static Vec3d source(BlockView world, BlockPos pos, BlockState state) {
         var fixture = ((PictureLightBlock) state.getBlock()).fixture();
-        double drop = fixture.mount == LightFixture.Mount.DESK ? deskDrop(world, pos) / 8.0 : 0;
+        double drop = fixture.mount == LightFixture.Mount.DESK ? deskDrop64(world, pos) / 64.0 : 0;
         double height = fixture.sourceY;
         if (fixture.mount == LightFixture.Mount.CEILING && !fixture.pendant() && recessed(world, pos)) {
             height += 64 * CofferedCeilingBlock.RECESS;
         }
         if (large(state)) {
             if (fixture == LightFixture.GOTHIC_WALL) height = 58;
-            if (fixture == LightFixture.GOTHIC_TABLE) height = fixture.sourceY * 1.25;
             if (fixture == LightFixture.GOTHIC_DESK) height = 38.5;
         }
         return Vec3d.ofBottomCenter(pos).add(0, height / 64 - drop, 0)
@@ -495,12 +532,16 @@ public class PictureLightBlock extends HorizontalFacingBlock {
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
         var front = state.get(FACING);
         int index = wallMounted() ? (int) (8 * inset(world, pos, state))
-                : deskMounted() ? deskDrop(world, pos)
                 : fixture.pendant() ? state.get(CeilingLightBlock.PART).ordinal() : 0;
+        if (deskMounted()) {
+            int drop = deskDrop64(world, pos);
+            index = drop == DRESSING_DROP ? 8 : drop / 8;
+        }
         if (fixture.mount == LightFixture.Mount.CEILING && recessed(world, pos)) {
             index += fixture.pendant() ? PARTS : 1;
         }
-        return (large(state) || extension(state) > 0 ? largeOutlines : outlines)[front.getHorizontal()][index];
+        boolean alternate = large(state) || extension(state) > 0 || state.contains(SHADE) && state.get(SHADE) == Shade.ROUND;
+        return (alternate ? alternateOutlines : outlines)[front.getHorizontal()][index];
     }
 
     /** Owner minus ray cell for horizontal projections. */
@@ -508,7 +549,7 @@ public class PictureLightBlock extends HorizontalFacingBlock {
         var front = state.get(FACING);
         if (wallMounted()) return dx == front.getOffsetX() && dz == front.getOffsetZ();
         if (!fixture.pendant() || Math.abs(dx) + Math.abs(dz) != 1) return false;
-        var shape = (large(state) ? largeOutlines : outlines)[front.getHorizontal()][state.get(CeilingLightBlock.PART).ordinal()];
+        var shape = (large(state) ? alternateOutlines : outlines)[front.getHorizontal()][state.get(CeilingLightBlock.PART).ordinal()];
         var axis = dx == 0 ? Direction.Axis.Z : Direction.Axis.X;
         return dx + dz > 0 ? shape.getMin(axis) < 0 : shape.getMax(axis) > 1;
     }

@@ -48,7 +48,7 @@ class BookshelfBlockTest {
         int count = 2 * SHELVES.size() + Oikos.CABINETS.size() + Oikos.PANELLING.size()
                 + Oikos.CHAIRS.size() + Oikos.TABLES.size() + Oikos.LIGHTS.size() + Oikos.POLISHED.size()
                 + Oikos.SWITCHES.size() + Oikos.COFFERS.size() + Oikos.CORNICES.size() + Oikos.PARQUET.size()
-                + Oikos.INLAID.size();
+                + Oikos.INLAID.size() + Oikos.BEDROOM.size();
         assertEquals(count, Registries.BLOCK.getIds().stream().filter(id -> id.getNamespace().equals("oikos")).count());
         assertEquals(count, Registries.ITEM.getIds().stream().filter(id -> id.getNamespace().equals("oikos")).count());
         for (String name : SHELVES) {
@@ -154,6 +154,12 @@ class BookshelfBlockTest {
         assertEquals(tables, tag("oikos/tags/items/tables"));
         assertEquals(tables, tag("oikos/tags/blocks/tables"));
         furniture.addAll(tables);
+        var bedroom = new HashSet<String>();
+        for (var piece : Oikos.BEDROOM) bedroom.add("oikos:" + piece.path());
+        assertEquals(24, bedroom.size());
+        assertEquals(bedroom, tag("oikos/tags/items/bedroom"));
+        assertEquals(bedroom, tag("oikos/tags/blocks/bedroom"));
+        furniture.addAll(bedroom);
         var coffers = new HashSet<String>();
         for (var coffer : Oikos.COFFERS) coffers.add("oikos:" + coffer.path());
         assertEquals(coffers, tag("oikos/tags/blocks/coffered_ceilings"));
@@ -242,6 +248,9 @@ class BookshelfBlockTest {
                 members.add("oikos:" + chair);
                 assertEquals(label + (modern ? " Shell Chair" : " Chair"),
                         names.get("block.oikos." + chair).getAsString());
+            }
+            for (var piece : Oikos.BEDROOM) {
+                if (piece.style().equals(profile)) members.add("oikos:" + piece.path());
             }
             members.add("oikos:" + profile + "_light_switch");
             Oikos.INLAID.forEach((name, floor) -> {

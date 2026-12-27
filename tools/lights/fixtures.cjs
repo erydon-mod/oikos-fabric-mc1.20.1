@@ -4,6 +4,7 @@ const write = require('../mesh-writer.cjs');
 const modern = require('./modern.cjs');
 const georgian = require('./georgian.cjs');
 const gothic = require('./gothic.cjs');
+const tableLamp = require('./table.cjs');
 const drawSwitch = require('./switches.cjs');
 
 // 0..4 are reserved for standard FurnitureMeshes materials. Order matches LightFixtureModel.
@@ -24,7 +25,14 @@ const materials = [
   'selenephos_lit',
   'flame',
   'heart',
+  'porcelain',
+  'oyster',
+  'binding',
+  'porcelain_lit',
+  'oyster_lit',
+  'binding_lit',
 ];
+const diffusers = new Set(['glass', 'bulb', 'selenephos', 'porcelain', 'oyster', 'binding']);
 const names = {
   picture: 'picture_light',
   desk: 'desk_lamp',
@@ -63,7 +71,7 @@ function fitting(style, build, type) {
                 [1, 15],
               ];
         const index = materials.indexOf(
-          kind + (lit && ['glass', 'bulb', 'selenephos'].includes(kind) ? '_lit' : '')
+          kind + (lit && diffusers.has(kind) ? '_lit' : '')
         );
         if (index < 0 || vertices.length !== 4) throw new Error(id + ': ' + kind);
         return { pts: vertices.map(transform), kind: index + 5, uv };
@@ -98,28 +106,21 @@ function fitting(style, build, type) {
 
   if (plate) return drawSwitch(style, id, group);
 
-  for (const large of style === 'gothic' ? [false, true] : [false]) {
-    const prefix = large ? '/large' : '';
+  // Only candle fittings resize. A Modern table light changes shade profile instead.
+  const alternate = type === 'table' ? (style === 'modern' ? '/round' : null)
+    : style === 'gothic' ? '/large' : null;
+  for (const prefix of alternate ? ['', alternate] : ['']) {
+    const large = prefix === '/large';
     const body = [],
       shades = [],
       flames = [];
     // Share shades, candles, bowls and rims. Only the suspension above
     // them changes length when a rose moves into a coffer.
     const stays = type === 'pendant' ? [] : null;
-    for (const face of build(type, 'body', false, large, { stays })) {
-      switch (face.kind) {
-        case 'flame':
-        case 'heart':
-          flames.push(face);
-          break;
-        case 'glass':
-        case 'bulb':
-        case 'selenephos':
-          shades.push(face);
-          break;
-        default:
-          body.push(face);
-      }
+    for (const face of build(type, 'body', false, large, { stays, round: prefix === '/round' })) {
+      if (face.kind === 'flame' || face.kind === 'heart') flames.push(face);
+      else if (diffusers.has(face.kind)) shades.push(face);
+      else body.push(face);
     }
     group(prefix, body);
     group(prefix + '/off', shades);
@@ -182,9 +183,14 @@ function fitting(style, build, type) {
 }
 
 for (const type of ['picture', 'desk', 'wall', 'flush', 'pendant']) fitting('modern', modern, type);
-for (const type of ['desk', 'table', 'wall', 'flush', 'pendant']) fitting('georgian', georgian, type);
-for (const type of ['desk', 'table', 'wall', 'pendant']) fitting('gothic', gothic, type);
+for (const type of ['desk', 'wall', 'flush', 'pendant']) fitting('georgian', georgian, type);
+for (const type of ['desk', 'wall', 'pendant']) fitting('gothic', gothic, type);
 
+// The Gothic fluted urn shares the same turned brass and Selenephos as the Georgian bowls.
+fitting('gothic', (_, part, icon) => georgian('urn', part, icon), 'table');
+for (const style of ['georgian', 'modern']) {
+  fitting(style, (_, part, icon, large, {round} = {}) => tableLamp(style, icon, round), 'table');
+}
 for (const style of ['georgian', 'gothic', 'modern']) fitting(style, null, 'switch');
 
 // The wide Modern pendant spans 112/64 blocks.

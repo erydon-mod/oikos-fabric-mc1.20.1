@@ -1,7 +1,9 @@
 package com.oliver.oikos.client;
 
 import com.oliver.oikos.CofferedCeilingBlock;
+import com.oliver.oikos.ChairBlock;
 import com.oliver.oikos.CorniceBlock;
+import com.oliver.oikos.MirrorBlock;
 import com.oliver.oikos.LightFixture;
 import com.oliver.oikos.PanellingBlock;
 import com.oliver.oikos.PictureLightBlock;
@@ -111,8 +113,8 @@ public final class DoorTargeting {
             probe.set(cell.getX() + dx, cell.getY(), cell.getZ() + dz);
             var state = world.getBlockState(probe);
             var light = state.getBlock() instanceof PictureLightBlock lamp ? lamp : null;
-            boolean plate = state.getBlock() instanceof SwitchBlock;
-            if (state.getBlock() instanceof CorniceBlock) {
+            boolean plate = state.getBlock() instanceof SwitchBlock || state.getBlock() instanceof MirrorBlock;
+            if (state.getBlock() instanceof CorniceBlock || state.getBlock() instanceof ChairBlock) {
                 if (nearest.getType() != HitResult.Type.BLOCK || !probe.equals(nearest.getBlockPos())) {
                     test(probe, state.getOutlineShape(world, probe));
                 }
@@ -191,8 +193,9 @@ public final class DoorTargeting {
             return null;
         }
         var state = world.getBlockState(owner);
-        return isOpen(state) || state.getBlock() instanceof CorniceBlock
-                || state.getBlock() instanceof PictureLightBlock || state.getBlock() instanceof SwitchBlock
+        return isOpen(state) || state.getBlock() instanceof CorniceBlock || state.getBlock() instanceof ChairBlock
+                || state.getBlock() instanceof MirrorBlock || state.getBlock() instanceof PictureLightBlock
+                || state.getBlock() instanceof SwitchBlock
                 ? state : null;
     }
 
@@ -203,17 +206,19 @@ public final class DoorTargeting {
         var state = projectedOwner(world, hit);
         if (state == null) return hit;
         var pos = hit.getBlockPos();
-        if (state.getBlock() instanceof CorniceBlock) {
+        if (state.getBlock() instanceof CorniceBlock || state.getBlock() instanceof ChairBlock) {
             var p = hit.getPos();
             return new BlockHitResult(new Vec3d(MathHelper.clamp(p.x, pos.getX(), pos.getX()+1.0), p.y,
                     MathHelper.clamp(p.z, pos.getZ(), pos.getZ()+1.0)), hit.getSide(), pos, hit.isInsideBlock());
         }
         if (state.getBlock() instanceof PictureLightBlock lamp && lamp.deskMounted()) {
-            var surface = hit.getPos().add(0, PictureLightBlock.deskDrop(world, pos) / 8.0, 0);
+            var surface = hit.getPos().add(0, PictureLightBlock.deskDrop64(world, pos) / 64.0, 0);
             return new BlockHitResult(surface, hit.getSide(), pos, hit.isInsideBlock());
         }
         if (!isOpen(state)) {
-            double inset = PictureLightBlock.inset(world, pos, state);
+            double inset = state.getBlock() instanceof MirrorBlock
+                    ? PanellingBlock.insetEighths(world, pos, state.get(MirrorBlock.FACING)) / 8.0
+                    : PictureLightBlock.inset(world, pos, state);
             if (inset == 0) return hit;
             var surface = hit.getPos().offset(state.get(PictureLightBlock.FACING), inset);
             return new BlockHitResult(surface, hit.getSide(), pos, hit.isInsideBlock());

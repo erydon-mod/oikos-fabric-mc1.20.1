@@ -1,0 +1,155 @@
+package com.oliver.oikos.client;
+
+import com.oliver.oikos.BedroomFurniture;
+import com.oliver.oikos.DebugStickProperties;
+import com.oliver.oikos.DressingTableBlock;
+import com.oliver.oikos.FourPosterBedBlock;
+import com.oliver.oikos.MirrorBlock;
+import com.oliver.oikos.Oikos;
+import com.oliver.oikos.PanellingBlock;
+import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
+import net.minecraft.client.render.block.BlockModels;
+import net.minecraft.client.util.ModelIdentifier;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
+import net.minecraft.world.EmptyBlockView;
+import org.junit.jupiter.api.Test;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static com.oliver.oikos.client.BookshelfDoorPreviewTest.render;
+import static com.oliver.oikos.client.BookshelfPreviewTest.bake;
+import static com.oliver.oikos.client.BookshelfPreviewTest.withAtlas;
+import static net.minecraft.block.HorizontalFacingBlock.FACING;
+import static org.junit.jupiter.api.Assertions.*;
+
+class BedroomModelTest {
+    private static final BlockPos POS = new BlockPos(-16, 79, 15);
+    private static final int SILVER = 9; // OIK1 material number
+
+    @Test
+    void bothWoodsAndEveryStructuralStateRenderInsideTheirOwnCells() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (BedroomFurniture piece : Oikos.BEDROOM) {
+                var block = (Block) piece;
+                var fallback = bake(piece.path(), Direction.NORTH, atlas[0]);
+                var item = new ModelIdentifier("oikos", piece.path(), "inventory");
+                var icon = models.wrap(fallback, item, null, id -> atlas[0]);
+                assertInstanceOf(BedroomModel.class, icon);
+                assertTrue(icon.isVanillaAdapter());
+                assertFalse(icon.getQuads(null, null, null).isEmpty());
+                for (var state : block.getStateManager().getStates()) {
+                    var model = models.wrap(fallback, BlockModels.getModelId(state), null, id -> atlas[0]);
+                    assertTrue(SodiumTerrain.furniture(model), state::toString);
+                    var controls = DebugStickProperties.visible(block.getStateManager().getProperties(), state,
+                            EmptyBlockView.INSTANCE, POS);
+                    boolean structural = block instanceof FourPosterBedBlock || block instanceof DressingTableBlock;
+                    assertEquals(structural ? List.of() : List.of(FACING), List.copyOf(controls));
+                    var baked = model.getQuads(state, null, null);
+                    assertFalse(baked.isEmpty(), state::toString);
+                    int[] count = {0};
+                    render(Map.of(POS, state), POS, model).forEach(q -> {
+                        ++count[0];
+                        assertTrue(q.faceNormal().isFinite());
+                        // Indigo stores normals as three signed bytes.
+                        assertEquals(1f, q.faceNormal().length(), .015f, state::toString);
+                        for (int i = 0; i < 4; i++) {
+                            assertTrue(q.x(i) >= 0 && q.x(i) <= 1 && q.y(i) >= 0 && q.y(i) <= 1
+                                    && q.z(i) >= 0 && q.z(i) <= 1, state::toString);
+                        }
+                    });
+                    assertEquals(baked.size(), count[0]);
+                }
+            }
+        });
+    }
+
+    @Test
+    void glassHasOneOutwardFaceAndOnlyExposedEdgesCarryFrame() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (var piece : Oikos.BEDROOM) {
+                if (!(piece instanceof MirrorBlock mirror)) continue;
+                var fallback = bake(mirror.path(), Direction.NORTH, atlas[0]);
+                for (var front : Direction.Type.HORIZONTAL) {
+                    var state = mirror.getDefaultState().with(FACING, front);
+                    var model = models.wrap(fallback, BlockModels.getModelId(state), null, id -> atlas[0]);
+                    var left = front.rotateYClockwise();
+                    var sides = List.of(left, left.getOpposite(), Direction.DOWN, Direction.UP);
+                    for (int mask = 0; mask < 16; mask++) {
+                        var room = new HashMap<BlockPos, BlockState>();
+                        room.put(POS, state);
+                        for (int i = 0; i < 4; i++) {
+                            if ((mask & 1 << i) != 0) room.put(POS.offset(sides.get(i)), state);
+                        }
+                        int[] glass = {0}, edges = {0};
+                        render(room, POS, model).forEach(q -> {
+                            if (q.tag() != SILVER) return;
+                            glass[0]++;
+                            assertEquals(front, q.lightFace());
+                            for (int i = 0; i < 4; i++) {
+                                double x = q.x(i)-.5, z = q.z(i)-.5;
+                                assertEquals(-.5 + 2/64., front.getOffsetX()*x + front.getOffsetZ()*z, .0001);
+                                double u = x*left.getOffsetX()+z*left.getOffsetZ();
+                                if (u == .5) edges[0] |= 1;
+                                if (u == -.5) edges[0] |= 2;
+                                if (q.y(i) == 0) edges[0] |= 4;
+                                if (q.y(i) == 1) edges[0] |= 8;
+                            }
+                        });
+                        assertEquals(1, glass[0], piece.path());
+                        assertEquals(mask, edges[0], piece.path());
+                        if (mask == 15) {
+                            // Four adjoining rails with missing diagonals need four mitres.
+                            int[] faces = {0, 0};
+                            render(room, POS, model).forEach(q -> faces[0]++);
+                            for (var side : List.of(left, left.getOpposite())) {
+                                room.put(POS.offset(side).up(), state);
+                                room.put(POS.offset(side).down(), state);
+                            }
+                            render(room, POS, model).forEach(q -> faces[1]++);
+                            assertTrue(faces[0] > faces[1] + 4 * 30);
+                            assertTrue(faces[1] <= 3); // silver and back only
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    @Test
+    void matchingFramesOnlyJoinOnTheSameWallPlane() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var mirror = (MirrorBlock) Oikos.BEDROOM.stream().filter(MirrorBlock.class::isInstance).findFirst().orElseThrow();
+            var state = mirror.getDefaultState().with(FACING, Direction.NORTH);
+            var panel = Oikos.PANELLING.get(0).getDefaultState().with(FACING, Direction.NORTH);
+            var model = models.wrap(bake(mirror.path(), Direction.NORTH, atlas[0]), BlockModels.getModelId(state),
+                    null, id -> atlas[0]);
+            var room = new HashMap<BlockPos, BlockState>();
+            room.put(POS, state);
+            room.put(POS.east(), state);
+            room.put(POS.west(), state.with(FACING, Direction.SOUTH));
+            for (int layers = 1; layers <= 8; layers++) {
+                room.put(POS.south(), panel.with(PanellingBlock.LAYERS, layers));
+                double depth = 62/64. + (8-layers)/8.;
+                boolean joined = layers == 8;
+                render(room, POS, model).forEach(q -> {
+                    if (q.tag() != SILVER) return;
+                    float maxX = 0;
+                    for (int i = 0; i < 4; i++) {
+                        assertEquals(depth, q.z(i), .0001);
+                        assertTrue(q.x(i) > 0);
+                        maxX = Math.max(maxX, q.x(i));
+                    }
+                    assertEquals(joined, maxX == 1);
+                });
+            }
+        });
+    }
+}
