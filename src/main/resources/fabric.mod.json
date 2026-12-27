@@ -14,7 +14,10 @@
   "environment": "*",
   "entrypoints": {
     "main": ["com.oliver.oikos.Oikos"],
-    "client": ["com.oliver.oikos.client.OikosClient"]
+    "client": [
+      "com.oliver.oikos.client.RendererNotice",
+      "com.oliver.oikos.client.OikosClient"
+    ]
   },
   "mixins": [
     "oikos.cabinets.mixins.json",

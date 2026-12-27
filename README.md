@@ -324,7 +324,9 @@ The specular and normal maps use the same texel grid as the colour artwork. The 
 
 - Minecraft 1.20.1, Java 17, Fabric Loader 0.16.10 or later and Fabric API 0.92.11+1.20.1 or later for the same game version.
 - The 64× textures and Synapheia logic are included. ERYDON and the Collection packs are optional. If ERYDON, Themelios or Daedalon are installed, use compatible generation 2 builds.
-- For Sodium 0.5, we recommend a compatible Indium build for the Fabric Renderer API. We test Sodium 0.5.13 with Indium 1.0.36. Plain Fabric uses Indigo. Inventory icons use simplified models.
+- Plain Fabric uses Indigo from Fabric API. With Sodium 0.5.13, Oikos includes Indium 1.0.36 for Minecraft 1.20.1. Fabric Loader selects one compatible copy across the Collection. You can keep an existing Indium installation.
+- If a warning appears about missing details, check the renderer before building. For older builds with Sodium 0.5.13, install [Indium 1.0.36](https://modrinth.com/mod/indium/version/nQHYSjxO) and restart Minecraft. To switch back to plain Fabric, remove standalone Indium along with Sodium and its add-ons. Iris and shaders are optional.
+- In a world, the renderer supplies shelf joins, wood grain and hidden door leaves. Inventory icons and positionless previews use simplified models.
 
 ## Building with Axiom
 

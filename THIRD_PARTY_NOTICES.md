@@ -10,3 +10,10 @@ The Gradle 8.7 wrapper (`gradlew`, `gradlew.bat` and `gradle/wrapper/`) is
 from the [Gradle project](https://github.com/gradle/gradle/tree/v8.7.0).
 The Apache 2.0 licence and bundled notices are in
 [LICENSES/Gradle-8.7-LICENSE.txt](LICENSES/Gradle-8.7-LICENSE.txt).
+
+## Indium
+
+Fabric 1.20.1 builds include [Indium 1.0.36](https://modrinth.com/mod/indium/version/nQHYSjxO)
+by comp500 as an unmodified nested client mod. Its Apache License 2.0 and
+upstream notices remain inside the nested JAR. See the
+[Indium source](https://github.com/comp500/Indium).
