@@ -80,6 +80,11 @@ public final class CofferedCeilingBlock extends Block {
     }
 
     @Override
+    public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
+        return state.getFluidState().isEmpty();
+    }
+
+    @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
         return SHAPES[mount(world.getBlockState(pos.down())).ordinal()];
     }

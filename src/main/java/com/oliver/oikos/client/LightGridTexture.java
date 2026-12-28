@@ -39,7 +39,7 @@ public final class LightGridTexture {
         }
     }
 
-    private static int id() {
+    static int id() {
         // Iris may resolve samplers before the first per-frame uniform update.
         if (texture == 0) upload(BufferUtils.createFloatBuffer(4), 1, 1);
         return texture;

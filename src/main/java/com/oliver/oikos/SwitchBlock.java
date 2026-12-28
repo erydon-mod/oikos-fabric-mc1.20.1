@@ -159,6 +159,11 @@ public final class SwitchBlock extends HorizontalFacingBlock implements BlockEnt
     }
 
     @Override
+    public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
+        return state.getFluidState().isEmpty();
+    }
+
+    @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
         var face = state.get(FACING);
         return outlines[face.getHorizontal()][mount(world, pos, face)];

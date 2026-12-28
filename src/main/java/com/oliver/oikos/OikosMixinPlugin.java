@@ -21,16 +21,26 @@ public final class OikosMixinPlugin implements IMixinConfigPlugin {
     @Override
     public List<String> getMixins() {
         var loader = FabricLoader.getInstance();
+        var hooks = new ArrayList<String>();
         if (common) {
+            if (loader.getModContainer("erydon").flatMap(mod -> mod.findPath(
+                    "com/oliver/erydon/command/ErydonSwapFamilyDatabase$AvailabilityIndex.class")).isPresent()) {
+                hooks.add("ErydonSwapMixin");
+            }
             var axiom = loader.getModContainer("axiom");
-            if (axiom.isEmpty()) return List.of();
+            if (axiom.isEmpty()) return hooks;
             String packet = "com/moulberry/axiom/packets/AxiomServerboundSetBuffer";
             if (axiom.get().findPath(packet + "$SetBlockBufferChunkProcessHandler.class").isPresent()) {
-                return List.of("AxiomStackMixin");
+                hooks.add("AxiomStackMixin");
+            } else if (axiom.get().findPath(packet + ".class").isPresent()) {
+                hooks.add("AxiomLegacyStackMixin");
             }
-            return axiom.get().findPath(packet + ".class").isPresent() ? List.of("AxiomLegacyStackMixin") : List.of();
+            return hooks;
         }
-        var hooks = new ArrayList<String>();
+        if (loader.getModContainer("lithotheca").filter(mod ->
+                mod.getMetadata().getVersion().getFriendlyString().equals("1.0.1")).isPresent()) {
+            hooks.add("LithothecaProfileMixin");
+        }
         if (loader.getModContainer("erydon").flatMap(mod ->
                 mod.findPath("com/oliver/erydon/client/pom/MetallicLookupTexture.class")).isPresent()) {
             hooks.add("ErydonBronzeMixin");
@@ -39,7 +49,7 @@ public final class OikosMixinPlugin implements IMixinConfigPlugin {
         if (supportsPictureLights()) {
             hooks.addAll(List.of("PictureLightWorldMixin", "PictureLightProgramMixin",
                     "PictureLightUniformMixin", "PictureLightSamplerMixin"));
-            if (loader.isModLoaded("erydon")) hooks.add("MirrorProgramMixin");
+            hooks.add("MirrorProgramMixin");
         }
         if (loader.isModLoaded("indium")) return hooks;
         boolean supported = loader.getModContainer("sodium").map(mod ->

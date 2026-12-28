@@ -1,6 +1,7 @@
 """Light materials and simplified JSON silhouettes for non-mesh resource viewers."""
 from math import cos, pi, sin
 from pathlib import Path
+from random import Random
 from PIL import Image
 
 from bookshelf import box
@@ -19,8 +20,12 @@ MATERIALS = {
     "black": ((43, 39, 34), (97, 11, 0, 255)),
     "wax": ((249, 224, 167), (69, 9, 192, 255)),
     "wick": ((42, 29, 19), (41, 7, 0, 255)),
-    "flame": ((255, 161, 49), (4, 1, 0, 222)),
-    "heart": ((255, 242, 182), (4, 1, 0, 254)),
+    "silk_warm_grey": ((91, 79, 74), (65, 9, 0, 255)),
+    "silk_warm_grey_lit": ((143, 108, 83), (65, 9, 0, 62)),
+    "silk_duck_egg": ((139, 176, 173), (65, 9, 0, 255)),
+    "silk_duck_egg_lit": ((174, 193, 166), (65, 9, 0, 80)),
+    "silk_ivory": ((236, 223, 196), (65, 9, 0, 255)),
+    "silk_ivory_lit": ((248, 217, 160), (65, 9, 0, 98)),
     "bulb": ((223, 211, 190), (74, 10, 0, 255)),
     "bulb_lit": ((255, 226, 173), (74, 10, 0, 178)),
     "glass": ((228, 222, 206), (133, 12, 0, 255)),
@@ -42,7 +47,29 @@ for style in ("modern", "georgian", "gothic"):
     LIGHTS[style + "_table_lamp"] = (style, "table_lamp")
 
 
+# Keep the atlas animation cheap. The two real frames use the same
+# LabPBR maps. A repeatable irregular sequence varies by wick and position.
+FIRE = {
+    "flame": ((255, 161, 49), (249, 120, 35), (4, 1, 0, 222)),
+    "heart": ((255, 242, 182), (255, 213, 126), (4, 1, 0, 254)),
+}
+
+
+def animation_metadata():
+    for phase in range(4):
+        rng = Random(137 + phase)
+        frames = [{"index": i % 2, "time": rng.randint(1, 3 if i % 2 else 7)} for i in range(32)]
+        for name in FIRE:
+            yield name + str(phase or ""), {"animation": {"frames": frames}}
+
+
 def materials():
+    for sprite, _ in animation_metadata():
+        bright, dim, spec = FIRE[sprite.rstrip("123")]
+        colour = Image.new("RGB", (16, 32), bright)
+        colour.paste(dim, (0, 16, 16, 32))
+        yield sprite, {"": colour, "_s": Image.new("RGBA", (16, 16), spec),
+                       "_n": Image.new("RGBA", (16, 16), (128, 128, 255, 255))}
     for name, (rgb, spec) in MATERIALS.items():
         yield name, {"": Image.new("RGB", (16, 16), rgb),
                      "_s": Image.new("RGBA", (16, 16), spec),
@@ -106,9 +133,9 @@ def silhouette(style, kind, lit, part):
             draw(0, 4, 32, 4, 22, 4)
             draw(0, 9, 32, 8, 7, 8)
             draw(0, 22, 32, 28, 1, 28)
-            draw(0, 23, 32, 26, 5, 26, "selenephos")
-            draw(0, 28, 32, 21, 5, 21, "selenephos")
-            draw(0, 33, 32, 17, 5, 17, "selenephos")
+            draw(0, 23, 32, 26, 5, 26, "silk_ivory")
+            draw(0, 28, 32, 21, 5, 21, "silk_ivory")
+            draw(0, 33, 32, 17, 5, 17, "silk_ivory")
             draw(0, 38, 32, 17, 1, 17)
             draw(0, 39, 32, 3, 4, 3)
         else:

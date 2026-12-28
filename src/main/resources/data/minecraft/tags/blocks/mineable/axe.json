@@ -175,6 +175,26 @@
     "oikos:oak_basketweave_georgian_stairs",
     "oikos:oak_floorboards_georgian_block",
     "oikos:oak_floorboards_georgian_layer",
-    "oikos:oak_floorboards_georgian_stairs"
+    "oikos:oak_floorboards_georgian_stairs",
+    "oikos:walnut_blinds",
+    "oikos:walnut_modern_arch",
+    "oikos:walnut_modern_alcove",
+    "oikos:walnut_modern_surround",
+    "oikos:walnut_gothic_arch",
+    "oikos:walnut_gothic_alcove",
+    "oikos:walnut_gothic_surround",
+    "oikos:walnut_georgian_arch",
+    "oikos:walnut_georgian_alcove",
+    "oikos:walnut_georgian_surround",
+    "oikos:oak_blinds",
+    "oikos:oak_modern_arch",
+    "oikos:oak_modern_alcove",
+    "oikos:oak_modern_surround",
+    "oikos:oak_gothic_arch",
+    "oikos:oak_gothic_alcove",
+    "oikos:oak_gothic_surround",
+    "oikos:oak_georgian_arch",
+    "oikos:oak_georgian_alcove",
+    "oikos:oak_georgian_surround"
   ]
 }

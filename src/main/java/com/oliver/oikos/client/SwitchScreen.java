@@ -1,6 +1,7 @@
 package com.oliver.oikos.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.oliver.oikos.BlindBlock;
 import com.oliver.oikos.Oikos;
 import com.oliver.oikos.SwitchData;
 import com.oliver.oikos.SwitchItem;
@@ -76,7 +77,8 @@ public final class SwitchScreen extends Screen {
     private int style, radius = 6, scroll, clock, noticeUntil, refreshAt;
     private float angle;
     private boolean plan, inventory, waiting, dragging, rotating;
-    private boolean choosing;
+    private boolean choosing, dimming;
+    private int dimmerX, dimmerWidth;
     private int chosen = SwitchSlots.AUTO;
     private ItemStack selection = ItemStack.EMPTY;
     private int left,
@@ -106,6 +108,7 @@ public final class SwitchScreen extends Screen {
     }
 
     public static void register() {
+        LightingControl.load();
         var key =
                 KeyBindingHelper.registerKeyBinding(
                         new KeyBinding(
@@ -314,6 +317,7 @@ public final class SwitchScreen extends Screen {
 
     @Override
     public void removed() {
+        LightingControl.save();
         room.close();
     }
 
@@ -410,8 +414,8 @@ public final class SwitchScreen extends Screen {
         fill(star, titleY - 2, 1, 11, GOLD);
         fill(star - 5, titleY + 3, 11, 1, GOLD);
         fill(star, titleY + 3, 1, 1, INK);
-        text("OIKOS", star + 10, titleY, GOLD);
-        int tx = star + 10 + textRenderer.getWidth("OIKOS") + gap;
+        text("MELIA", star + 10, titleY, GOLD);
+        int tx = star + 10 + textRenderer.getWidth("MELIA") + gap;
         fill(tx, titleY - 2, 1, 13, EDGE);
         int bw = Math.min(96, textRenderer.getWidth(label("inventory")) + 13);
         int bx = right - gap - 21 - bw;
@@ -836,6 +840,29 @@ public final class SwitchScreen extends Screen {
         else button(label("close"), x, bar - gap - 21, w, 21, false, this::close);
     }
 
+    private void dim(double x) {
+        PictureLighting.intensity = LightingControl.fromTrack((x - dimmerX) / dimmerWidth);
+    }
+
+    private void drawBrightness(int x, int y, int width) {
+        int leftWidth = Math.min(width / 3, textRenderer.getWidth(label("brightness")) + 9);
+        text(fit(label("brightness"), leftWidth - 4), x, y + 4, INK);
+        dimmerX = x + leftWidth;
+        dimmerWidth = Math.max(10, width - leftWidth - 57);
+        int handle = dimmerX + Math.round(dimmerWidth * (PictureLighting.intensity - LightingControl.MIN)
+                / (float) (LightingControl.MAX - LightingControl.MIN));
+        fill(dimmerX, y + 7, dimmerWidth, 2, MUTED);
+        fill(dimmerX, y + 7, handle - dimmerX, 2, GOLD);
+        diamond(handle, y + 8, 4, GOLD);
+        rightText(PictureLighting.intensity + "%", x + width - 20, y + 4, GOLD);
+        if (over(x, y, width, 16)) tip = label("brightness_hint");
+        hit(dimmerX - 4, y, dimmerWidth + 8, 16, () -> {
+            dimming = true;
+            dim(mx);
+        });
+        button("↺", x + width - 16, y, 16, 16, false, () -> PictureLighting.intensity = 100);
+    }
+
     private void drawMap() {
         int x = left + gap + 1, w = split - x - gap, topY = mid + gap;
         int tab = MathHelper.clamp(w / 5, 34, 56);
@@ -887,6 +914,8 @@ public final class SwitchScreen extends Screen {
                     dragging = true;
                     range(mx);
                 });
+        y -= 18;
+        drawBrightness(x, y, w);
         int sceneY = topY + (bar - mid > 210 ? 21 : 17), h = y - 5 - sceneY;
         room.draw(dc, x, sceneY, w, h, angle, plan, radius);
         var matrices = dc.getMatrices();
@@ -898,7 +927,7 @@ public final class SwitchScreen extends Screen {
             if (over(x, y - 22, 29, 14)) tip = label("drag");
         }
         // Submit leader lines, pins and check marks together, even with hundreds of fittings.
-        dc.draw(() -> drawPins(visible, x, w, end, sceneY, y));
+        dc.draw(() -> drawPins(visible, x, w, end, sceneY, sceneY + h + 5));
         matrices.pop();
     }
 
@@ -952,17 +981,19 @@ public final class SwitchScreen extends Screen {
             boolean hot = over(hx - r - 1, hy - r - 1, 2 * r + 3, 2 * r + 3);
             boolean selected = linked.contains(lamp.key);
             int color = hot || lamp.key.equals(hover) ? MINT : selected ? GOLD : INK;
+            var device = world.getBlockState(lamp.body);
+            boolean blind = device.getBlock() instanceof BlindBlock;
             if (hot)
                 tip =
                         title(lamp.body)
                                 + "  ·  "
-                                + label(room.lit(lamp.body) ? "on" : "off")
+                                + label(blind ? device.get(BlindBlock.POSITION).asString() : room.lit(lamp.body) ? "on" : "off")
                                 + "  ·  "
                                 + lamp.body.toShortString();
             if (!plan || px != hx || py != hy) {
                 int targetX = MathHelper.clamp(px, x, end);
                 int targetY = MathHelper.clamp(py, sceneY, y - 6);
-                if (room.lit(lamp.body)) {
+                if (!blind && room.lit(lamp.body)) {
                     disc(targetX, targetY, r + 1, 0x20ffbf56);
                     disc(targetX, targetY, 4, 0x30ffbf56);
                 }
@@ -1035,7 +1066,7 @@ public final class SwitchScreen extends Screen {
             }
         }
         if (choosing) return true;
-        if (!plan && x > left && x < split && y > mid + 20 && y < bar - 24) {
+        if (!plan && x > left && x < split && y > mid + 20 && y < bar - 42) {
             rotating = true;
             return true;
         }
@@ -1044,6 +1075,7 @@ public final class SwitchScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double x, double y, int button) {
+        dimming = false;
         dragging = false;
         rotating = false;
         return super.mouseReleased(x, y, button);
@@ -1051,6 +1083,10 @@ public final class SwitchScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+        if (dimming) {
+            dim(x);
+            return true;
+        }
         if (dragging) {
             range(x);
             return true;

@@ -104,9 +104,9 @@ function neck() {
 
 // A double-ended lampholder under the arm. Frosted candle bulbs taper
 // outwards, with both bellies just inside the rolled lower edge.
-function candles() {
-  const centre=[32,37.54,30.5], n=icon?4:8;
-  if(!icon) turn([32,38.25,30.5],Y,D,X,6,[[0,.8],[1.7,.8]]);
+function candles(x=32) {
+  const centre=[x,37.54,30.5], n=icon?4:8;
+  if(!icon) turn([x,38.25,30.5],Y,D,X,6,[[0,.8],[1.7,.8]]);
   turn(centre,X,Y,D,n,icon ? [[-3,.98],[3,.98]] :
     [[-3.05,.84],[-2.85,1.06],[-2.36,1.06],[-2.27,.93],
      [2.27,.93],[2.36,1.06],[2.85,1.06],[3.05,.84]],3);
@@ -117,14 +117,15 @@ function candles() {
 }
 
 // Closed metal envelope. Rolled crown, sloped front and gently flared end cheeks.
-function shade() {
+function shade(large) {
+  const offset=large?18:0;
   let lower;
   for(const [y,back,front,w] of [
     [36,26.5,34.5,18],[36.25,26.58,34.33,17.66],[36.8,26.75,33.82,17.25],
     [38.83,27.08,32.2,16.42],[39.58,27.47,31.46,16.14],
     [40.04,28.1,30.94,15.93],[40.31,28.79,30.14,15.75]
   ]) {
-    const upper=[[32-w,y,back],[32+w,y,back],[32+w,y,front],[32-w,y,front]];
+    const upper=[[32-w-offset,y,back],[32+w+offset,y,back],[32+w+offset,y,front],[32-w-offset,y,front]];
     if(lower) {
       for(let i=0;i<4;i++) {
         const j=(i+1)%4;
@@ -136,33 +137,39 @@ function shade() {
   face(...lower.reverse());
   // Return over the lip and up inside the shade. The lining and ceiling
   // are solid bronze so the bulbs are visible only through the opening.
-  let rim=[[14,36,26.5],[50,36,26.5],[50,36,34.5],[14,36,34.5]];
+  let rim=[[14-offset,36,26.5],[50+offset,36,26.5],[50+offset,36,34.5],[14-offset,36,34.5]];
   const lining=icon ? [[36,16.71,27.26,33.74],[39.25,15.58,27.83,31.35]] :
     [[36,16.71,27.26,33.74],[36.59,16.35,27.53,33.35],
      [38.55,15.92,27.77,32.07],[39.45,15.55,28.15,31.16]];
   for(const [y,w,back,front] of lining) {
-    const inner=[[32-w,y,back],[32+w,y,back],[32+w,y,front],[32-w,y,front]];
+    const inner=[[32-w-offset,y,back],[32+w+offset,y,back],[32+w+offset,y,front],[32-w-offset,y,front]];
     connect(rim,inner);
     rim=inner;
   }
   face(...rim);
-  candles();
+  // A second holder, with the same sized bulbs and flared cheeks.
+  if (large) {
+    candles(14);
+    candles(50);
+  } else candles();
 }
-function fitting() {
+function fitting(large=false) {
   bow();
   joint(46,5.6);
   joint(43.4,30.5);
   neck();
-  shade();
+  shade(large);
 }
 for(const style of ['georgian','modern','gothic']) {group(style);rose(style);}
 group('fitting');
 fitting();
+group('large');
+fitting(true);
 icon=true;
 group('icon');
 rose('georgian');
 fitting();
 write(path.join(__dirname,'../../src/main/resources/assets/oikos/lights'), groups,
-  ({kind})=>({kind,uv:[[1,1],[15,1],[15,15],[1,15]]}));
+  ({kind})=>({kind,uv:[[1,1],[15,1],[15,15],[1,15]]}),4);
 
 require('./fixtures.cjs');

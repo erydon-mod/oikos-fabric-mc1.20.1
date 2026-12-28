@@ -124,7 +124,10 @@ final class SwitchRoom implements AutoCloseable {
         count = 0;
         bounds.clear();
         var points = new ArrayList<Vec3d>();
-        for (var pos : illuminated) points.add(centre(world, pos));
+        for (var pos : illuminated) {
+            if (!(world.getBlockState(pos).getBlock() instanceof com.oliver.oikos.BlindBlock))
+                points.add(centre(world, pos));
+        }
         var buf = Tessellator.getInstance().getBuffer();
         buf.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
         try {

@@ -48,7 +48,7 @@ class BookshelfBlockTest {
         int count = 2 * SHELVES.size() + Oikos.CABINETS.size() + Oikos.PANELLING.size()
                 + Oikos.CHAIRS.size() + Oikos.TABLES.size() + Oikos.LIGHTS.size() + Oikos.POLISHED.size()
                 + Oikos.SWITCHES.size() + Oikos.COFFERS.size() + Oikos.CORNICES.size() + Oikos.PARQUET.size()
-                + Oikos.INLAID.size() + Oikos.BEDROOM.size();
+                + Oikos.INLAID.size() + Oikos.BEDROOM.size() + Oikos.JOINERY.size();
         assertEquals(count, Registries.BLOCK.getIds().stream().filter(id -> id.getNamespace().equals("oikos")).count());
         assertEquals(count, Registries.ITEM.getIds().stream().filter(id -> id.getNamespace().equals("oikos")).count());
         for (String name : SHELVES) {
@@ -184,6 +184,8 @@ class BookshelfBlockTest {
         furniture.addAll(trim);
         furniture.addAll(parquet);
         for (var id : Oikos.POLISHED.keySet()) furniture.add("oikos:" + id);
+        assertEquals(20, Oikos.JOINERY.size());
+        for (var id : Oikos.JOINERY.keySet()) furniture.add("oikos:" + id);
         assertEquals(furniture, tag("minecraft/tags/blocks/mineable/axe"));
         var lights = new HashSet<String>();
         for (var fixture : LightFixture.values()) lights.add("oikos:" + fixture.id);
@@ -206,7 +208,7 @@ class BookshelfBlockTest {
         }
         for (String locale : List.of("en_us", "fr_fr", "de_de", "es_es", "ja_jp")) {
             var lang = json("/assets/oikos/lang/" + locale);
-            assertEquals("ERYDON Oikos", lang.get("itemGroup.oikos.furniture").getAsString());
+            assertEquals("ERYDON Melia", lang.get("itemGroup.oikos.furniture").getAsString());
             for (int i = 0; i < 10; i++) assertTrue(lang.has("oikos.display." + i));
             assertTrue(lang.has("oikos.inlay.on") && lang.has("oikos.inlay.off"));
             var labels = new HashSet<String>();
@@ -232,6 +234,8 @@ class BookshelfBlockTest {
             for (String wood : Oikos.WOODS) {
                 String id = wood + "_" + profile + "_cabinet";
                 members.add("oikos:" + id);
+                for (String form : List.of("arch", "alcove", "surround"))
+                    members.add("oikos:" + wood + "_" + profile + "_" + form);
                 String label = style + (wood.equals("oak") ? " Oak" : " Walnut");
                 assertEquals(label + " Cabinet", names.get("block.oikos." + id).getAsString());
                 String ceiling = wood + "_" + profile + "_coffered_ceiling";
@@ -268,6 +272,44 @@ class BookshelfBlockTest {
                             "oikos:oak_thronos_chair", "oikos:walnut_thronos_chair"),
                     tag("style/tags/" + kind + "/greek"));
         }
+    }
+
+    @Test
+    void allCreativeItemsHaveACompleteLithothecaProfileAndTagsForBothRegistries() throws IOException {
+        var data = json("/assets/oikos/lithotheca");
+        assertEquals(1, data.get("schemaVersion").getAsInt());
+        var ids = new HashSet<String>();
+        var metal = tag("material/tags/items/metal");
+        var wood = tag("material/tags/items/wood");
+        var all = new HashSet<String>();
+        for (var id : Registries.ITEM.getIds()) if (id.getNamespace().equals("oikos")) all.add(id.toString());
+        for (var key : List.of("material/wood", "material/metal", "color/bronze", "oikos/arches", "oikos/alcoves",
+                "oikos/surrounds", "oikos/blinds", "oikos/lights", "oikos/switches", "oikos/mirrors",
+                "oikos/oak", "oikos/walnut", "oikos/hidden_doors", "oikos/dressing_tables",
+                "oikos/four_poster_beds", "oikos/bedside_tables", "oikos/sconces")) {
+            var items = tag(key.replace("/", "/tags/items/"));
+            assertEquals(items, tag(key.replace("/", "/tags/blocks/")));
+            assertFalse(items.isEmpty());
+            assertTrue(all.containsAll(items));
+        }
+        for (var entry : data.getAsJsonArray("entries")) {
+            var row = entry.getAsJsonObject();
+            String id = row.get("id").getAsString();
+            assertTrue(ids.add(id));
+            assertNotEquals(wood.contains(id),metal.contains(id));
+            assertEquals(metal.contains(id), "Bronze".equals(row.get("material").getAsString()));
+            for (String name : List.of("material", "category", "finish", "form")) {
+                assertFalse(row.get(name).getAsString().isBlank());
+                assertNotEquals("Unclassified", row.get(name).getAsString());
+            }
+            if (id.startsWith("oikos:oak_")) {
+                var twin = id.replace("oikos:oak_", "oikos:walnut_");
+                assertTrue(all.contains(twin), id);
+                assertEquals(Registries.BLOCK.get(new Identifier(id)).getStateManager().getProperties().stream().toList(),
+                        Registries.BLOCK.get(new Identifier(twin)).getStateManager().getProperties().stream().toList());
+            }
+        }
+        assertEquals(all, ids);
     }
 
     private static Set<String> tag(String path) throws IOException {

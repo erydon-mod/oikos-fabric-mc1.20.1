@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.HashSet;
 
 import static com.oliver.oikos.client.BookshelfDoorPreviewTest.render;
 import static com.oliver.oikos.client.BookshelfPreviewTest.*;
@@ -37,7 +38,7 @@ class LightFixtureModelTest {
         return assertInstanceOf(LightFixtureModel.class, models.wrap(base, id, null, texture -> {
             var path = texture.getTextureId().getPath();
             assertTrue(path.startsWith("block/lights/"));
-            if (path.endsWith("_lit") || path.endsWith("/flame") || path.endsWith("/heart")) return atlas[1];
+            if (path.endsWith("_lit") || path.contains("/flame") || path.contains("/heart")) return atlas[1];
             if (path.endsWith("/wick")) return atlas[2];
             return atlas[0];
         }));
@@ -88,7 +89,90 @@ class LightFixtureModelTest {
     }
 
     @Test
-    void bothModernShadesSitOnTheSameQuarterMetrePolishedBronzeCube() {
+    void allLargeFittingsHaveTheExpectedSpanAndNoStrayMeshVertices() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (var block : Oikos.LIGHTS) {
+                var fixture = block.fixture();
+                var base = bake(fixture.id, Direction.NORTH, atlas[0]);
+                double small = 0;
+                for (var size : PictureLightBlock.Size.values()) {
+                    var state = block.getDefaultState().with(PictureLightBlock.SIZE, size);
+                    var model = models.wrap(base, BlockModels.getModelId(state), null, texture -> atlas[0]);
+                    var world = (BlockRenderView) Proxy.newProxyInstance(getClass().getClassLoader(),
+                            new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> Blocks.AIR.getDefaultState());
+                    var bounds = state.getOutlineShape(world, POS).getBoundingBox().expand(1.5 / 64);
+                    double[] width = {0};
+                    render(Map.of(POS, state), POS, model).forEach(q -> {
+                        for (int i = 0; i < 4; ++i) {
+                            double x = q.x(i), y = q.y(i), z = q.z(i);
+                            assertTrue(bounds.contains(x, y, z), () -> state + " " + bounds + " " + x + " " + y + " " + z);
+                            width[0] = Math.max(width[0], Math.abs(x - .5));
+                        }
+                    });
+                    if (size == PictureLightBlock.Size.SMALL) small = width[0];
+                    else if (fixture == LightFixture.MODERN_PENDANT) {
+                        assertEquals(small, width[0]); // two full-length rails
+                    } else assertTrue(width[0] >= 1.9 * small, state::toString);
+                }
+            }
+        });
+    }
+
+    @Test
+    void sixteenWicksOccupyDistinctStationsAndUseStaggeredAtlasFrames() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var block = Oikos.LIGHTS.stream().filter(b -> b.fixture() == LightFixture.GOTHIC_PENDANT)
+                    .findFirst().orElseThrow();
+            var base = bake(block.fixture().id, Direction.NORTH, atlas[0]);
+            var state = block.getDefaultState().with(PictureLightBlock.SIZE, PictureLightBlock.Size.LARGE);
+            var model = wrap(models, base, BlockModels.getModelId(state), atlas);
+            var sectors = new HashSet<Integer>();
+            var phases = new HashSet<Integer>();
+            for (int x = 0; x < 16; ++x) {
+                var pos = POS.add(x, 0, 0);
+                int[] first = {-1};
+                render(Map.of(pos, state), pos, model).forEach(q -> {
+                    if (!q.material().emissive()) return;
+                    if (first[0] == -1) first[0] = q.tag();
+                    double angle = Math.atan2(q.x(0) - .5, q.z(0) - .5);
+                    sectors.add((int) Math.floor(angle * 8 / Math.PI));
+                });
+                phases.add(first[0]);
+            }
+            assertEquals(16, sectors.size());
+            assertEquals(4, phases.size());
+        });
+    }
+
+    @Test
+    void silkChangesOnlyThePleatedClothAtBothSizesAndInBothSwitchStates() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var block = Oikos.LIGHTS.stream().filter(b -> b.fixture() == LightFixture.GOTHIC_TABLE)
+                    .findFirst().orElseThrow();
+            var base = bake(block.fixture().id, Direction.NORTH, atlas[0]);
+            var silk = new java.util.EnumMap<PictureLightBlock.Silk, Sprite>(PictureLightBlock.Silk.class);
+            for (var colour : PictureLightBlock.Silk.values()) silk.put(colour, atlas[colour.ordinal() + 1]);
+            for (var state : block.getStateManager().getStates()) {
+                var model = models.wrap(base, BlockModels.getModelId(state), null, texture -> {
+                    var path = texture.getTextureId().getPath();
+                    for (var entry : silk.entrySet()) {
+                        if (path.contains("/silk_" + entry.getKey().asString())) return entry.getValue();
+                    }
+                    return atlas[0];
+                });
+                var quads = model.getQuads(state, null, null);
+                var selected = silk.get(state.get(PictureLightBlock.SILK));
+                assertTrue(quads.stream().anyMatch(q -> q.getSprite() == selected));
+                assertTrue(quads.stream().allMatch(q -> q.getSprite() == selected || q.getSprite() == atlas[0]));
+            }
+        });
+    }
+
+    @Test
+    void bothModernShadesSitOnTheSamePolishedBronzeCubeAtEachSize() {
         withAtlas(atlas -> {
             var block = Oikos.LIGHTS.stream().filter(b -> b.fixture() == LightFixture.MODERN_TABLE)
                     .findFirst().orElseThrow();
@@ -104,11 +188,12 @@ class LightFixtureModelTest {
                 var quads = model.getQuads(state, null, null);
                 boolean round = state.get(PictureLightBlock.SHADE) == PictureLightBlock.Shade.ROUND;
                 assertEquals(round ? 40 : 4, quads.stream().filter(q -> q.getSprite() == atlas[2]).count());
+                float width = PictureLightBlock.large(state) ? 24 : 16;
                 float[] min = {1, 1, 1}, max = {0, 0, 0};
                 for (var quad : quads) {
                     if (quad.getSprite() != atlas[1]) continue;
                     for (int i = 0; i < 4; i++) {
-                        if (Float.intBitsToFloat(quad.getVertexData()[i*8 + 1]) > 16.4 / 64) continue;
+                        if (Float.intBitsToFloat(quad.getVertexData()[i*8 + 1]) > (width + .4) / 64) continue;
                         for (int axis = 0; axis < 3; axis++) {
                             float v = Float.intBitsToFloat(quad.getVertexData()[i*8 + axis]);
                             min[axis] = Math.min(min[axis], v);
@@ -116,7 +201,7 @@ class LightFixtureModelTest {
                         }
                     }
                 }
-                for (int axis = 0; axis < 3; axis++) assertEquals(.25f, max[axis] - min[axis], .001f);
+                for (int axis = 0; axis < 3; axis++) assertEquals(width / 64f, max[axis] - min[axis], .001f);
             }
         });
     }
@@ -167,7 +252,7 @@ class LightFixtureModelTest {
                 if (fixture.mount != LightFixture.Mount.CEILING) continue;
                 var base = bake(fixture.id, Direction.NORTH, atlas[0]);
                 for (var state : block.getStateManager().getStates()) {
-                    boolean attached = !fixture.pendant() || switch (state.get(CeilingLightBlock.PART)) {
+                    boolean attached = !fixture.pendant() ? !PictureLightBlock.large(state) : switch (state.get(CeilingLightBlock.PART)) {
                         case SINGLE, TOP -> true;
                         case ROD, BOTTOM -> false;
                     };
@@ -175,7 +260,7 @@ class LightFixtureModelTest {
                     var flat = model.getQuads(state, null, null);
                     var cells = Map.of(POS, state, POS.up(), coffer);
                     var world = (BlockRenderView) Proxy.newProxyInstance(getClass().getClassLoader(),
-                            new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> cells.get(args[0]));
+                            new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> cells.getOrDefault(args[0], Blocks.AIR.getDefaultState()));
                     var sodium = new ArrayList<BakedQuad>();
                     new SodiumTerrain(world, POS).render(() -> sodium.addAll(model.getQuads(state, null, null)));
                     int[] index = {0};
@@ -183,12 +268,12 @@ class LightFixtureModelTest {
                     render(cells, POS, model).forEach(q -> {
                         int n = index[0]++;
                         var baked = sodium.get(n);
-                        if (!attached) assertSame(flat.get(n), baked);
+                        if (!attached && fixture.flames == null) assertSame(flat.get(n), baked);
                         for (int i = 0; i < 4; i++) {
                             float y = q.y(i);
                             assertEquals(y, Float.intBitsToFloat(baked.getVertexData()[8*i + 1]));
                             if (!fixture.pendant()) {
-                                assertEquals(Float.intBitsToFloat(flat.get(n).getVertexData()[8*i + 1]) + 3/16f, y, .00001);
+                                assertEquals(Float.intBitsToFloat(flat.get(n).getVertexData()[8*i + 1]) + (attached ? 3/16f : 0), y, .00001);
                             }
                             if (attached && y > 1) {
                                 assertTrue(Math.abs(q.x(i) - .5) <= 4.75/16, state::toString);
@@ -228,7 +313,7 @@ class LightFixtureModelTest {
                 for (var support : supports) {
                     var cells = Map.of(POS, lamp, POS.down(), support);
                     var world = (BlockRenderView) Proxy.newProxyInstance(getClass().getClassLoader(),
-                            new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> cells.get(args[0]));
+                            new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> cells.getOrDefault(args[0], Blocks.AIR.getDefaultState()));
                     float shift = (float) support.getOutlineShape(world, POS.down()).getMax(Direction.Axis.Y) - 1;
                     var sodium = new ArrayList<BakedQuad>();
                     new SodiumTerrain(world, POS).render(() -> sodium.addAll(model.getQuads(lamp, null, null)));
@@ -263,13 +348,15 @@ class LightFixtureModelTest {
                 if (!block.wallMounted()) continue;
                 var base = bake(block.fixture().id, Direction.NORTH, atlas[0]);
                 for (var front : Direction.Type.HORIZONTAL) {
-                    var lamp = block.getDefaultState().with(PictureLightBlock.FACING, front);
-                    for (int offset : new int[]{0, 4, 7}) {
-                        var state = lamp.with(PictureLightBlock.OFFSET, offset);
-                        verifyAperture(models, base, atlas, state, front, offset);
-                        if (block.fixture().picture()) {
-                            verifyAperture(models, base, atlas, state.with(PictureLightBlock.EXTENDED, true),
-                                    front, offset);
+                    for (var size : PictureLightBlock.Size.values()) {
+                        var lamp = block.getDefaultState().with(PictureLightBlock.FACING, front).with(PictureLightBlock.SIZE, size);
+                        for (int offset : new int[]{0, 4, 7}) {
+                            var state = lamp.with(PictureLightBlock.OFFSET, offset);
+                            verifyAperture(models, base, atlas, state, front, offset);
+                            if (block.fixture().picture()) {
+                                verifyAperture(models, base, atlas, state.with(PictureLightBlock.EXTENDED, true),
+                                        front, offset);
+                            }
                         }
                     }
                 }
@@ -281,7 +368,7 @@ class LightFixtureModelTest {
                                 BlockState state, Direction front, int offset) {
         var model = models.wrap(base, BlockModels.getModelId(state), null, texture -> {
             var path = texture.getTextureId().getPath();
-            return path.endsWith("_lit") || path.endsWith("/flame") || path.endsWith("/heart") ? atlas[1] : atlas[0];
+            return path.endsWith("_lit") || path.contains("/flame") || path.contains("/heart") ? atlas[1] : atlas[0];
         });
         var cells = Map.of(POS, state);
         var world = (BlockRenderView) Proxy.newProxyInstance(getClass().getClassLoader(),
@@ -326,7 +413,7 @@ class LightFixtureModelTest {
                                 .with(PanellingBlock.FACING, front).with(PanellingBlock.LAYERS, i);
                         Map<BlockPos, BlockState> cells = Map.of(POS, state, POS.offset(front.getOpposite()), wall);
                         var world = (BlockRenderView) Proxy.newProxyInstance(getClass().getClassLoader(),
-                                new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> cells.get(args[0]));
+                                new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> cells.getOrDefault(args[0], Blocks.AIR.getDefaultState()));
                         var baked = new ArrayList<BakedQuad>();
                         new SodiumTerrain(world, POS).render(() -> baked.addAll(model.getQuads(state, null, null)));
                         double[] min = {1};

@@ -2,6 +2,7 @@
 // nearest-filtered RGBA32F texture. Only surfaces in occupied cells trace rays.
 uniform sampler2D oikosLightGrid;
 uniform vec4 oikosLightView;
+uniform float oikosIntensity;
 
 vec4 oikosFetch(int address) {
     return texelFetch(oikosLightGrid, ivec2(address % 1024, address / 1024), 0);
@@ -53,16 +54,31 @@ float oikosPictureWash(int address, vec3 point, vec3 surfaceNormal, bool wax) {
         ray -= offset;
     } else if (picture) {
         // Preserve the Georgian hood's asymmetric penumbra.
-        float width = min(1.55, 0.38 + 0.55 * drop);
-        if (depth >= 0.33 || abs(side) >= width) return 0.0;
-        beam = 1.0 - smoothstep(0.26, 1.0, abs(side) / width);
-        beam *= smoothstep(0.0, 0.055 + 0.52 * max(0.0, -depth), drop);
-        beam *= 1.0 - smoothstep(-0.08 - 0.10 * min(drop, 2.0), 0.33, depth);
-        beam *= 1.0 - smoothstep(0.2, 3.2, drop);
+        // Trace from the nearest part of the bulb row. The centre of a
+        // large shade would otherwise shadow its own outer lamps in niches.
+        float shift = clamp(side, -optics.x, optics.x);
+        offset.xz = vec2(front.y, -front.x) * shift;
+        ray -= offset;
+        float width = min(1.65, 0.32 + 0.67 * drop);
+        float lateral = abs(side - shift);
+        if (depth >= 0.38 || lateral >= width) return 0.0;
+        beam = 1.0 - smoothstep(0.32, 1.0, lateral / width);
+        beam *= smoothstep(0.0, 0.055 + 0.46 * max(0.0, -depth), drop);
+        beam *= 1.0 - smoothstep(-0.08 - 0.10 * min(drop, 2.0), 0.38, depth);
+        beam *= 1.0 - smoothstep(0.65, reach, drop);
     } else {
         // A long opening casts a strip, including at short working distances.
         float shift = clamp(side, -optics.x, optics.x);
-        offset.xz = vec2(front.y, -front.x) * shift;
+        // Twin opaque fittings select the nearer aperture. A single shadow ray
+        // follows the actual bar or lamp head, keeping the unlit gap between.
+        if (optics.y == 0.0 && optics.w > 0.0) {
+            float rail = depth < 0.0 ? -optics.w : optics.w;
+            offset.xz = front * rail;
+            depth -= rail;
+        } else if (optics.y == 0.0 && optics.w < 0.0) {
+            shift = side < 0.0 ? optics.w : -optics.w;
+        }
+        offset.xz += vec2(front.y, -front.x) * shift;
         side -= shift;
         ray -= offset;
         float tilt = inversesqrt(1.0 + cone.x * cone.x);
@@ -121,7 +137,7 @@ float oikosPictureWash(int address, vec3 point, vec3 surfaceNormal, bool wax) {
     float incidence = smoothstep(0.0, 0.12, cosine)
         * mix(1.0, cosine, 0.28 + OIKOS_DIRECTIONAL * 0.035);
     if (candle) return beam * smoothstep(0.0, 0.1, cosine) * (0.52 + 0.48 * cosine);
-    return (picture ? 2.55 : 1.85) * beam * incidence
+    return (picture ? 3.8 : 1.85) * beam * incidence
         + spill * smoothstep(0.0, 0.04, cosine) * (0.62 + 0.38 * cosine);
 }
 
@@ -143,5 +159,6 @@ float oikosLightAt(vec3 eyeRelative, vec3 surfaceNormal) {
         }
         if (wash >= 3.5) break;
     }
-    return min(wash, 3.5) * (1.0 - smoothstep(900.0, 1024.0, dot(eyeRelative, eyeRelative)));
+    // Keep a bounded early-out independent of the user's dimmer setting.
+    return min(wash, 3.5) * (1.5 * oikosIntensity) * (1.0 - smoothstep(900.0, 1024.0, dot(eyeRelative, eyeRelative)));
 }

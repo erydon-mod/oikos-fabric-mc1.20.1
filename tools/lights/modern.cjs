@@ -1,6 +1,6 @@
 'use strict';
 // The axis of each tube section is local X. All positions use 64 parts per block.
-module.exports = function build(type, part = 'body', icon = false, _large = false, { rise = 0, stays } = {}) {
+module.exports = function build(type, part = 'body', icon = false, large = false, { rise = 0, stays } = {}) {
   const faces = [],
     cos = Math.cos,
     sin = Math.sin,
@@ -251,10 +251,16 @@ module.exports = function build(type, part = 'body', icon = false, _large = fals
     // two lamps, including the rim returns, follow the beam.
     const roll = (28 * pi) / 180;
     local([0, -7.65, 22.5], X, [0, cos(roll), sin(roll)], [0, -sin(roll), cos(roll)], () => {
-      capsule(40, 2.65);
+      capsule(large ? 80 : 40, 2.65);
     });
   } else if (type === 'flush') {
-    // Low-profile halo. Two nested radii leave a fine bronze reveal.
+    // Widen the opal field. Keep the projection and rolled edge low.
+    if (large) point = ([x,y,z]) => {
+      const r = Math.hypot(x,z);
+      const wide = r >= 13.3 ? r + 17.36 : r * (1 + 17.36/13.3);
+      const factor = r < .01 ? 1 : wide / r;
+      return [x * factor, y, z * factor];
+    };
     const down = [0, -1, 0];
     lathe(
       [0, 0, 0],
@@ -356,7 +362,15 @@ module.exports = function build(type, part = 'body', icon = false, _large = fals
       lathe([part === 'canopy' ? anchor : x, 0, 0], down, section[part], A, 10, 0);
     }
     if (part !== 'body') return faces;
-    local([0, -47, 0], X, Y, Z, () => capsule(112, 3.84, true));
+    // The long pendant doubles its lit length on a pair of yoked rails.
+    // Independent cords would foul the coffer and break the extension rods.
+    if (large) for (const x of [-32,32]) {
+      tube([x,-43, -12], [x,-43,12], .82, A);
+      for (const z of [-12,12]) tube([x,-42.8,z], [x,-44.6,z], .95, B);
+    }
+    for (const z of large ? [-12,12] : [0]) {
+      local([0, -47, z], X, Y, Z, () => capsule(112, 3.84, true));
+    }
   } else if (type === 'wall') {
     local([0, 0, 0], Y, [-1, 0, 0], Z, plate);
     arc([
@@ -384,51 +398,59 @@ module.exports = function build(type, part = 'body', icon = false, _large = fals
       12
     );
     const a = 0.075;
-    local([0, -2.08, 10.52], X, [0, cos(a), sin(a)], [0, -sin(a), cos(a)], () => {
-      let down = [0, -1, 0];
-      lathe(
-        [0, 0, 0],
-        down,
-        [
-          [0, 1.08],
-          [0.6, 1.08],
-          [0.91, 0.91, B],
-          [1.08, 1.22],
-          [1.49, 2.32],
-          [2.1, 3.41],
-          [3.2, 4.43],
-          [4.48, 5.02],
-          [5.8, 5.21],
-          [11.84, 5.21],
-          [11.99, 5.08],
-          [12.22, 5.08, B],
-          [12.38, 5.21],
-          [15.62, 5.21],
-          [16.06, 5.02],
-          [16.24, 4.71],
-          [16.24, 4.26],
-          [16, 4.08, B],
-          [15.11, 3.84, C],
-        ],
-        A,
-        24,
-        1
-      );
-      lathe(
-        [0, 0, 0],
-        down,
-        [
-          [15, 3.91],
-          [15.63, 3.78],
-          [16, 3.26],
-          [16.2, 1.9],
-        ],
-        G,
-        20,
-        2
-      );
-    });
+    // Twin independently spun downlights on one axle.
+    if (large) tube([-6,-1.6,10.5], [6,-1.6,10.5], .68, B);
+    for (const x of large ? [-6,6] : [0]) {
+      if (large) tube([x,-1.6,10.5], [x,-2.7,10.5], .81, A);
+      local([x, -2.08, 10.52], X, [0, cos(a), sin(a)], [0, -sin(a), cos(a)], () => {
+        let down = [0, -1, 0];
+        lathe(
+          [0, 0, 0],
+          down,
+          [
+            [0, 1.08],
+            [0.6, 1.08],
+            [0.91, 0.91, B],
+            [1.08, 1.22],
+            [1.49, 2.32],
+            [2.1, 3.41],
+            [3.2, 4.43],
+            [4.48, 5.02],
+            [5.8, 5.21],
+            [11.84, 5.21],
+            [11.99, 5.08],
+            [12.22, 5.08, B],
+            [12.38, 5.21],
+            [15.62, 5.21],
+            [16.06, 5.02],
+            [16.24, 4.71],
+            [16.24, 4.26],
+            [16, 4.08, B],
+            [15.11, 3.84, C],
+          ],
+          A,
+          24,
+          1
+        );
+        lathe(
+          [0, 0, 0],
+          down,
+          [
+            [15, 3.91],
+            [15.63, 3.78],
+            [16, 3.26],
+            [16.2, 1.9],
+          ],
+          G,
+          20,
+          2
+        );
+      });
+    }
   } else if (type === 'desk') {
+    // Lift the stem clear of the new broad reflector. Keep the neck,
+    // end fittings and switch at their original gauge.
+    if (large) point = ([x,y,z]) => [x * 1.5, y, -4.82 + (z + 4.82) * 1.5];
     // Spun dish and a continuous bent stem. There is no pivot or counterweight.
     const down = [0, -1, 0];
     lathe(
@@ -456,6 +478,7 @@ module.exports = function build(type, part = 'body', icon = false, _large = fals
       A,
       32
     );
+    if (large) point = ([x,y,z]) => [x, y + 14 * Math.max(0, Math.min(1, (y - 4)/10)), z];
     lathe(
       [0, 0, -9.45],
       Y,
@@ -510,6 +533,8 @@ module.exports = function build(type, part = 'body', icon = false, _large = fals
     // A shallow dome, with a brass reflector turned up inside the rolled rim.
     const t = -0.21;
     local([0, 24.84, 10.24], X, [0, cos(t), sin(t)], [0, -sin(t), cos(t)], () => {
+      const socket = point;
+      if (large) point = ([x,y,z]) => socket([2*x,y,1.48*z]);
       lathe(
         [0, 0, 0],
         down,
@@ -539,6 +564,7 @@ module.exports = function build(type, part = 'body', icon = false, _large = fals
         32,
         3
       );
+      point = socket;
       lathe(
         [0, 0, 0],
         down,

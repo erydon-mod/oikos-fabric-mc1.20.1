@@ -31,8 +31,10 @@ const materials = [
   'porcelain_lit',
   'oyster_lit',
   'binding_lit',
+  'silk_ivory', 'silk_ivory_lit', 'silk_duck_egg', 'silk_duck_egg_lit', 'silk_warm_grey', 'silk_warm_grey_lit',
+  'flame1', 'heart1', 'flame2', 'heart2', 'flame3', 'heart3',
 ];
-const diffusers = new Set(['glass', 'bulb', 'selenephos', 'porcelain', 'oyster', 'binding']);
+const diffusers = new Set(['glass', 'bulb', 'selenephos', 'porcelain', 'oyster', 'binding', 'silk_ivory', 'silk_duck_egg', 'silk_warm_grey']);
 const names = {
   picture: 'picture_light',
   desk: 'desk_lamp',
@@ -61,9 +63,10 @@ function fitting(style, build, type) {
         // Minecraft block and restore winding before encoding the triangles.
         const vertices = pts.map(([x, y, z]) => [32 + x, y0 + y, z0 - z]).reverse();
         if (vertices.length === 3) vertices.push(vertices[2]);
+        const texel = suffix.startsWith('/large') ? 8 : 4;
         const uv =
           kind === 'selenephos'
-            ? vertices.map(([x, y, z]) => [x / 4, 8 + (z0 - z) / 4])
+            ? vertices.map(([x, y, z]) => [8 + (x - 32) / texel, 8 + (z0 - z) / texel])
             : [
                 [1, 1],
                 [15, 1],
@@ -106,31 +109,49 @@ function fitting(style, build, type) {
 
   if (plate) return drawSwitch(style, id, group);
 
-  // Only candle fittings resize. A Modern table light changes shade profile instead.
-  const alternate = type === 'table' ? (style === 'modern' ? '/round' : null)
-    : style === 'gothic' ? '/large' : null;
-  for (const prefix of alternate ? ['', alternate] : ['']) {
-    const large = prefix === '/large';
+  // Share fittings between lit/unlit states and, for the urn, all silk colours.
+  const profiles = type === 'table' && style === 'modern'
+    ? ['', '/round', '/large', '/large/round'] : ['', '/large'];
+  for (const prefix of profiles) {
+    const large = prefix.startsWith('/large');
     const body = [],
       shades = [],
       flames = [];
     // Share shades, candles, bowls and rims. Only the suspension above
     // them changes length when a rose moves into a coffer.
     const stays = type === 'pendant' ? [] : null;
-    for (const face of build(type, 'body', false, large, { stays, round: prefix === '/round' })) {
+    for (const face of build(type, 'body', false, large, { stays, round: prefix.endsWith('/round') })) {
       if (face.kind === 'flame' || face.kind === 'heart') flames.push(face);
       else if (diffusers.has(face.kind)) shades.push(face);
       else body.push(face);
     }
     group(prefix, body);
-    group(prefix + '/off', shades);
-    group(prefix + '/on', [...shades, ...flames], true);
+    if (flames.length) {
+      // Only the tiny flame meshes vary. Stagger adjacent candles around a
+      // wheel, and choose the starting phase from the placed block position.
+      group(prefix + '/off', []);
+      for (let i = 0; i < 4; ++i) {
+        group(prefix + '/on' + (i || ''), flames.map(({pts, kind, phase}) => ({
+          pts, kind: kind + (((phase+i) & 3) || '')
+        })));
+      }
+    } else {
+      group(prefix + '/off', shades);
+      group(prefix + '/on', shades, true);
+      if (style === 'gothic' && type === 'table') {
+        for (const colour of ['duck_egg', 'warm_grey']) {
+          const cloth = shades.map(f => f.kind === 'silk_ivory' ? {...f, kind: 'silk_'+colour} : f);
+          group(prefix + '/' + colour + '/off', cloth);
+          group(prefix + '/' + colour + '/on', cloth, true);
+        }
+      }
+    }
     if (stays) {
       group(prefix + '/stays', stays);
       const longer = [];
       build(type, 'body', false, large, { rise, stays: longer });
       group(prefix + '/raised_stays', longer);
-    } else if (type === 'flush') {
+    } else if (type === 'flush' && !large) {
       group('/raised', body, false, lift);
       group('/raised/off', shades, false, lift);
       group('/raised/on', shades, true, lift);
@@ -186,12 +207,12 @@ for (const type of ['picture', 'desk', 'wall', 'flush', 'pendant']) fitting('mod
 for (const type of ['desk', 'wall', 'flush', 'pendant']) fitting('georgian', georgian, type);
 for (const type of ['desk', 'wall', 'pendant']) fitting('gothic', gothic, type);
 
-// The Gothic fluted urn shares the same turned brass and Selenephos as the Georgian bowls.
-fitting('gothic', (_, part, icon) => georgian('urn', part, icon), 'table');
+// A pleated silk shade over the fluted, turned brass urn.
+fitting('gothic', (_, part, icon, large) => georgian('urn', part, icon, large), 'table');
 for (const style of ['georgian', 'modern']) {
-  fitting(style, (_, part, icon, large, {round} = {}) => tableLamp(style, icon, round), 'table');
+  fitting(style, (_, part, icon, large, {round} = {}) => tableLamp(style, icon, round, large), 'table');
 }
 for (const style of ['georgian', 'gothic', 'modern']) fitting(style, null, 'switch');
 
-// The wide Modern pendant spans 112/64 blocks.
-write(path.join(__dirname, '../../src/main/resources/assets/oikos/fixtures'), groups, (quad) => quad, 24);
+// The sixteen-light wheel and its drip trays span just over two blocks.
+write(path.join(__dirname, '../../src/main/resources/assets/oikos/fixtures'), groups, (quad) => quad, 36);

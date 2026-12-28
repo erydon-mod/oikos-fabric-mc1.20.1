@@ -14,8 +14,9 @@ public final class DebugStickProperties {
     public static Collection<Property<?>> visible(Collection<Property<?>> properties, BlockState state,
                                                    BlockView world, BlockPos pos) {
         var block = state.getBlock();
-        if (block instanceof SwitchBlock || block instanceof FourPosterBedBlock
-                || block instanceof DressingTableBlock) return java.util.List.of();
+        if (block instanceof JoineryBlock) return java.util.List.of(JoineryBlock.FACING);
+        if (block instanceof SwitchBlock) return java.util.List.of();
+        if (block instanceof FourPosterBedBlock) return java.util.List.of(FourPosterBedBlock.BEDDING);
         if (block instanceof WoodLayerBlock) {
             return properties.stream().filter(p -> p != WoodLayerBlock.WATERLOGGED).toList();
         }

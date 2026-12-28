@@ -1,6 +1,7 @@
 package com.oliver.oikos.client;
 
 import com.oliver.oikos.CeilingLightBlock;
+import com.oliver.oikos.BlindBlock;
 import com.oliver.oikos.DressingTableBlock;
 import com.oliver.oikos.FourPosterBedBlock;
 import com.oliver.oikos.LightFixture;
@@ -61,6 +62,7 @@ class PictureLightingTest {
             assertTrue(out.contains("erydonMetalResponse(color)"));
             assertEquals(1, out.split("uniform sampler2D oikosLightGrid").length - 1);
             assertEquals(1, out.split("uniform vec4 oikosLightView").length - 1);
+            assertEquals(1, out.split("uniform float oikosIntensity").length - 1);
             assertTrue(out.contains("oikosLightAt(playerPos, worldGeoNormal)"));
             assertTrue(out.indexOf("blockLighting +=") < out.indexOf("blockLighting *="));
             assertSame(out, PictureLightShader.adapt(pass, out, null));
@@ -337,6 +339,62 @@ class PictureLightingTest {
         assertEquals(24, shadows.extra().length);
         assertEquals(PictureLighting.pack(3+13.5/64, 3+15.25/64), shadows.extra()[20]);
         assertEquals(0, shadows.extra()[21]);
+    }
+
+    @Test
+    void widerLampsIncreaseReachAndRetainTheirDirectionAndWallCutoff() {
+        var world = new Scene();
+        for (var light : Oikos.LIGHTS) {
+            var state = light.getDefaultState();
+            var a = PictureLighting.describe(world, BlockPos.ORIGIN, state);
+            var b = PictureLighting.describe(world, BlockPos.ORIGIN, state.cycle(PictureLightBlock.SIZE));
+            assertEquals(Math.signum(a.cone().y), Math.signum(b.cone().y));
+            assertTrue(Math.abs(b.cone().y) > Math.abs(a.cone().y), state::toString);
+            assertEquals(a.optics().y > 0, b.optics().y > 0);
+            if (light.fixture().picture()) {
+                assertTrue(a.optics().x > 0);
+                assertEquals(2 * a.optics().x, b.optics().x);
+                assertEquals(0, b.optics().y);
+            }
+        }
+    }
+
+    @Test
+    void woodAlcovesReceiveTheWashOnTheirLiningAndDoNotFillTheOpening() {
+        var world = new Scene();
+        var lamp = Oikos.GEORGIAN_PICTURE_LIGHT.getDefaultState();
+        var wall = BlockPos.ORIGIN;
+        for (var front : Direction.Type.HORIZONTAL) {
+            var niche = Registries.BLOCK.get(new Identifier("oikos", "walnut_georgian_alcove"))
+                    .getDefaultState().with(FACING, front);
+            world.blocks.put(wall, niche);
+            var pos = wall.offset(front);
+            for (int offset : new int[]{0, 4, 7}) {
+                var state = lamp.with(FACING, front).with(PictureLightBlock.OFFSET, offset);
+                var light = PictureLighting.describe(world, pos, state);
+                double back = PictureLightBlock.sourceDepth(state) + 60 / 64. - offset / 8.;
+                assertEquals(back, 2 * (light.data().m03() % 1), 1e-6);
+                var empty = new Box(.45, .3, .45, .55, .5, .55);
+                var shadow = PictureLighting.shadows(world, light.origin(), front, LightFixture.GEORGIAN_PICTURE, empty, back);
+                assertEquals(0, shadow.data().m10());
+            }
+        }
+    }
+
+    @Test
+    void slatsCastIndividualShadowsWhenTiltedAndNoneWhenRaised() {
+        var world = new Scene();
+        var blind = Registries.BLOCK.get(new Identifier("oikos", "oak_blinds")).getDefaultState();
+        var origin = new Vec3d(.5, 1, .5);
+        var pos = new BlockPos(1, 0, 0);
+        var bounds = new Box(-1,-1,-1, 3,2,2);
+        for (var option : BlindBlock.Position.values()) {
+            world.blocks.put(pos, blind.with(BlindBlock.POSITION, option));
+            var shadows = PictureLighting.shadows(world, origin, Direction.NORTH,
+                    LightFixture.GOTHIC_PENDANT, bounds, .5);
+            assertEquals(option == BlindBlock.Position.RAISED, shadows.data().m10() == 0);
+            assertEquals(option == BlindBlock.Position.TILTED, shadows.extra().length > 0);
+        }
     }
 
     @Test

@@ -233,6 +233,35 @@ class SwitchLightsTest {
         assertSame(lamp, world.state(B));
     }
 
+    @Test
+    void blindsMoveByColumnAndUseTheSamePermissionsAndRollbackAsLamps() {
+        var world = new Scene();
+        var blind = Oikos.JOINERY.get("oak_blinds").getDefaultState();
+        var neighbour = blind.cycle(HORIZONTAL_FACING);
+        for (int i = 0; i < 5; i++) world.put(A.up(i), blind);
+        world.put(A.up(5), neighbour);
+        world.put(B, lamp.with(LIT, false));
+        assertTrue(candidate(blind));
+        assertEquals(A.up(4), resolve(world,A).anchor());
+        assertEquals(A, resolve(world,A.up(4)).bottom());
+        world.deny = A.up(2);
+        assertFalse(apply(world, List.of(B,A.up(4)), true));
+        assertEquals(0, world.writes);
+        world.deny = null;
+        assertTrue(apply(world, List.of(A), false, BlindBlock.Position.TILTED));
+        world.refuse = B;
+        assertFalse(apply(world, List.of(A,B), true));
+        for (int i = 0; i < 5; i++) assertEquals(BlindBlock.Position.TILTED, world.state(A.up(i)).get(BlindBlock.POSITION));
+        world.refuse = null;
+        assertTrue(apply(world, List.of(B,A), null));
+        assertTrue(world.state(B).get(LIT));
+        for (int i = 0; i < 5; i++) assertEquals(BlindBlock.Position.RAISED, world.state(A.up(i)).get(BlindBlock.POSITION));
+        assertSame(neighbour, world.state(A.up(5)));
+        assertTrue(apply(world, List.of(A.up(3),B), null));
+        assertFalse(world.state(B).get(LIT));
+        assertSame(blind, world.state(A));
+    }
+
     private static final class Scene extends HashMap<BlockPos, BlockState> implements Access {
         private int writes;
         private BlockPos deny, unloaded, refuse;

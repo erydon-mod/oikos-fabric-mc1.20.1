@@ -32,10 +32,10 @@ class DebugStickPropertiesTest {
                     && light.fixture() != LightFixture.MODERN_TABLE;
             for (var state : light.getStateManager().getStates()) {
                 var expected = new java.util.ArrayList<>(rotate ? List.of("facing", "lit") : List.of("lit"));
-                if (light.fixture() == LightFixture.MODERN_TABLE) expected.add("shade");
+                if (light.fixture() == LightFixture.MODERN_TABLE || light.fixture() == LightFixture.GOTHIC_TABLE) expected.add("shade");
                 if (light.fixture().picture()) expected.add(0, "extended");
                 if (light.wallMounted()) expected.add("offset");
-                if (light.fixture().flames != null) expected.add("size");
+                expected.add("size");
                 assertEquals(expected, controls(state));
             }
         }

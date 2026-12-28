@@ -9,7 +9,7 @@ import org.jetbrains.annotations.Nullable;
 public enum LightFixture {
     // ID, support, pivot Y, aperture delta Y and Z, forward slope, half angle, width/depth, signed range.
     // Positive ranges point up. The existing Georgian picture light keeps its shaped wall wash.
-    GEORGIAN_PICTURE("georgian_picture_light", Mount.WALL, 46, -10, 30.5, -.45, 31, 1.44, -205),
+    GEORGIAN_PICTURE("georgian_picture_light", Mount.WALL, 46, -10, 30.5, -.45, 31, 1.44, -236),
     GEORGIAN_DESK("georgian_desk_lamp", Mount.DESK, 0, 27.558, 4.019, .2493, 38, 1.41, -65),
     GEORGIAN_TABLE("georgian_table_lamp", Mount.DESK, 0, 44.84, 0, 0, 56, 1, -102),
     GEORGIAN_WALL("georgian_wall_sconce", Mount.WALL, 42, 5.47, 6.37, -.08, 49, 1.26, 136),

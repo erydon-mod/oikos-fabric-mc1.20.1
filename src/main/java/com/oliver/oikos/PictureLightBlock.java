@@ -38,8 +38,8 @@ import java.util.ArrayDeque;
 public class PictureLightBlock extends HorizontalFacingBlock {
     public static final BooleanProperty LIT = Properties.LIT;
     public enum Size implements StringIdentifiable {
-        STANDARD, LARGE;
-        @Override public String asString() { return this == LARGE ? "large" : "standard"; }
+        SMALL, LARGE;
+        @Override public String asString() { return this == LARGE ? "large" : "small"; }
     }
 
     public static final EnumProperty<Size> SIZE = EnumProperty.of("size", Size.class);
@@ -50,6 +50,13 @@ public class PictureLightBlock extends HorizontalFacingBlock {
     }
 
     public static final EnumProperty<Shade> SHADE = EnumProperty.of("shade", Shade.class);
+
+    public enum Silk implements StringIdentifiable {
+        WARM_GREY, DUCK_EGG, IVORY;
+        @Override public String asString() { return name().toLowerCase(java.util.Locale.ROOT); }
+    }
+
+    public static final EnumProperty<Silk> SILK = EnumProperty.of("shade", Silk.class);
 
     public static boolean large(BlockState state) {
         return state.contains(SIZE) && state.get(SIZE) == Size.LARGE;
@@ -66,13 +73,20 @@ public class PictureLightBlock extends HorizontalFacingBlock {
     }
 
     static PictureLightBlock create(Settings settings, LightFixture fixture) {
-        if (fixture.pendant()) return fixture.flames == null ? new CeilingLightBlock(settings, fixture)
-                : new CeilingLightBlock.Wheel(settings);
+        if (fixture.pendant()) return new CeilingLightBlock(settings, fixture);
         if (fixture.picture()) return new Picture(settings, fixture);
         if (fixture == LightFixture.MODERN_TABLE) return new ModernTableLamp(settings);
-        if (fixture.mount == LightFixture.Mount.WALL) return fixture.flames == null
-                ? new WallLight(settings, fixture) : new WallCandelabra(settings, fixture);
-        return fixture.flames == null ? new PictureLightBlock(settings, fixture) : new Candelabra(settings, fixture);
+        if (fixture == LightFixture.GOTHIC_TABLE) return new GothicTableLamp(settings);
+        if (fixture.mount == LightFixture.Mount.WALL) return new WallLight(settings, fixture);
+        return new PictureLightBlock(settings, fixture);
+    }
+
+    private static final class GothicTableLamp extends PictureLightBlock {
+        GothicTableLamp(Settings settings) { super(settings, LightFixture.GOTHIC_TABLE); }
+        @Override protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+            super.appendProperties(builder);
+            builder.add(SILK);
+        }
     }
 
     private static final class ModernTableLamp extends PictureLightBlock {
@@ -99,38 +113,24 @@ public class PictureLightBlock extends HorizontalFacingBlock {
         }
     }
 
-    private static final class WallCandelabra extends WallLight {
-        WallCandelabra(Settings settings, LightFixture fixture) { super(settings, fixture); }
-        @Override protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-            super.appendProperties(builder);
-            builder.add(SIZE);
-        }
-    }
-
-    private static final class Candelabra extends PictureLightBlock {
-        Candelabra(Settings settings, LightFixture fixture) { super(settings, fixture); }
-        @Override protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-            super.appendProperties(builder);
-            builder.add(SIZE);
-        }
-    }
-
     private final LightFixture fixture;
-    private final VoxelShape[][] outlines;
-    private final VoxelShape[][] alternateOutlines;
+    private final VoxelShape[][] outlines, alternateOutlines, largeOutlines, largeAlternateOutlines;
 
     public PictureLightBlock(Settings settings, LightFixture fixture) {
         super(settings.noCollision().nonOpaque().dynamicBounds().luminance(state -> 0)
                 .pistonBehavior(PistonBehavior.DESTROY));
         this.fixture = fixture;
-        outlines = shapes(false);
-        alternateOutlines = getDefaultState().contains(SIZE) || fixture.picture() || fixture == LightFixture.MODERN_TABLE
-                ? shapes(true) : outlines;
+        boolean alternate = fixture.picture() || fixture == LightFixture.MODERN_TABLE;
+        outlines = shapes(false, false);
+        largeOutlines = shapes(true, false);
+        alternateOutlines = alternate ? shapes(false, true) : outlines;
+        largeAlternateOutlines = alternate ? shapes(true, true) : largeOutlines;
         var state = getDefaultState().with(FACING, Direction.NORTH).with(LIT, true);
         if (state.contains(OFFSET)) state = state.with(OFFSET, 0);
         if (state.contains(EXTENDED)) state = state.with(EXTENDED, false);
         if (state.contains(SHADE)) state = state.with(SHADE, Shade.SQUARE);
-        setDefaultState(state.contains(SIZE) ? state.with(SIZE, Size.STANDARD) : state);
+        if (state.contains(SILK)) state = state.with(SILK, Silk.IVORY);
+        setDefaultState(state.with(SIZE, Size.SMALL));
     }
 
     private static final int PARTS = CeilingLightBlock.Part.values().length;
@@ -142,25 +142,26 @@ public class PictureLightBlock extends HorizontalFacingBlock {
     // Eight usual layer drops, plus the dressing table's exact 54/64 surface.
     private static final int DRESSING_DROP = 64 - DressingTableBlock.HEIGHT;
 
-    private VoxelShape[][] shapes(boolean alternate) {
+    private VoxelShape[][] shapes(boolean large, boolean alternate) {
         int variants = deskMounted() ? 9 : wallMounted() ? 8 : fixture.pendant() ? PARTS * 2 : 2;
         var shapes = new VoxelShape[4][variants];
         for (Direction front : Direction.Type.HORIZONTAL) {
             var row = shapes[front.getHorizontal()];
             if (fixture.pendant()) {
                 for (var role : CeilingLightBlock.Part.values()) {
-                    row[role.ordinal()] = new Outline(front, fixture, role, alternate, 0).shape;
+                    row[role.ordinal()] = new Outline(front, fixture, role, large, alternate, 0).shape;
                     row[PARTS + role.ordinal()] = switch (role) {
-                        case SINGLE, TOP -> new Outline(front, fixture, role, alternate, 64 * CofferedCeilingBlock.RECESS).shape;
+                        case SINGLE, TOP -> new Outline(front, fixture, role, large, alternate, 64 * CofferedCeilingBlock.RECESS).shape;
                         default -> row[role.ordinal()];
                     };
                 }
                 continue;
             }
-            var shape = new Outline(front, fixture, CeilingLightBlock.Part.SINGLE, alternate, 0).shape;
+            var shape = new Outline(front, fixture, CeilingLightBlock.Part.SINGLE, large, alternate, 0).shape;
             row[0] = shape;
             if (fixture.mount == LightFixture.Mount.CEILING) {
-                row[1] = shape.offset(0, CofferedCeilingBlock.RECESS, 0);
+                // The broad bezel spans the perimeter of the coffer itself.
+                row[1] = large ? shape : shape.offset(0, CofferedCeilingBlock.RECESS, 0);
                 continue;
             }
             for (int i = 1; i < variants; i++) {
@@ -191,9 +192,8 @@ public class PictureLightBlock extends HorizontalFacingBlock {
         private final ArrayDeque<VoxelShape> pieces = new ArrayDeque<>();
         private final VoxelShape shape;
 
-        Outline(Direction front, LightFixture fixture, CeilingLightBlock.Part role, boolean alternate, double rise) {
+        Outline(Direction front, LightFixture fixture, CeilingLightBlock.Part role, boolean large, boolean alternate, double rise) {
             this.front = front;
-            boolean large = alternate && fixture.flames != null;
             base = fixture.mountY;
             extra = alternate && fixture.picture() ? 55 - fixture.sourceDepth : 0;
             depth = fixture.mount == LightFixture.Mount.WALL ? 0 : 32;
@@ -211,16 +211,25 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                     part(1, -.5, 3, 21.5, 26);
                     part(1, -3.5, 1, 26, 30.5);
                     part(2.375, -5.5, -1.25, 28.5, 32.5);
-                    part(18, -10, -5.5, 26.5, 34.5);
+                    part(large ? 36 : 18, -10, -5.5, 26.5, 34.5);
                 }
                 case MODERN_PICTURE -> {
                     part(6.75, -2.75, 2.75, 0, 1.5);
                     part(1.25, -1.25, 1.25, 1.5, 19);
                     part(1, -3.5, .5, 18, 22);
                     part(1, -5.5, -2, 20, 23.5);
-                    part(20, -10.375, -5, 19.75, 25.25);
+                    part(large ? 40 : 20, -10.375, -5, 19.75, 25.25);
                 }
                 case GEORGIAN_TABLE -> {
+                    if (large) {
+                        disc(7.4, 0, 1.55);
+                        disc(4, 1.55, 4.5);
+                        box(6.75, 2.55, 2.25, 1.35, 2.25, 1.28);
+                        disc(1.5, 4.5, 39.6);
+                        disc(17.8, 39.6, 51);
+                        disc(17, 51, 62);
+                        break;
+                    }
                     disc(4.9, 0, 1.55);
                     disc(2.65, 1.55, 4.5);
                     box(4.5, 1.7, 1.5, 1.35, 2.25, .85);
@@ -229,6 +238,19 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                     disc(8.5, 46, 52.5);
                 }
                 case MODERN_TABLE -> {
+                    if (large) {
+                        part(12, 0, 24.4, -12, 12);
+                        part(2, 24.4, 24.8, -2, 2);
+                        part(1, 24.8, 31.7, -1, 1);
+                        if (alternate) {
+                            disc(30.72, 31.7, 46);
+                            disc(28.5, 46, 60);
+                        } else {
+                            part(27.14, 31.7, 46, -27.14, 27.14);
+                            part(25.2, 46, 60, -25.2, 25.2);
+                        }
+                        break;
+                    }
                     part(8, 0, 16.4, -8, 8);
                     part(1.55, 16.4, 16.75, -1.55, 1.55);
                     part(.85, 16.75, 23.7, -.85, .85);
@@ -241,6 +263,15 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                     }
                 }
                 case GOTHIC_TABLE -> {
+                    if (large) {
+                        disc(11.25, 0, 5.6);
+                        disc(6.8, 5.6, 30.8);
+                        disc(28, 30.8, 40.6);
+                        disc(24, 40.6, 47.6);
+                        disc(20, 47.6, 54.6);
+                        disc(3, 54.6, 60.2);
+                        break;
+                    }
                     disc(7.5, 0, 4);
                     disc(4.5, 4, 22);
                     disc(14, 22, 29);
@@ -251,10 +282,21 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                 case MODERN_WALL -> {
                     part(2.75, -6.75, 6.75, 0, 1.5);
                     part(1.5, -3, 1, 1.5, 11.5);
-                    part(3.75, -6, -3, 6.5, 14);
-                    part(5.25, -18.75, -5.5, 4, 15.5);
+                    if (large) part(7, -3, -.5, 9.5, 11.5);
+                    for (int x : large ? new int[]{-6, 6} : new int[]{0}) {
+                        box(x, 10.25, 3.75, -6, -3, 3.75);
+                        box(x, 9.75, 5.25, -18.75, -5.5, 5.75);
+                    }
                 }
                 case GEORGIAN_WALL -> {
+                    if (large) {
+                        part(5, -24, -14, 0, 5);
+                        part(17, -16, 0, 0, 17);
+                        part(27.5, -10, 11, 0, 27.5);
+                        part(31.5, -2, 11, 0, 16);
+                        part(16, -2, 11, 27.5, 32.5);
+                        break;
+                    }
                     part(2.5, -12, -7, 0, 2.5);
                     part(8.5, -8, 0, 0, 8.5);
                     part(13.75, -5, 5.5, 0, 13.75);
@@ -265,7 +307,7 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                     part(1.75, -13, 13, 0, 2);
                     part(4.25, -8.75, 8.75, 0, 1.75);
                     part(3.5, -9, 0, 1, 6);
-                    double span = large ? 18 : 11;
+                    double span = large ? 26 : 11;
                     double reach = large ? 18 : 14.75;
                     for (int x : new int[]{-1, 1}) {
                         box(span*.54*x, reach*.6, span*.35, -10.75, -3.25, reach*.33);
@@ -279,6 +321,17 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                     }
                 }
                 case MODERN_DESK -> {
+                    if (large) {
+                        part(12.4, 0, 2.25, -17.2, 7.65);
+                        part(1.6, 2, 42, -11, -7.5);
+                        part(1.25, 41, 46, -9, -4);
+                        part(1.25, 45, 48.25, -6, 7);
+                        part(1.25, 41, 46, 5, 10);
+                        part(1.5, 38, 42, 8, 11.5);
+                        part(15.5, 34, 39.25, -1, 22);
+                        part(22.5, 29, 36, -5, 28);
+                        break;
+                    }
                     part(8.25, 0, 2.25, -13, 3.5);
                     part(1.5, 2, 28, -11, -7.5);
                     part(1.25, 27, 32, -9, -4);
@@ -289,6 +342,16 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                     part(11.25, 15.75, 22, .75, 22.75);
                 }
                 case GEORGIAN_DESK -> {
+                    if (large) {
+                        part(12.4, 0, 5.6, -14.7, 10.5);
+                        part(3.4, 5.6, 28, -5.65, 1.5);
+                        part(25, 22.4, 28, -5.25, 5.25);
+                        for (int x : new int[]{-1, 1}) box(29*x, 3, 4.5, 25, 42, 7.125);
+                        part(35, 37.8, 44.8, -1.5, 9.75);
+                        part(27, 36.4, 49, -3, 14.25);
+                        box(21, 9.6, 1.5, 22.4, 40.6, 1.5);
+                        break;
+                    }
                     part(8.25, 0, 4, -9.75, 7);
                     part(2.25, 4, 20, -3.75, 1);
                     part(12, 16, 20, -3.5, 3.5);
@@ -309,11 +372,25 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                     }
                 }
                 case MODERN_FLUSH -> {
+                    if (large) {
+                        disc(28.3, -2, 0);
+                        disc(34.9, -6.5, -1.5);
+                        disc(31, -8, -6);
+                        break;
+                    }
                     disc(12.5, -2, 0);
                     disc(17.5, -6.5, -1.5);
                     disc(13.5, -8, -6);
                 }
                 case GEORGIAN_FLUSH -> {
+                    if (large) {
+                        disc(33.5, -6, 0);
+                        disc(30, -9, -6);
+                        disc(24, -12, -9);
+                        disc(10, -13.5, -12);
+                        disc(2.5, -16.75, -13.5);
+                        break;
+                    }
                     disc(16.75, -6, 0);
                     disc(15, -9, -6);
                     disc(12, -12, -9);
@@ -328,7 +405,10 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                         stays(2, 0, 15, 32, rise - 2.75, body ? -41.5 : -64);
                         if (body) for (int x : new int[]{-32, 32}) box(x, 0, 1, -44, -41.5, 1);
                     }
-                    if (body) part(56, -51, -43, -4, 4);
+                    if (body && large) {
+                        for (int x : new int[]{-32, 32}) box(x, 0, 1, -44, -42, 12);
+                        for (int z : new int[]{-12, 12}) box(0, z, 56, -51, -43, 4);
+                    } else if (body) part(56, -51, -43, -4, 4);
                 }
                 case GEORGIAN_PENDANT -> {
                     if (canopy) {
@@ -340,6 +420,16 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                     }
                     if (!body) {
                         part(1.75, -64, canopy ? rise - 8 : 0, -1.75, 1.75);
+                        break;
+                    }
+                    if (large) {
+                        stays(3, .34, 4.5, 56.5, rise - 1, -39);
+                        disc(57.5, -45, -38);
+                        disc(51, -49, -45);
+                        disc(42, -52, -49);
+                        disc(30, -55, -52);
+                        disc(15, -57, -55);
+                        disc(3.25, -60.5, -57);
                         break;
                     }
                     stays(3, .34, 4.5, 28, rise - 1, -39);
@@ -357,8 +447,8 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                         part(1.75, -64, canopy ? rise - 10.25 : 0, -1.75, 1.75);
                         break;
                     }
-                    double radius = large ? 41 : 31.92;
-                    int count = large ? 12 : 8;
+                    double radius = large ? 63.84 : 31.92;
+                    int count = large ? 16 : 8;
                     stays(3, Math.PI / 2 - .151, 2, radius, rise - 7, -53);
                     for (int i = 0; i < 3; i++) {
                         double angle = i * 2 * Math.PI / 3 + .151;
@@ -424,7 +514,7 @@ public class PictureLightBlock extends HorizontalFacingBlock {
 
     @Override
     protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-        builder.add(FACING, LIT);
+        builder.add(FACING, LIT, SIZE);
     }
 
     @Override
@@ -509,7 +599,13 @@ public class PictureLightBlock extends HorizontalFacingBlock {
 
     public static double sourceDepth(BlockState state) {
         var fixture = ((PictureLightBlock) state.getBlock()).fixture();
-        return (large(state) && fixture == LightFixture.GOTHIC_WALL ? 20 : fixture.sourceDepth) / 64 + extension(state);
+        double depth = !large(state) ? fixture.sourceDepth : switch (fixture) {
+            case GOTHIC_WALL -> 20;
+            case GEORGIAN_WALL -> 2 * fixture.sourceDepth;
+            case GEORGIAN_DESK -> 32 + 1.5 * (fixture.sourceDepth - 32);
+            default -> fixture.sourceDepth;
+        };
+        return depth / 64 + extension(state);
     }
 
     /** Absolute centre of the light aperture or candle flame. */
@@ -517,15 +613,27 @@ public class PictureLightBlock extends HorizontalFacingBlock {
         var fixture = ((PictureLightBlock) state.getBlock()).fixture();
         double drop = fixture.mount == LightFixture.Mount.DESK ? deskDrop64(world, pos) / 64.0 : 0;
         double height = fixture.sourceY;
-        if (fixture.mount == LightFixture.Mount.CEILING && !fixture.pendant() && recessed(world, pos)) {
+        if (fixture.mount == LightFixture.Mount.CEILING && !fixture.pendant() && !large(state) && recessed(world, pos)) {
             height += 64 * CofferedCeilingBlock.RECESS;
         }
-        if (large(state)) {
-            if (fixture == LightFixture.GOTHIC_WALL) height = 58;
-            if (fixture == LightFixture.GOTHIC_DESK) height = 38.5;
-        }
+        if (large(state)) height = switch (fixture) {
+            case GOTHIC_WALL -> 58;
+            case GOTHIC_DESK -> 38.5;
+            case GEORGIAN_DESK, GOTHIC_TABLE -> height * 1.4;
+            case GEORGIAN_WALL -> fixture.mountY + 2 * (height - fixture.mountY);
+            case MODERN_TABLE -> height + 8;
+            case MODERN_DESK -> height + 14;
+            default -> height;
+        };
         return Vec3d.ofBottomCenter(pos).add(0, height / 64 - drop, 0)
                 .offset(state.get(FACING), sourceDepth(state) - .5 - inset(world, pos, state));
+    }
+
+    // Lighting can run while neighbouring chunks are still loading. The outline
+    // depends on nearby blocks, but none of its variants fills the entire cube.
+    @Override
+    public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
+        return state.getFluidState().isEmpty();
     }
 
     @Override
@@ -540,18 +648,27 @@ public class PictureLightBlock extends HorizontalFacingBlock {
         if (fixture.mount == LightFixture.Mount.CEILING && recessed(world, pos)) {
             index += fixture.pendant() ? PARTS : 1;
         }
-        boolean alternate = large(state) || extension(state) > 0 || state.contains(SHADE) && state.get(SHADE) == Shade.ROUND;
-        return (alternate ? alternateOutlines : outlines)[front.getHorizontal()][index];
+        boolean alternate = extension(state) > 0 || state.contains(SHADE) && state.get(SHADE) == Shade.ROUND;
+        var shapes = large(state) ? (alternate ? largeAlternateOutlines : largeOutlines)
+                : (alternate ? alternateOutlines : outlines);
+        return shapes[front.getHorizontal()][index];
     }
 
     /** Owner minus ray cell for horizontal projections. */
     public boolean projects(BlockState state, int dx, int dz) {
         var front = state.get(FACING);
-        if (wallMounted()) return dx == front.getOffsetX() && dz == front.getOffsetZ();
-        if (!fixture.pendant() || Math.abs(dx) + Math.abs(dz) != 1) return false;
-        var shape = (large(state) ? alternateOutlines : outlines)[front.getHorizontal()][state.get(CeilingLightBlock.PART).ordinal()];
-        var axis = dx == 0 ? Direction.Axis.Z : Direction.Axis.X;
-        return dx + dz > 0 ? shape.getMin(axis) < 0 : shape.getMax(axis) > 1;
+        // Wide roses and bowls can cross a diagonal. Recessed shades
+        // also project backwards into the supporting panel's cell.
+        if (wallMounted() && dx * front.getOffsetX() + dz * front.getOffsetZ() == 1) {
+            return dx == front.getOffsetX() && dz == front.getOffsetZ() || large(state) && fixture.picture();
+        }
+        int role = fixture.pendant() ? state.get(CeilingLightBlock.PART).ordinal() : 0;
+        var shape = (large(state) ? largeOutlines : outlines)[front.getHorizontal()][role];
+        return crosses(shape, Direction.Axis.X, dx) && crosses(shape, Direction.Axis.Z, dz);
+    }
+
+    private static boolean crosses(VoxelShape shape, Direction.Axis axis, int delta) {
+        return delta == 0 || (delta > 0 ? shape.getMin(axis) < 0 : shape.getMax(axis) > 1);
     }
 
     @Override

@@ -236,7 +236,7 @@ public final class ChairBlock extends HorizontalFacingBlock {
                 context.canReplaceExisting() ? Direction.UP : context.getSide());
         var front = lower.get(FACING);
         var desk = world.getBlockState(context.getBlockPos().offset(front));
-        if (facesDresser(desk, front) && lateral(world, context.getBlockPos(), lower) == 0) return null;
+        if (facesDresser(desk, front) && !canTuck(world, context.getBlockPos(), lower)) return null;
         return BedroomItem.canExtend(context, above, lower.with(HALF, UPPER)) ? lower : null;
     }
 
@@ -268,7 +268,7 @@ public final class ChairBlock extends HorizontalFacingBlock {
                 && !neighbor.isAir() && world != null) {
             var seat = half == LOWER ? pos : pos.down();
             var table = world.getBlockState(seat.offset(front));
-            if (facesDresser(table, front) && side == DressingTableBlock.towardsCentre(table)) {
+            if (facesDresser(table, front) && side == towardsCentre(world, seat, front, table)) {
                 return state.with(TUCKED, false);
             }
         }
@@ -281,6 +281,16 @@ public final class ChairBlock extends HorizontalFacingBlock {
         return table.getBlock() instanceof DressingTableBlock && table.get(FACING) == front.getOpposite();
     }
 
+    // Only ends share their knee opening with an adjacent cell. Single
+    // consoles and all interior bays have a clear, centred opening.
+    private static Direction towardsCentre(BlockView world, BlockPos seat, Direction front, BlockState table) {
+        return switch (BedroomFurniture.run(world, seat.offset(front), table)) {
+            case LEFT -> front.rotateYClockwise();
+            case RIGHT -> front.rotateYCounterclockwise();
+            default -> null;
+        };
+    }
+
     /** Half a block to the chair's right (+) or left (-) centres it over the knee opening.
      * Both the mesh and collision use the same position even with the seat pulled out. */
     public static float lateral(BlockView world, BlockPos pos, BlockState state) {
@@ -289,7 +299,8 @@ public final class ChairBlock extends HorizontalFacingBlock {
         var seat = state.get(HALF) == LOWER ? pos : pos.down();
         var table = world.getBlockState(seat.offset(front));
         if (!facesDresser(table, front)) return 0;
-        var side = DressingTableBlock.towardsCentre(table);
+        var side = towardsCentre(world, seat, front, table);
+        if (side == null) return 0;
         var next = seat.offset(side);
         if (!world.getBlockState(next).isAir() || !world.getBlockState(next.up()).isAir()) return 0;
         return side == front.rotateYClockwise() ? .5f : -.5f;
@@ -299,7 +310,10 @@ public final class ChairBlock extends HorizontalFacingBlock {
         Direction front = state.get(FACING);
         BlockPos table = (state.get(HALF) == LOWER ? pos : pos.down()).offset(front);
         var support = world.getBlockState(table);
-        if (facesDresser(support, front)) return lateral(world, pos, state) != 0;
+        if (facesDresser(support, front)) {
+            return towardsCentre(world, table.offset(front.getOpposite()), front, support) == null
+                    || lateral(world, pos, state) != 0;
+        }
         if (!TableBlock.isFull(support)) return false;
         // The Thronos stops short of the table edge. The other chairs share
         // the table's corners with any seats tucked in from either side.
@@ -375,6 +389,11 @@ public final class ChairBlock extends HorizontalFacingBlock {
     @Override
     public BlockState mirror(BlockState state, BlockMirror mirror) {
         return rotate(state, mirror.getRotation(state.get(FACING)));
+    }
+
+    @Override
+    public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
+        return state.getFluidState().isEmpty();
     }
 
     @Override

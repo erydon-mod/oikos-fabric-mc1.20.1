@@ -1,5 +1,6 @@
 """Rebuild the small Oikos resource set from the authored shelves and materials."""
 import json
+import catalogue
 from pathlib import Path
 
 from alum_tawed import collection as alum_tawed
@@ -293,6 +294,27 @@ def chair_parts(design, half=None, tucked=False):
     return boards
 
 
+def register_joinery():
+    ids = []
+    faces = {side: {"texture": "#wood"} for side in (*DIRECTIONS, "up", "down")}
+    for wood in WOODS:
+        for part in ["blinds"] + [style+"_"+form for style in PANEL_STYLES for form in ("arch","alcove","surround")]:
+            name = wood + "_" + part
+            depth = 12 if part.endswith("surround") else 64
+            geometry = ([box(0, y, 55, 64, 4, 8, faces) for y in range(2, 64, 8)]
+                        if part == "blinds" else
+                        [box(0, 55, 64-depth, 64, 9, depth, faces),
+                         *(box(x, 0, 64-depth, 7, 55, depth, faces) for x in (0,57))])
+            if part.endswith("alcove"):
+                geometry.append(box(7, 0, 60, 50, 55, 4, faces))
+            model("block/"+name, "minecraft:block/block", {"wood": f"oikos:block/{wood}/0", "particle":"#wood"}, geometry)
+            write(ASSETS/f"models/item/{name}.json", {"parent":"oikos:block/"+name,
+                  "display":{"gui":{"rotation":[15,205,0],"scale":[.75]*3}}})
+            ids.append(register(name, {f"facing={side}":{"model":"oikos:block/"+name,"y":i*90}
+                                       for i, side in enumerate(DIRECTIONS)}))
+    return ids
+
+
 def register_bedroom():
     for name, maps in bedroom.finishes():
         art("bedroom", name, maps)
@@ -433,6 +455,9 @@ def register_picture_light():
     lights = [register(name, variants)]
     for material, maps in light_materials():
         art("lights", material, maps)
+    from lights.collection import animation_metadata
+    for sprite, meta in animation_metadata():
+        write(ASSETS / "textures/block/lights" / (sprite + ".png.mcmeta"), meta)
     for name, (style, kind) in LIGHTS.items():
         if name == "georgian_picture_light":
             continue
@@ -477,6 +502,7 @@ def style_tags(inlaid):
         profiles.setdefault(style, []).append(f"{design}_chair")
     for style in TABLE_STYLES:
         profiles.setdefault(style, []).append(f"{style}_table")
+        profiles[style].extend(f"{style}_{form}" for form in ("arch","alcove","surround"))
         profiles[style].extend(f"{style}_{piece}" for piece in bedroom.PIECES)
     for style, members in profiles.items():
         ids = [f"oikos:{wood}_{profile}" for profile in members for wood in WOODS]
@@ -521,6 +547,7 @@ def generate():
     chairs = register_chairs()
     tables = register_tables()
     suites = register_bedroom()
+    joinery = register_joinery()
     trim = register_trim("coffered_ceiling") + register_trim("cornice")
     flooring = ("oak_herringbone", "walnut_herringbone", "basketweave", "oak_floorboards", "walnut_floorboards")
     floor_states = {}
@@ -534,9 +561,10 @@ def generate():
         write(ROOT / f"data/oikos/tags/{kind}/inlaid_flooring.json", {"replace": False, "values": bordered})
     register_picture_light()
     style_tags(inlaid)
-    write(ROOT / "data/minecraft/tags/blocks/mineable/axe.json",
-          {"replace": False, "values": ids + doors + cabinets + panels + chairs + tables + suites + polished + trim + parquet
-           + bordered})
+    timber = ids + doors + cabinets + panels + chairs + tables + suites + polished + trim + parquet + bordered + joinery
+    write(ROOT / "data/minecraft/tags/blocks/mineable/axe.json", {"replace": False, "values": timber})
+    lights = ["oikos:"+name for name in LIGHTS] + [f"oikos:{s}_light_switch" for s in PANEL_STYLES]
+    catalogue.generate(ROOT, write, timber + lights)
     for tag in ("oikos/tags/blocks/bookshelves",
                 "oikos/tags/items/bookshelves"):
         write(ROOT / "data" / (tag+".json"), {"replace": False, "values": ids + doors})

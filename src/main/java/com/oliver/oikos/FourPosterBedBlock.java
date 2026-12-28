@@ -8,20 +8,19 @@ import net.minecraft.block.Blocks;
 import net.minecraft.block.ShapeContext;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.block.enums.BedPart;
-import net.minecraft.block.enums.ChestType;
 import net.minecraft.block.piston.PistonBehavior;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.state.StateManager;
 import net.minecraft.state.property.EnumProperty;
 import net.minecraft.state.property.IntProperty;
-import net.minecraft.state.property.Properties;
 import net.minecraft.util.ActionResult;
-import net.minecraft.util.BlockMirror;
 import net.minecraft.util.DyeColor;
 import net.minecraft.util.Hand;
+import net.minecraft.util.StringIdentifiable;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
@@ -37,24 +36,32 @@ import java.util.function.BiPredicate;
 
 import static net.minecraft.block.enums.BedPart.FOOT;
 import static net.minecraft.block.enums.BedPart.HEAD;
-import static net.minecraft.block.enums.ChestType.LEFT;
-import static net.minecraft.block.enums.ChestType.RIGHT;
-import static net.minecraft.block.enums.ChestType.SINGLE;
+import static com.oliver.oikos.BedroomFurniture.matches;
 
-/** One two-by-three vertical slice per sleeping place. Paired beds share only their frame. */
+/** One two-by-three vertical slice per sleeping place. The frame is shared at any width. */
 public final class FourPosterBedBlock extends BedBlock implements BedroomFurniture {
     public static final IntProperty SECTION = IntProperty.of("section", 0, 2);
-    public static final EnumProperty<ChestType> TYPE = Properties.CHEST_TYPE;
+    public enum Bedding implements StringIdentifiable {
+        SAGE, BLUE, WINE, IVORY, DUCK_EGG, CHARCOAL, BLUSH, OCHRE;
+
+        public String asString() { return name().toLowerCase(java.util.Locale.ROOT); }
+    }
+
+    public static final EnumProperty<Bedding> BEDDING = EnumProperty.of("bedding", Bedding.class);
     private static final Map<String, VoxelShape[][][][]> PROFILES = new ConcurrentHashMap<>();
     private final String wood, style;
     private final VoxelShape[][][][] shapes;
 
     public FourPosterBedBlock(Settings settings, String wood, String style) {
-        super(DyeColor.WHITE, settings.nonOpaque().suffocates((state, world, pos) -> false)
+        super(DyeColor.WHITE, settings.nonOpaque().dynamicBounds().suffocates((state, world, pos) -> false)
                 .pistonBehavior(PistonBehavior.DESTROY));
         this.wood = wood;
         this.style = style;
-        setDefaultState(getDefaultState().with(SECTION, 0).with(TYPE, SINGLE));
+        setDefaultState(getDefaultState().with(SECTION, 0).with(BEDDING, switch (style) {
+            case "modern" -> Bedding.SAGE;
+            case "georgian" -> Bedding.BLUE;
+            default -> Bedding.WINE;
+        }));
         shapes = PROFILES.computeIfAbsent(style, FourPosterBedBlock::profiles);
     }
 
@@ -65,7 +72,7 @@ public final class FourPosterBedBlock extends BedBlock implements BedroomFurnitu
     @Override
     protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
         super.appendProperties(builder);
-        builder.add(SECTION, TYPE);
+        builder.add(SECTION, BEDDING);
     }
 
     // BedBlock supplies vanilla sleep, waking, respawn and dimension checks. Its
@@ -82,13 +89,13 @@ public final class FourPosterBedBlock extends BedBlock implements BedroomFurnitu
     }
 
     private static VoxelShape[][][][] profiles(String style) {
-        var shapes = new VoxelShape[3][2][3][4];
-        for (var type : ChestType.values()) for (var part : BedPart.values()) {
-            int centre = type == SINGLE ? 0 : type == LEFT ? -32 : 32;
+        var shapes = new VoxelShape[Run.values().length][2][3][4];
+        for (var run : Run.values()) for (var part : BedPart.values()) {
+            int centre = run == Run.LEFT ? -64 : run == Run.RIGHT ? 64 : 0;
             for (int level = 0; level < 3; level++) for (var facing : Direction.Type.HORIZONTAL) {
                 var shape = new BedroomShape(facing.getOpposite(), centre, level * 64, part == HEAD ? -32 : 32);
-                addFrame(shape, style, type == SINGLE ? 32 : 64);
-                shapes[type.ordinal()][part.ordinal()][level][facing.getHorizontal()] = shape.build();
+                addFrame(shape, style, run == Run.SINGLE ? 32 : 96);
+                shapes[run.ordinal()][part.ordinal()][level][facing.getHorizontal()] = shape.build();
             }
         }
         return shapes;
@@ -120,8 +127,13 @@ public final class FourPosterBedBlock extends BedBlock implements BedroomFurnitu
     }
 
     @Override
+    public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
+        return state.getFluidState().isEmpty();
+    }
+
+    @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return shapes[state.get(TYPE).ordinal()][state.get(PART).ordinal()]
+        return shapes[BedroomFurniture.run(world, pos, state).ordinal()][state.get(PART).ordinal()]
                 [state.get(SECTION)][state.get(FACING).getHorizontal()];
     }
 
@@ -129,7 +141,7 @@ public final class FourPosterBedBlock extends BedBlock implements BedroomFurnitu
     @Nullable
     public BlockState getPlacementState(ItemPlacementContext context) {
         var state = placement(context.getWorld(), context.getBlockPos(), context.getHorizontalPlayerFacing(),
-                context.canReplaceExisting() ? Direction.UP : context.getSide());
+                context.getSide());
         return extensions(context.getBlockPos(), state,
                 (at, piece) -> BedroomItem.canExtend(context, at, piece)) ? state : null;
     }
@@ -149,9 +161,7 @@ public final class FourPosterBedBlock extends BedBlock implements BedroomFurnitu
         var first = side == right ? right.getOpposite() : right;
         for (var toward : new Direction[]{first, first.getOpposite()}) {
             var neighbor = world.getBlockState(pos.offset(toward));
-            if (aligned(state, neighbor) && neighbor.get(TYPE) == SINGLE) {
-                return state.with(TYPE, toward == right ? LEFT : RIGHT);
-            }
+            if (matches(state, neighbor)) return state.with(BEDDING, neighbor.get(BEDDING));
         }
         return state;
     }
@@ -173,9 +183,29 @@ public final class FourPosterBedBlock extends BedBlock implements BedroomFurnitu
         // assumes the clicked end was the foot and would add a spurious head.
     }
 
-    private static boolean aligned(BlockState state, BlockState neighbor) {
-        return neighbor.isOf(state.getBlock()) && state.get(FACING) == neighbor.get(FACING)
-                && state.get(PART) == neighbor.get(PART) && state.get(SECTION).equals(neighbor.get(SECTION));
+    @Override
+    public void onBlockAdded(BlockState state, World world, BlockPos pos, BlockState oldState, boolean notify) {
+        super.onBlockAdded(state, world, pos, oldState, notify);
+        if (!world.isClient && oldState.isOf(this) && oldState.get(BEDDING) != state.get(BEDDING)) {
+            dress(world, pos, state);
+        }
+    }
+
+    // Debug stick edits suppress neighbour updates. Only edit the other five
+    // cells in this sleeping place and preserve any occupied mattress.
+    static void dress(WorldAccess world, BlockPos pos, BlockState state) {
+        var base = pos.down(state.get(SECTION));
+        var root = state.with(SECTION, 0);
+        BiPredicate<BlockPos, BlockState> apply = (at, piece) -> {
+            var current = world.getBlockState(at);
+            if (matches(piece, current) && current.get(BEDDING) != piece.get(BEDDING)) {
+                world.setBlockState(at, current.with(BEDDING, piece.get(BEDDING)),
+                        Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
+            }
+            return true;
+        };
+        apply.test(base, root);
+        extensions(base, root, apply);
     }
 
     @Override
@@ -183,29 +213,26 @@ public final class FourPosterBedBlock extends BedBlock implements BedroomFurnitu
                                                 WorldAccess world, BlockPos pos, BlockPos neighborPos) {
         if (side.getAxis().isVertical()) {
             int level = state.get(SECTION) + side.getOffsetY();
-            return level < 0 || level > 2 || aligned(state.with(SECTION, level), neighbor)
+            return level < 0 || level > 2 || matches(state.with(SECTION, level), neighbor)
                     ? state : Blocks.AIR.getDefaultState();
         }
         if (side == getOppositePartDirection(state)) {
-            if (!aligned(state.cycle(PART), neighbor)) return Blocks.AIR.getDefaultState();
+            if (!matches(state.cycle(PART), neighbor)) return Blocks.AIR.getDefaultState();
             // Only the mattress carries occupancy, independently for each sleeping place.
             return state.get(SECTION) == 0 ? state.with(OCCUPIED, neighbor.get(OCCUPIED)) : state;
         }
-        if (side.getAxis() == state.get(FACING).getAxis()) return state;
-        var ownSide = side == state.get(FACING).rotateYClockwise() ? LEFT : RIGHT;
-        if (aligned(state, neighbor) && neighbor.get(TYPE) == ownSide.getOpposite()) {
-            return state.get(TYPE) == SINGLE ? state.with(TYPE, ownSide) : state;
-        }
-        return state.get(TYPE) == ownSide ? state.with(TYPE, SINGLE) : state;
+        return state;
     }
 
     @Override
     public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
                               Hand hand, BlockHitResult hit) {
-        if (player.getStackInHand(hand).isOf(asItem())) return ActionResult.PASS;
+        if (player.getStackInHand(hand).isOf(asItem()) || player.getStackInHand(hand).isOf(Items.DEBUG_STICK)) {
+            return ActionResult.PASS;
+        }
         var base = pos.down(state.get(SECTION));
         var mattress = world.getBlockState(base);
-        if (!aligned(state.with(SECTION, 0), mattress)) return ActionResult.PASS;
+        if (!matches(state.with(SECTION, 0), mattress)) return ActionResult.PASS;
         return super.onUse(mattress, world, base, player, hand, hit);
     }
 
@@ -216,15 +243,10 @@ public final class FourPosterBedBlock extends BedBlock implements BedroomFurnitu
         if (!world.isClient && player.isCreative() && state.get(SECTION) > 0) {
             var head = pos.down(state.get(SECTION));
             if (state.get(PART) == FOOT) head = head.offset(state.get(FACING));
-            if (aligned(state.with(SECTION, 0).with(PART, HEAD), world.getBlockState(head))) {
+            if (matches(state.with(SECTION, 0).with(PART, HEAD), world.getBlockState(head))) {
                 world.setBlockState(head, Blocks.AIR.getDefaultState(), Block.NOTIFY_ALL | Block.SKIP_DROPS);
             }
         }
         super.onBreak(world, pos, state, player);
-    }
-
-    @Override
-    public BlockState mirror(BlockState state, BlockMirror mirror) {
-        return mirror == BlockMirror.NONE ? state : super.mirror(state, mirror).with(TYPE, state.get(TYPE).getOpposite());
     }
 }

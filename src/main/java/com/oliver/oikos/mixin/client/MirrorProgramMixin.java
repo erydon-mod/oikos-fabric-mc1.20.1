@@ -20,4 +20,13 @@ abstract class MirrorProgramMixin {
                                 @Local(argsOnly = true, ordinal = 5) String fragment) {
         return MirrorShader.adaptVertex(name, vertex, fragment);
     }
+
+    @ModifyVariable(method = "<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
+            + "Ljava/lang/String;Ljava/lang/String;Lnet/irisshaders/iris/shaderpack/programs/ProgramSet;"
+            + "Lnet/irisshaders/iris/shaderpack/properties/ShaderProperties;Lnet/irisshaders/iris/gl/blending/BlendModeOverride;)V",
+            at = @At(value = "INVOKE", target = "Ljava/lang/Object;<init>()V", shift = At.Shift.AFTER),
+            argsOnly = true, ordinal = 5, require = 0, remap = false)
+    private String oikos$room(String fragment, @Local(argsOnly = true, ordinal = 0) String name) {
+        return MirrorShader.adaptFragment(name, fragment);
+    }
 }

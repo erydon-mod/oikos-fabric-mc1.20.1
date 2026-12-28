@@ -57,6 +57,11 @@ public final class MirrorBlock extends HorizontalFacingBlock implements BedroomF
     }
 
     @Override
+    public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
+        return state.getFluidState().isEmpty();
+    }
+
+    @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
         var front = state.get(FACING);
         int inset = world == null ? 0 : PanellingBlock.insetEighths(world, pos, front);

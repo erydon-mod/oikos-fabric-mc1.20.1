@@ -11,16 +11,7 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "oikos:oak_georgian_dressing_table",
-          "conditions": [
-            {
-              "condition": "minecraft:block_state_property",
-              "block": "oikos:oak_georgian_dressing_table",
-              "properties": {
-                "hinge": "left"
-              }
-            }
-          ]
+          "name": "oikos:oak_georgian_dressing_table"
         }
       ]
     }

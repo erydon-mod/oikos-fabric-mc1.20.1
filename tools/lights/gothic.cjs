@@ -121,6 +121,7 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
       Y,
       u
     );
+    const first = faces.length;
     // A faceted teardrop bends slightly at its tip. The inner light rises
     // just proud of the foot of the flame and goes out with it.
     turn(
@@ -152,6 +153,8 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
       Y,
       u
     );
+    // Keep both surfaces of a taper on the same irregular animation.
+    for (let i = first; i < faces.length; ++i) faces[i].phase = Math.floor(seed) & 3;
   }
   // C is the bottom of the visible taper, where it enters the ferrule.
   function taper(c, h, r, id, simple = false) {
@@ -308,7 +311,7 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
     mount();
     for (let s of [-1, 1]) {
       // Spread the arms without stretching the cups, wax or scroll section.
-      const dir = large ? [s * 18 / 17.35, 0, 16.55 / 17.35] : unit([s * 11.2, 0, 13.4]),
+      const dir = large ? [s * 26 / 17.35, 0, 16.55 / 17.35] : unit([s * 11.2, 0, 13.4]),
         a = [0, 0, 1.45];
       const at = span(a, dir, Y);
       // Reverse volute and folded foot brace. Both meet the iron wall spine.
@@ -539,7 +542,7 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
       return;
     }
     // Larger wheels use the same single central suspension and three stays.
-    const extra = large ? 9.08 : 0, count = large ? 12 : 8;
+    const extra = large ? 31.92 : 0, count = large ? 16 : 8;
     turn(
       O,
       [
@@ -554,7 +557,7 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
         [-57.17, extra + 31.32],
       ],
       I,
-      large ? 48 : 40,
+      large ? 64 : 40,
       0
     );
     for (let j = 0; j < 3; j++) {
@@ -580,7 +583,7 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
       );
     }
     for (let i = 0; i < count; i++) {
-      const v = radial(((i + 0.5) * T) / 8 + 0.151),
+      const v = radial(((i + 0.5) * T) / count + 0.151),
         at = span(O, v, Y);
       const c = at(extra + 31.92, -49.94);
       pan(c, 1.04, i, true);

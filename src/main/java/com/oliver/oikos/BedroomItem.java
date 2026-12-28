@@ -8,6 +8,7 @@ import net.minecraft.item.Item;
 import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.WorldAccess;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.LinkedHashMap;
 import java.util.function.BiPredicate;
@@ -29,6 +30,21 @@ public final class BedroomItem extends BlockItem {
                 && world.canPlace(state, pos, player == null ? ShapeContext.absent() : ShapeContext.of(player));
     }
 
+    // A click on a post or the tester widens the bed at mattress level.
+    @Override
+    @Nullable
+    public ItemPlacementContext getPlacementContext(ItemPlacementContext context) {
+        var side = context.getSide();
+        if (context.canReplaceExisting() || !side.getAxis().isHorizontal()) return context;
+        var target = context.getBlockPos();
+        var hit = context.getWorld().getBlockState(target.offset(side.getOpposite()));
+        if (!hit.isOf(getBlock()) || hit.get(FourPosterBedBlock.FACING).getAxis() == side.getAxis()) return context;
+        int level = hit.get(FourPosterBedBlock.SECTION);
+        if (level == 0) return context;
+        var adjusted = ItemPlacementContext.offset(context, target.down(level), side);
+        return adjusted.canReplaceExisting() ? adjusted : null;
+    }
+
     @Override
     protected boolean place(ItemPlacementContext context, BlockState state) {
         return assemble(context.getWorld(), context.getBlockPos(), state);
@@ -43,10 +59,7 @@ public final class BedroomItem extends BlockItem {
             return true;
         };
         if (!write.test(pos, state)) return false;
-        boolean complete = state.getBlock() instanceof FourPosterBedBlock
-                ? FourPosterBedBlock.extensions(pos, state, write)
-                : write.test(pos.offset(DressingTableBlock.towardsCentre(state)), state.cycle(DressingTableBlock.HALF));
-        if (!complete) {
+        if (!FourPosterBedBlock.extensions(pos, state, write)) {
             before.forEach((at, old) -> world.setBlockState(at, old, STAGE));
             return false;
         }

@@ -79,7 +79,7 @@ class CofferedCeilingTest {
     }
 
     @Test
-    void fittingsSeatOnTheDeckWithoutWoodenConnectors() {
+    void fittingsSeatOnTheDeckOrBridgeTheRimWithoutWoodenConnectors() {
         var air = Blocks.AIR.getDefaultState();
         for (var block : Oikos.COFFERS) {
             var ceiling = block.getDefaultState();
@@ -96,7 +96,8 @@ class CofferedCeilingTest {
                     var original = state.getOutlineShape(flat, LAMP);
                     var fitting = state.getOutlineShape(room, LAMP);
                     boolean attached = !state.contains(PART) || state.get(PART) == Part.SINGLE || state.get(PART) == Part.TOP;
-                    double rise = fixture.pendant() ? 0 : 3/16.;
+                    boolean bridge = !fixture.pendant() && PictureLightBlock.large(state);
+                    double rise = fixture.pendant() || bridge ? 0 : 3/16.;
                     assertEquals(original.getMin(Y) + rise, fitting.getMin(Y), 1e-8);
                     assertEquals(PictureLightBlock.source(flat, LAMP, state).y + rise,
                             PictureLightBlock.source(room, LAMP, state).y, 1e-8);
@@ -105,7 +106,7 @@ class CofferedCeilingTest {
                         continue;
                     }
                     assertEquals(1, original.getMax(Y));
-                    assertEquals(1 + 3/16., fitting.getMax(Y));
+                    assertEquals(bridge ? 1 : 1 + 3/16., fitting.getMax(Y));
                     var raised = fitting.offset(0, -1, 0);
                     assertFalse(VoxelShapes.matchesAnywhere(empty, raised, AND), state::toString);
                     assertTrue(VoxelShapes.matchesAnywhere(empty, raised.offset(0, 1/1024., 0), AND), state::toString);

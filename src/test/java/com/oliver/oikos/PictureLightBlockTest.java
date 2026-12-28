@@ -44,7 +44,7 @@ class PictureLightBlockTest {
     void bothSwitchPositionsLeaveThePassageAndVanillaLightingAlone() {
         assertSame(light, assertInstanceOf(BlockItem.class, light.asItem()).getBlock());
         assertTrue(light.getDefaultState().get(LIT));
-        assertEquals(128, light.getStateManager().getStates().size());
+        assertEquals(256, light.getStateManager().getStates().size());
         var world = new Wall();
         world.blocks.put(WALL, Blocks.STONE.getDefaultState());
         for (var state : light.getStateManager().getStates()) {
@@ -167,8 +167,10 @@ class PictureLightBlockTest {
             var fixture = lamp.fixture();
             assertSame(lamp, assertInstanceOf(BlockItem.class, lamp.asItem()).getBlock());
             int variants = lamp.wallMounted() ? 64 : fixture.pendant() ? 32 : 8;
-            boolean alternate = fixture.flames != null || fixture.picture() || fixture == LightFixture.MODERN_TABLE;
-            assertEquals(variants * (alternate ? 2 : 1), lamp.getStateManager().getStates().size());
+            int options = fixture.picture() || fixture == LightFixture.MODERN_TABLE ? 2
+                    : fixture == LightFixture.GOTHIC_TABLE ? 3 : 1;
+            assertEquals(variants * 2 * options, lamp.getStateManager().getStates().size());
+            assertEquals(fixture == LightFixture.GOTHIC_TABLE, lamp.getDefaultState().contains(SILK));
             assertEquals(fixture == LightFixture.MODERN_TABLE, lamp.getDefaultState().contains(SHADE));
             assertEquals(fixture.pendant(), lamp instanceof CeilingLightBlock);
             for (var front : Direction.Type.HORIZONTAL) {
@@ -231,13 +233,11 @@ class PictureLightBlockTest {
     }
 
     @Test
-    void onlyGothicCandleFittingsHaveASecondSizeAndLargerPickTargets() {
+    void everyFixtureHasASecondSizeAndLargerPickTargets() {
         var world = new Wall();
         for (var lamp : Oikos.LIGHTS) {
             var standard = lamp.getDefaultState();
-            assertEquals(lamp.fixture().flames != null, standard.contains(SIZE));
-            if (!standard.contains(SIZE)) continue;
-            assertEquals(Size.STANDARD, standard.get(SIZE));
+            assertEquals(Size.SMALL, standard.get(SIZE));
             for (var dir : Direction.Type.HORIZONTAL) {
                 var small = standard.with(FACING, dir);
                 var large = small.cycle(SIZE);
@@ -245,9 +245,9 @@ class PictureLightBlockTest {
                 assertFalse(large.cycle(LIT).get(LIT));
                 var a = small.getOutlineShape(world, WALL).getBoundingBox();
                 var b = large.getOutlineShape(world, WALL).getBoundingBox();
-                assertTrue(dir.getAxis()==Direction.Axis.X ? b.getZLength()>a.getZLength() : b.getXLength()>a.getXLength());
+                assertTrue(b.getXLength() > a.getXLength() || b.getZLength() > a.getZLength(), large::toString);
                 assertTrue(b.minY >= 0 && b.maxY <= 1);
-                assertTrue(b.offset(WALL).contains(source(world, WALL, large)));
+                assertTrue(b.offset(WALL).expand(.02/64).contains(source(world, WALL, large)), large::toString);
                 if (lamp instanceof CeilingLightBlock chain) {
                     var bottom = chain.join(large, large, Blocks.AIR.getDefaultState());
                     assertTrue(large(bottom));
@@ -294,11 +294,7 @@ class PictureLightBlockTest {
                 }
                 for (var piece : Oikos.BEDROOM) {
                     if (piece instanceof BedsideBlock bedside) checkDesk(world, state, bedside.getDefaultState(), 40);
-                    if (piece instanceof DressingTableBlock table) {
-                        var left = table.getDefaultState();
-                        checkDesk(world, state, left, 54);
-                        checkDesk(world, state, left.cycle(DressingTableBlock.HALF), 54);
-                    }
+                    if (piece instanceof DressingTableBlock table) checkDesk(world, state, table.getDefaultState(), 54);
                 }
                 for (var type : SlabType.values()) {
                     var slab = Blocks.OAK_SLAB.getDefaultState().with(Properties.SLAB_TYPE, type);

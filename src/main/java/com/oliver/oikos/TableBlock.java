@@ -181,6 +181,11 @@ public final class TableBlock extends Block {
     }
 
     @Override
+    public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
+        return state.getFluidState().isEmpty();
+    }
+
+    @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
         return shapes[state.get(HEIGHT).ordinal()][layout(world, state, pos, connections(world, pos, state))];
     }

@@ -1,11 +1,16 @@
 'use strict';
 
 // Freestanding dressing tables. The silvered glass is a separate wall piece.
-// Every top is 54/64 m above the floor and fits inside a 2 × 1 block footprint.
-module.exports = function vanity(style,g) {
+// Every top is 54/64 m above the floor with a clear knee space.
+module.exports = function vanity(style,g,columns=1) {
   const {box,lathe,rod,face,panel,frame}=g;
   const W='wood', V='inlay', B='brass', S='shade';
   const signs=[-1,1];
+  const single=columns===1, half=columns*32;
+  // A single has slim outboard legs. Long tables gain deeper end banks
+  // and uninterrupted central work surfaces on the same mouldings.
+  const span=single?63.6:half*2-12;
+  const ends=single?[]:signs;
   const rectangle=(x,y,w,h)=>[
     [x-w/2,y-h/2],[x+w/2,y-h/2],[x+w/2,y+h/2],[x-w/2,y+h/2]
   ];
@@ -43,17 +48,18 @@ module.exports = function vanity(style,g) {
     // Breakfront dressing chest. The feet are centred under the end
     // stiles. A pair of smaller drawers flank the broad key drawer.
     for (const s of signs) for (const t of signs) {
-      const x=50*s,z=18*t;
-      lathe(W,x,z,[
+      const x=(single?29.5:half-14)*s,z=18*t;
+      const profile=[
         [0,1.6],[.47,2.05],[1.31,2.05],[2.35,1.44],
         [4.01,1.24],[19.73,1.91],[20.08,2.35],[20.78,2.35],
         [21.49,1.86],[25,1.66],[26.06,2.12],[27.03,2.55],
         [29.8,3.05],[30.87,2.78],[32.32,2.28],[33.21,2.97],[34.35,2.97]
-      ],10);
-      box(W,x,34.73,z,6.5,1.2,6.5);
+      ];
+      lathe(W,x,z,single?profile.map(([y,r])=>[y*1.36,r*.66]):profile,10);
+      if(!single)box(W,x,34.73,z,6.5,1.2,6.5);
     }
-    for (const s of signs) {
-      const x=s*43.5;
+    for (const s of ends) {
+      const x=s*(half-20.5);
       box(W,x,42.77,-1.2,22,15.67,42.5);
       box(W,x,35.58,0,22.8,1.75,44);
       box(W,x,36.76,0,22.5,.68,44.6);
@@ -61,59 +67,74 @@ module.exports = function vanity(style,g) {
       drawer(x,43.56,20.3,12.36,22.22);
       for (const sign of signs) compass(x+sign*6,43.53,2,22.29);
     }
-    // A shallow central drawer leaves a full metre between the side banks.
-    box(W,0,48.69,.04,65.1,4.32,44.5);
-    box(S,0,48.52,22.35,64.94,3.56,.5);
-    box(W,0,46.72,.4,65,.44,47.8);
-    drawer(0,48.56,64.3,3.18,24.02);
+    // Keep the drop handles clear of the join. Two short drawers over
+    // the outer bays flank one full-width shallow drawer per middle bay.
+    const clear=single?59.4:2*half-63;
+    box(W,0,48.69,.04,clear,4.32,44.5);
+    box(S,0,48.52,22.35,clear-.14,3.56,.5);
+    box(W,0,46.72,.4,clear,.44,47.8);
+    drawer(0,48.56,single?58.9:63.58,3.18,24.02);
     for (const sign of signs) compass(sign*24,48.58,1.04,24.08);
-    box(W,0,50.21,0,111,.88,46.95);
-    box(W,0,51.2,0,112.61,1.12,48.3);
-    box(W,0,51.99,0,114.22,.51,49.43);
-    box(W,0,53.1,0,116,1.8,51.5);
-    band(116,51.5,2.55,.42);
+    for (const sign of ends) drawer(sign*(half-48),48.56,31.58,3.18,24.02);
+    box(W,0,50.21,0,span-5,.88,46.95);
+    box(W,0,51.2,0,span-3.39,1.12,48.3);
+    box(W,0,51.99,0,span-1.78,.51,49.43);
+    box(W,0,53.1,0,span,1.8,51.5);
+    band(span,51.5,2.55,.42);
     return;
   }
 
   if (style==='modern') {
     // The two shallow pencil drawers share the straight lines, slim legs
     // and inset finger pulls of the bedside. Leave the full width open.
-    for (const x of [-51,51]) for (const z of [-18.75,18.75])
-      box(W,x,23,z,3.2,46,3.2);
-    box(W,0,48.92,-1.15,110,5.84,43.7);
-    box(W,0,46.1,21.83,110,.2,2.26);
-    box(S,0,48.92,20.8,107.6,5.84,.2);
-    for (const s of signs) {
-      box(W,54.4*s,48.92,21.83,1.2,5.84,2.26);
-      const x=26.88*s;
-      panel(W,[[x-26.65,46.3],[x+26.65,46.3],[x+26.65,51.52],[x+6.4,51.52],
-               [x+6.4,49.89],[x-6.4,49.89],[x-6.4,51.52],[x-26.65,51.52]],21.89,1.98);
+    const top=single?span:span-4, body=top-2;
+    for (const sign of signs) for (const z of [-18.75,18.75])
+      box(W,sign*(single?29.5:half-13),23,z,3.2,46,3.2);
+    box(W,0,48.92,-1.15,body,5.84,43.7);
+    box(W,0,46.1,21.83,body,.2,2.26);
+    box(S,0,48.92,20.8,body-2.4,5.84,.2);
+    for (const s of signs) box(W,(body/2-.6)*s,48.92,21.83,1.2,5.84,2.26);
+    for(let i=0;i<columns;i++){
+      const a=Math.max(i*64-half,-body/2+1.2)+.23,b=Math.min(i*64+64-half,body/2-1.2)-.23;
+      const x=(a+b)/2;
+      panel(W,[[a,46.3],[b,46.3],[b,51.52],[x+6.4,51.52],
+               [x+6.4,49.89],[x-6.4,49.89],[x-6.4,51.52],[a,51.52]],21.89,1.98);
       box(B,x,50.1,21.85,12.8,.42,1.88);
     }
-    box(W,0,52.92,0,112,2.16,48);
+    box(W,0,52.92,0,top,2.16,48);
     return;
   }
 
   // The Gothic leg pairs are braced only front to back. Keep the entire
   // centre block clear below the top for the chair and the sitter’s feet.
   for (const s of signs) {
-    const x=s*50;
+    const x=s*(single?29.5:half-14);
     for (const t of signs) {
       const z=t*18.64;
-      lathe(W,x,z,[
+      const profile=[
         [0,2.78],[2.24,2.78],[3.29,2.06],[27.43,2.06],
         [28.78,2.51],[30.16,3.16],[31.26,3.16],[31.9,2.79],
         [32.38,3.12],[34.16,3.12]
-      ],8);
-      box(W,x,35.61,z,6.12,4.56,6.12);
+      ];
+      lathe(W,x,z,single?profile.map(([y,r])=>[y*1.33,r*.64]):profile,8);
+      if(single)box(W,x,46.71,z,4,4.56,4);
+      else box(W,x,35.61,z,6.12,4.56,6.12);
     }
     box(W,x,7.2,0,2.33,2.55,36.5);
     box(W,x,8.69,0,2.57,.49,36.5);
   }
 
   const diamond=(x,y,w,h)=>[[x-w,y],[x,y-h],[x+w,y],[x,y+h]];
-  for (const s of signs) {
-    const x=43.27*s;
+  if(single){
+    box(W,0,48.64,0,60.5,4.28,44.8);
+    box(W,0,46.8,0,62,.6,45.3);
+    for(let i=-3;i<=3;i++){
+      frame(V,diamond(i*8,48.2,2.38,1.22),22.44,.34,.27);
+      panel(V,diamond(i*8,48.2,.95,.51),22.45,.24);
+    }
+  }
+  for (const s of ends) {
+    const x=(half-20.73)*s;
     box(W,x,42.32,-1.2,21.5,15.67,42.7);
     box(W,x,34.4,0,22.54,1.57,44.8);
     box(S,x,42.59,20.43,20.78,14.67,.84);
@@ -128,9 +149,9 @@ module.exports = function vanity(style,g) {
     rod(B,[x,44.86,22.45],[x,44.86,23.93],.61,8);
     lathe(B,x,23.64,[[38.64,.16],[39.89,.75],[41.23,.4],[44.9,.29]],6);
   }
-  box(W,0,50.23,0,110,1.2,46.8);
-  box(W,0,51.11,0,112,.63,48.38);
-  box(W,0,52.07,0,113.57,1.43,49.95);
-  box(W,0,53.38,0,116,1.24,51.64);
-  band(116,51.64,2.52,.5);
+  box(W,0,50.23,0,span-6,1.2,46.8);
+  box(W,0,51.11,0,span-4,.63,48.38);
+  box(W,0,52.07,0,span-2.43,1.43,49.95);
+  box(W,0,53.38,0,span,1.24,51.64);
+  band(span,51.64,2.52,.5);
 };

@@ -2,7 +2,7 @@
 
 // Georgian companions to the Oikos reading-room picture light.
 // Profiles and rod gauges are in 64ths of a block. +Y is up and +Z is towards the room.
-module.exports = function georgian(type, part = 'body', icon = false, _large = false, { rise = 0, stays } = {}) {
+module.exports = function georgian(type, part = 'body', icon = false, large = false, { rise = 0, stays } = {}) {
   const faces = [];
   const X = [1, 0, 0],
     Y = [0, 1, 0],
@@ -11,7 +11,7 @@ module.exports = function georgian(type, part = 'body', icon = false, _large = f
     O = [0, 0, 0];
   const B = type === 'desk' || type === 'urn' ? 'brass' : 'bronze',
     A = type === 'desk' ? 'brass' : 'antique',
-    G = 'selenephos',
+    G = type === 'urn' ? 'silk_ivory' : 'selenephos',
     E = 'bulb';
   const add = (p, v, t = 1) => p.map((x, i) => x + t * v[i]);
   const sub = (a, b) => add(a, b, -1);
@@ -162,9 +162,11 @@ module.exports = function georgian(type, part = 'body', icon = false, _large = f
   }
 
   function ceiling(suspended) {
+    // Wide and shallow. The gallery, links, rose and finial keep their gauge.
     const rim = suspended ? -38 : -1.1,
-      r = suspended ? 28.5 : 16.6,
-      k = r / 18.7;
+      k = (suspended ? 28.5 : 16.6) / 18.7,
+      r = (large ? 2 : 1) * (suspended ? 28.5 : 16.6),
+      radialScale = r / 18.7;
     const at = [0, rim, 0];
     if (suspended) {
       if (part === 'canopy') return canopy();
@@ -255,7 +257,7 @@ module.exports = function georgian(type, part = 'body', icon = false, _large = f
             [11.11, 8.12],
             [11.96, 4.27],
             [12.14, 2.27],
-          ].map(([d, t]) => add([0, rim - 2.93 - (d - 2.93) * k, 0], radial, t * k)),
+          ].map(([d, t]) => add([0, rim - 2.93 - (d - 2.93) * k, 0], radial, t * radialScale)),
           lateral,
           0.3,
           6
@@ -286,7 +288,7 @@ module.exports = function georgian(type, part = 'body', icon = false, _large = f
       [11.87, 4.22],
       [12.08, 2.54],
     ];
-    const outer = bowl.map(([d, w]) => [2.93 + (d - 2.93) * k, w * k, G]);
+    const outer = bowl.map(([d, w]) => [2.93 + (d - 2.93) * k, w * radialScale, G]);
     if (suspended) {
       // Brass seating follows the Selenephos bowl down inside the gallery.
       turn(at, DOWN, 32, [[2.97, r - 1.05], [2.97, r - 1.29, A], [3.41, r - 1.53, G], ...outer.slice(1)], B, 2);
@@ -302,7 +304,7 @@ module.exports = function georgian(type, part = 'body', icon = false, _large = f
         G,
         1
       );
-      // A concealed three-way holder carries the lamps below the lip.
+      // A concealed branched holder carries the lamps below the lip.
       const hub = add(at, DOWN, 15.14);
       turn(
         hub,
@@ -317,11 +319,12 @@ module.exports = function georgian(type, part = 'body', icon = false, _large = f
         ],
         B
       );
-      for (let i = 0; i < 3; i++) {
-        const t = (i * PI * 2) / 3,
+      const count = large ? 6 : 3;
+      for (let i = 0; i < count; i++) {
+        const t = (i * PI * 2) / count,
           radial = [cos(t), 0, sin(t)];
         const a = add(add(hub, Y, 2.48), radial, 2.08),
-          b = add(a, radial, 8.7);
+          b = add(a, radial, large ? 19 : 8.7);
         rod(a, b, 0.66);
         lamp(b, 1.38);
       }
@@ -480,9 +483,12 @@ module.exports = function georgian(type, part = 'body', icon = false, _large = f
     }
     face(B, old[0], old[1], [14.64, top, 0], [-14.64, top, 0]);
     for (const sign of [-1, 1]) {
-      const holder = [5.29 * sign, -2.77, 6.37];
-      rod([holder[0], holder[1], 0], holder, 0.54);
-      lamp(holder, 0.92);
+      // Four smaller holders follow the wider gallery in two pairs.
+      for (const x of large ? [3.3, 8.8] : [5.29]) {
+        const holder = [x * sign, large ? -.2 : -2.77, 6.37];
+        rod([holder[0], holder[1], 0], holder, 0.54);
+        lamp(holder, large ? .61 : .92);
+      }
     }
     if (icon) return;
     // Each festoon sits just clear of the stone. Vary its radius with the bowl section.
@@ -775,6 +781,7 @@ module.exports = function georgian(type, part = 'body', icon = false, _large = f
       [21.53, 1.62], [22.82, 1.39]
     ], B, 1);
 
+    const bell = faces.length;
     // Follow the fluting through the binding rings and back up the inside.
     // Keep the middle open so the lamp and its spider are visible from above.
     turn(O, Y, n*2, icon ? [
@@ -791,6 +798,7 @@ module.exports = function georgian(type, part = 'body', icon = false, _large = f
       [22.84, 12.74, G, .59], [22, 12.74, B, .58], [22, 13.78, B, .58]
     ], B, 0);
 
+    const carrier = faces.length;
     lamp([0, 22.7, 0], 1.27);
     // The legs of the harp carry a three-arm shade spider and an acorn
     // finial. The bulb's widest point is at y = 29.51.
@@ -806,10 +814,18 @@ module.exports = function georgian(type, part = 'body', icon = false, _large = f
       acorn(add(pull, DOWN, 5.38), DOWN, .37, 6);
     }
     for (const a of [0, 2*PI/3, 4*PI/3]) {
-      rod([0, 38.65, 0], [sin(a)*8, 38.58, cos(a)*8], .185, 6);
+      rod([0, 38.65, 0], [sin(a)*(large ? 16 : 8), 38.58, cos(a)*(large ? 16 : 8)], .185, 6);
     }
     turn(O, Y, 12, [[38.1, .99], [38.62, 1.37], [39.05, 1.37, A], [39.41, 1.13]], B, 1);
     acorn([0, 39.33, 0], Y, 1.15, 8);
+    if (large) {
+      // Preserve the lamp harp and cap. Only the urn grows broader and
+      // the pleated silk bell gets the full double diameter.
+      for (let i = 0; i < faces.length; i++) {
+        const k = i < bell ? 1.5 : i < carrier ? 2 : 1;
+        faces[i].pts = faces[i].pts.map(([x,y,z]) => [k*x,1.4*y,k*z]);
+      }
+    }
   }
   switch (type) {
     case 'urn':
@@ -827,6 +843,19 @@ module.exports = function georgian(type, part = 'body', icon = false, _large = f
       break;
     default:
       throw Error('No Georgian study for ' + type);
+  }
+  if (large && type === 'wall') {
+    // Preserve the gauges of applied decoration where possible.
+    for (const f of faces) f.pts = f.pts.map(([x,y,z]) => [2*x,2*y,2*z]);
+  }
+  if (large && type === 'desk') {
+    // Draw out the yoke and reflector. The weight and stem grow by
+    // less than the reflector, and the end pivots stay compact.
+    for (const f of faces) f.pts = f.pts.map(([x,y,z]) => {
+      const width = Math.abs(x);
+      const at = y < 10 || width < 3 ? 1.5 * width : width <= 11 ? 4.5 + 2.59*(width - 3) : 25.22 + 1.5*(width - 11);
+      return [Math.sign(x)*at, 1.4*y, 1.5*z];
+    });
   }
   return faces;
 };

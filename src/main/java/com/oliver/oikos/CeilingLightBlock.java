@@ -20,14 +20,6 @@ import java.util.Locale;
 
 /** One item per suspended cell. Adding a section moves the light body to the new bottom. */
 public class CeilingLightBlock extends PictureLightBlock {
-    static final class Wheel extends CeilingLightBlock {
-        Wheel(Settings settings) { super(settings, LightFixture.GOTHIC_PENDANT); }
-        @Override protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-            super.appendProperties(builder);
-            builder.add(SIZE);
-        }
-    }
-
     public enum Part implements StringIdentifiable {
         SINGLE, TOP, ROD, BOTTOM;
 
@@ -71,11 +63,10 @@ public class CeilingLightBlock extends PictureLightBlock {
     @Override
     public boolean canPlaceAt(BlockState state, WorldView world, BlockPos pos) {
         if (!world.getBlockState(pos.up()).isOf(this) && !super.canPlaceAt(state, world, pos)) return false;
-        // A long bar or iron hoop can cross the cell boundary. Check just the affected sides.
-        for (var side : Direction.Type.HORIZONTAL) {
-            int dx = side.getOffsetX(), dz = side.getOffsetZ();
-            if (!projects(state, -dx, -dz)) continue;
-            var next = pos.offset(side);
+        // A wide bowl or wheel can also cross diagonally.
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+            if (dx == 0 && dz == 0 || !projects(state, -dx, -dz)) continue;
+            var next = pos.add(dx, 0, dz);
             var other = world.getBlockState(next);
             if (other.isAir()) continue;
             if (VoxelShapes.matchesAnywhere(state.getOutlineShape(world, pos),
@@ -110,8 +101,7 @@ public class CeilingLightBlock extends PictureLightBlock {
                     cursor.move(direction);
                     var current = world.getBlockState(cursor);
                     if (!current.isOf(this)) break;
-                    var updated = current.with(FACING, state.get(FACING)).with(LIT, state.get(LIT));
-                    if (state.contains(SIZE)) updated = updated.with(SIZE, state.get(SIZE));
+                    var updated = current.with(FACING, state.get(FACING)).with(LIT, state.get(LIT)).with(SIZE, state.get(SIZE));
                     if (updated != current) world.setBlockState(cursor, updated, Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
                 }
             }

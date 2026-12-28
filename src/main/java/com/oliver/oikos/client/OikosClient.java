@@ -97,6 +97,8 @@ public final class OikosClient implements ClientModInitializer {
         private FurnitureMeshes chairShapes;
         private final Map<ModelIdentifier, BedroomModel.Key> bedroom = new HashMap<>();
         private BedroomModel.Library bedroomShapes;
+        private FurnitureMeshes joineryShapes;
+        private final Map<ModelIdentifier, BlockState> joinery = new HashMap<>();
         private final Map<String, TableBlock> tables = new HashMap<>();
         private FurnitureMeshes tableShapes;
         private FurnitureMeshes corniceShapes;
@@ -136,6 +138,10 @@ public final class OikosClient implements ClientModInitializer {
             Oikos.POLISHED.forEach((path, block) -> registerSurface(path, block, path.substring(0, path.indexOf('_')), null));
             Oikos.PARQUET.forEach((path, block) -> registerSurface(path, block, path.substring(0, path.lastIndexOf('_')), null));
             Oikos.INLAID.forEach((path, floor) -> registerSurface(path, floor.block(), floor.pattern(), floor.trim()));
+            Oikos.JOINERY.forEach((path, block) -> {
+                for (var state : block.getStateManager().getStates()) joinery.put(BlockModels.getModelId(state), state);
+                joinery.put(new ModelIdentifier(Oikos.MOD_ID, path, "inventory"), block.getDefaultState());
+            });
             for (var piece : Oikos.BEDROOM) {
                 for (var state : ((Block) piece).getStateManager().getStates()) {
                     bedroom.put(BlockModels.getModelId(state), new BedroomModel.Key(piece, state));
@@ -204,6 +210,14 @@ public final class OikosClient implements ClientModInitializer {
                     border = new FloorInlay(floors, surface.state(), trim);
                 }
                 return surfaces.wrap(model, surface.state(), "inventory".equals(id.getVariant()), border);
+            }
+            var joineryState = joinery.get(id);
+            if (joineryState != null) {
+                String wood = id.getPath().startsWith("oak_") ? "oak" : "walnut";
+                String other = wood.equals("oak") ? "walnut" : "oak";
+                return new JoineryModel(model, joineryShapes(), joineryState, "inventory".equals(id.getVariant()),
+                        tiles.computeIfAbsent(wood, w -> loadTiles(w, textures)),
+                        tiles.computeIfAbsent(other, w -> loadTiles(w, textures)));
             }
             var piece = bedroom.get(id);
             if (piece != null) return bedroom(model, piece, textures);
@@ -307,12 +321,18 @@ public final class OikosClient implements ClientModInitializer {
                         sprite(textures, "block/light/diffuser"), sprite(textures, "block/cabinet/brass"));
             }
             return new PictureLightModel(model, lightShapes, front, item,
-                    lit ? sprite(textures, "block/light/diffuser_lit") : null);
+                    lit ? sprite(textures, "block/light/diffuser_lit") : null, variant.contains("size=large"));
         }
 
         private static Sprite sprite(Function<SpriteIdentifier, Sprite> textures, String path) {
             return textures.apply(new SpriteIdentifier(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE,
                     new Identifier(Oikos.MOD_ID, path)));
+        }
+
+        private synchronized FurnitureMeshes joineryShapes() {
+            if (joineryShapes == null) joineryShapes = new FurnitureMeshes(renderer,
+                    "/assets/oikos/joinery/meshes.bin.gz", null);
+            return joineryShapes;
         }
 
         private synchronized BedroomModel bedroom(BakedModel model, BedroomModel.Key key,

@@ -35,6 +35,7 @@ public final class Oikos implements ModInitializer {
     public static List<PictureLightBlock> LIGHTS = List.of();
     public static PictureLightBlock GEORGIAN_PICTURE_LIGHT;
     public static List<CofferedCeilingBlock> COFFERS = List.of();
+    public static Map<String, Block> JOINERY = Map.of();
     public static List<CorniceBlock> CORNICES = List.of();
     public static Map<String, Block> PARQUET = Map.of();
     public record InlaidFloor(Block block, String pattern, String trim) {}
@@ -183,6 +184,17 @@ public final class Oikos implements ModInitializer {
         }
         inlaid.forEach((id, floor) -> building.add(registerItem(id, floor.block())));
         INLAID = Map.copyOf(inlaid);
+        var joinery = new LinkedHashMap<String, Block>();
+        for (String wood : WOODS) {
+            joinery.put(wood + "_blinds", new BlindBlock(woodSettings(), wood));
+            for (String style : List.of("modern", "georgian", "gothic")) {
+                for (String form : List.of("arch", "alcove", "surround")) {
+                    joinery.put(wood + "_" + style + "_" + form, new JoineryBlock(woodSettings(), wood, style, form));
+                }
+            }
+        }
+        joinery.forEach((name, block) -> building.add(registerItem(name, block)));
+        JOINERY = Map.copyOf(joinery);
         furniture.addAll(building);
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.BUILDING_BLOCKS)
                 .register(entries -> building.forEach(entries::add));
@@ -210,7 +222,7 @@ public final class Oikos implements ModInitializer {
     private static Item registerItem(String path, Block furniture) {
         Identifier id = new Identifier(MOD_ID, path);
         Block block = Registry.register(Registries.BLOCK, id, furniture);
-        var item = block instanceof FourPosterBedBlock || block instanceof DressingTableBlock
+        var item = block instanceof FourPosterBedBlock
                 ? new BedroomItem(block, new Item.Settings()) : new BlockItem(block, new Item.Settings());
         return Registry.register(Registries.ITEM, id, item);
     }

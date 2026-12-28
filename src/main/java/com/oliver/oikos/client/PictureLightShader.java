@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
+import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -20,7 +21,7 @@ public final class PictureLightShader {
     private static final Pattern LIGHT = Pattern.compile("(?m)^[ \\t]*blockLighting\\s*\\*=\\s*(?:XLIGHT_I|[0-9.]+)\\s*;");
     private static final Pattern RESULT = Pattern.compile("vec3\\s+finalDiffuse\\s*=[^;]*\\bblockLighting\\b[^;]*;");
     private static final String NAME = "oikosLightView";
-    private static final String WASH = load();
+    static final String WASH = load();
     private static final String WAX = "oikosWaxBounds";
     private static volatile Vector4f waxBounds = new Vector4f();
 
@@ -99,6 +100,10 @@ public final class PictureLightShader {
             vector.invoke(holder, frame, NAME, view);
             vector.invoke(holder, frame, WAX, (Supplier<Vector4f>) () -> waxBounds);
             vector.invoke(holder, frame, MirrorShader.UNIFORM, (Supplier<Vector4f>) MirrorShader::bounds);
+            vector.invoke(holder, frame, "oikosMirrorPlane", (Supplier<Vector4f>) MirrorScene::plane);
+            api.getMethod("uniform1f", frequency, String.class, DoubleSupplier.class)
+                    .invoke(holder, frame, "oikosIntensity",
+                            (DoubleSupplier) () -> PictureLighting.intensity * .01f);
             LOG.debug("[oikos] Picture light uniforms registered");
         } catch (ReflectiveOperationException e) {
             LOG.warn("[oikos] Iris picture light uniforms unavailable", e);

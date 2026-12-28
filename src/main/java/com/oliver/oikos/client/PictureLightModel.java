@@ -31,14 +31,14 @@ final class PictureLightModel extends ForwardingBakedModel {
     private final Mesh fitting;
     private final List<BakedQuad> inventory;
 
-    PictureLightModel(BakedModel fallback, FurnitureMeshes shapes, Direction front, boolean item, Sprite lit) {
+    PictureLightModel(BakedModel fallback, FurnitureMeshes shapes, Direction front, boolean item, Sprite lit, boolean large) {
         wrapped = fallback;
         this.shapes = shapes;
         this.front = front;
         this.lit = lit;
         emitter = shapes.renderer.materialFinder().blendMode(BlendMode.SOLID).emissive(true)
                 .disableDiffuse(true).ambientOcclusion(TriState.FALSE).find();
-        fitting = shapes.group(item ? "icon" : "fitting")[front.getHorizontal()];
+        fitting = shapes.group(item ? "icon" : large ? "large" : "fitting")[front.getHorizontal()];
         inventory = item ? List.copyOf(bake(null, null, true)) : null;
     }
 

@@ -1,6 +1,7 @@
 package com.oliver.oikos.client;
 
 import com.oliver.oikos.BedroomFurniture;
+import com.oliver.oikos.BlindBlock;
 import com.oliver.oikos.BookshelfBlock;
 import com.oliver.oikos.BookshelfDoorBlock;
 import com.oliver.oikos.CabinetBlock;
@@ -9,6 +10,7 @@ import com.oliver.oikos.CorniceBlock;
 import com.oliver.oikos.CeilingLightBlock;
 import com.oliver.oikos.FourPosterBedBlock;
 import com.oliver.oikos.LightFixture;
+import com.oliver.oikos.JoineryBlock;
 import com.oliver.oikos.OikosMixinPlugin;
 import com.oliver.oikos.PanellingBlock;
 import com.oliver.oikos.PictureLightBlock;
@@ -41,6 +43,9 @@ import java.util.Set;
 
 /** Client thread only. Discover sources via chunk palettes and edits, never by scanning around the camera. */
 public final class PictureLighting {
+    /** Per-client shader output in percent. Changing it never rebuilds the light grid. */
+    public static int intensity = 100;
+
     // A four-block margin keeps the 32-block draw distance covered as the camera moves.
     private static final int RANGE = 36;
     private static final Long2ObjectOpenHashMap<Set<BlockPos>> CHUNKS = new Long2ObjectOpenHashMap<>();
@@ -56,6 +61,7 @@ public final class PictureLighting {
 
     static void register() {
         if (!OikosMixinPlugin.supportsPictureLights()) return;
+        MirrorScene.register();
         ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
             use(world);
             remove(chunk.getPos());
@@ -188,8 +194,23 @@ public final class PictureLighting {
         var origin = PictureLightBlock.source(world, pos, state);
         var fixture = ((PictureLightBlock) state.getBlock()).fixture();
         Direction front = state.get(PictureLightBlock.FACING);
+        boolean large = PictureLightBlock.large(state);
         var optics = optics(fixture);
-        var cone = profile(fixture, PictureLightBlock.large(state));
+        if (large) {
+            optics.x *= 2;
+            optics.y *= 1.25f;
+            optics.z *= 1.35f;
+            if (fixture == LightFixture.MODERN_PENDANT) {
+                // Two parallel 112/64 bars cover a wider strip across the table.
+                optics.x = .65f;
+                optics.w = 12f / 64;
+            } else if (fixture == LightFixture.MODERN_WALL) {
+                optics.w = -6f / 64;
+            } else if (fixture == LightFixture.GEORGIAN_WALL) {
+                optics.w *= 2;
+            }
+        }
+        var cone = profile(fixture, large);
         double depth = PictureLightBlock.sourceDepth(state);
         if (fixture == LightFixture.MODERN_PICTURE && PictureLightBlock.extension(state) > 0) {
             cone.x = -.32f; // aim at the face on the plinth, not the wall behind it
@@ -198,12 +219,11 @@ public final class PictureLighting {
             // A fitting can sit at the lip or inside a niche. The back of
             // the wash stays on the stone while the aperture moves.
             var wall = pos.offset(front.getOpposite());
-            if (facesAlcove(world.getBlockState(wall), front)
-                    || facesAlcove(world.getBlockState(wall.down()), front)) {
-                depth += Math.max(0, ALCOVE_DEPTH - PictureLightBlock.inset(world, pos, state));
-            }
+            double niche = Math.max(alcoveDepth(world.getBlockState(wall), front),
+                    alcoveDepth(world.getBlockState(wall.down()), front));
+            if (niche > 0) depth += Math.max(0, niche - PictureLightBlock.inset(world, pos, state));
         }
-        var bounds = bounds(origin, front, fixture, optics, cone.y, depth);
+        var bounds = bounds(origin, front, fixture, optics, cone, depth);
         var shadows = shadows(world, origin, front, fixture, bounds, depth);
         if (fixture.mount == LightFixture.Mount.WALL) {
             // Include the carved field behind the panel's bounding plane.
@@ -217,22 +237,34 @@ public final class PictureLighting {
     }
 
     static Vector4f profile(LightFixture fixture, boolean large) {
-        if (large) return switch (fixture) {
+        if (large && fixture.flames != null) return switch (fixture) {
             // One radial calculation per fitting. The desk tripod uses the
             // effective radius of its central flame and two outboard tapers.
             case GOTHIC_DESK -> new Vector4f(11.5f/64, 2.25f, .21f, -5.2f);
-            case GOTHIC_WALL -> new Vector4f(15f/64, 2.75f, .21f, -4.5f);
-            case GOTHIC_PENDANT -> new Vector4f(41f/64, 3.875f, .71f, -5.8f);
+            case GOTHIC_WALL -> new Vector4f(22f/64, 2.75f, .21f, -4.8f);
+            case GOTHIC_PENDANT -> new Vector4f(63.84f/64, 3.875f, .71f, -7.8f);
             default -> throw new IllegalArgumentException(fixture.id);
         };
         // A negative W distinguishes a radial candle from the two cone axes.
         var flames = fixture.flames;
         if (flames != null) return new Vector4f((float) flames.halfSpan() / 64, fixture.reach, flames.softness(), -flames.power());
-        return new Vector4f(fixture.slope, fixture.reach, 1 / (fixture.spread * fixture.aspect), 1 / fixture.spread);
+        float reach = fixture.reach;
+        float span = fixture.spread * fixture.aspect;
+        float spread = fixture.spread;
+        if (large) {
+            // Keep receiver tests inside the shadow grid's four-block wall
+            // and five-block vertical invalidation margins.
+            float limit = fixture.mount == LightFixture.Mount.WALL ? 3.95f : 5f;
+            reach = Math.copySign(Math.min(limit, Math.abs(reach) * 1.25f), reach);
+            span *= 1.1f;
+            spread *= fixture == LightFixture.MODERN_PENDANT ? 1.45f : 1.1f;
+        }
+        return new Vector4f(fixture.slope, reach, 1 / span, 1 / spread);
     }
 
     // Half-length of the opening, diffuser radius, output and height relative
-    // to the main aperture. Opaque shades always have zero diffuser output.
+    // to the main aperture. With no diffuser W is available for twin-aperture
+    // centres, positive along depth (pendant) or negative across (sconce).
     static Vector4f optics(LightFixture fixture) {
         return switch (fixture) {
             // Use one source at the bulb, with soft spill centred on the fabric or glass.
@@ -243,6 +275,7 @@ public final class PictureLighting {
             case GEORGIAN_PENDANT -> new Vector4f(0, 2.3f, .85f, -.125f);
             case GEORGIAN_FLUSH -> new Vector4f(0, 1.4f, .6f, .075f);
             case MODERN_PENDANT -> new Vector4f(.65f, 0, 0, 0);
+            case GEORGIAN_PICTURE -> new Vector4f(.225f, 0, 0, 0);
             case MODERN_PICTURE -> new Vector4f(.20f, 0, 0, 0);
             case GEORGIAN_DESK -> new Vector4f(.13f, 0, 0, 0);
             case MODERN_DESK -> new Vector4f(.06f, 0, 0, 0);
@@ -251,22 +284,24 @@ public final class PictureLighting {
     }
 
     static Box bounds(Vec3d origin, Direction facing, LightFixture fixture) {
-        return bounds(origin, facing, fixture, optics(fixture), fixture.reach, fixture.sourceDepth / 64);
+        return bounds(origin, facing, fixture, optics(fixture), profile(fixture), fixture.sourceDepth / 64);
     }
 
     private static Box bounds(Vec3d origin, Direction facing, LightFixture fixture, Vector4f optics,
-                              double reach, double depth) {
+                              Vector4f cone, double depth) {
+        float reach = cone.y;
         // Clip to the front plane before gathering occluders. A recessed light
         // and its supporting panel can share a voxel.
         boolean picture = fixture == LightFixture.GEORGIAN_PICTURE;
         boolean wall = fixture.mount == LightFixture.Mount.WALL;
-        double radius = picture ? 1.55 : fixture.flames != null ? reach : Math.min(3.5, Math.abs(reach)
-                * (fixture.spread * fixture.aspect + Math.abs(fixture.slope)) + .1 + optics.x);
+        double radius = picture ? 1.65 + optics.x : fixture.flames != null ? reach : Math.min(3.5, Math.abs(reach)
+                * (1 / Math.min(cone.z, cone.w) + Math.abs(cone.x)) + .1 + optics.x + Math.abs(optics.w));
         radius = Math.max(radius, optics.y);
-        double low = fixture.flames != null ? -radius : Math.min(reach, optics.w - optics.y);
-        double high = Math.max(reach, optics.w + optics.y);
+        double shift = optics.y > 0 ? optics.w : 0;
+        double low = fixture.flames != null ? -radius : Math.min(reach, shift - optics.y);
+        double high = Math.max(reach, shift + optics.y);
         double back = wall ? -depth : -radius;
-        double front = picture ? .33 : radius;
+        double front = picture ? .38 : radius;
         int dx = facing.getOffsetX(), dz = facing.getOffsetZ();
         return new Box(dx == 0 ? -radius : dx * back, low, dz == 0 ? -radius : dz * back,
                 dx == 0 ? radius : dx * front, high, dz == 0 ? radius : dz * front).offset(origin);
@@ -292,11 +327,14 @@ public final class PictureLighting {
                 // The bronze cube is opaque even when the lamp is off. Keep its
                 // chamfer outside the volume so the bevel still catches light.
                 double foot = pos.getY() - PictureLightBlock.deskDrop64(world, pos) / 64.0;
-                double x = pos.getX() + .5, z = pos.getZ() + .5, r = 7.81 / 64;
-                addBox(boxes, bounds, origin, new Box(x-r, foot+.57/64, z-r, x+r, foot+16.19/64, z+r));
+                boolean large = PictureLightBlock.large(state);
+                double x = pos.getX() + .5, z = pos.getZ() + .5, r = (large ? 11.81 : 7.81) / 64;
+                double top = (large ? 24.19 : 16.19) / 64;
+                addBox(boxes, bounds, origin, new Box(x-r, foot+.57/64, z-r, x+r, foot+top, z+r));
                 return;
             }
-            var shape = state.getCollisionShape(world, pos);
+            var shape = state.getBlock() instanceof BlindBlock ? BlindBlock.shadow(state)
+                    : state.getCollisionShape(world, pos);
             if (shape.isEmpty()) return;
             if (state.getBlock() instanceof BedroomFurniture) {
                 // A single envelope would block the air over the mattress and
@@ -313,9 +351,10 @@ public final class PictureLighting {
                 });
                 return;
             }
-            // An open door's frame surrounds a walkable opening. Its bounding
-            // box alone would continue to cast the entire closed-door shadow.
-            if (BookshelfDoorBlock.isOpen(state) || state.getBlock() instanceof CorniceBlock) {
+            // The gaps in a doorway, arch or tilted blind must stay open
+            // to light. A bounding box would cast one solid rectangular shadow.
+            if (BookshelfDoorBlock.isOpen(state) || state.getBlock() instanceof CorniceBlock
+                    || state.getBlock() instanceof BlindBlock || state.getBlock() instanceof JoineryBlock) {
                 shape.forEachBox((x0, y0, z0, x1, y1, z1) -> addBox(boxes, bounds, origin,
                         new Box(x0, y0, z0, x1, y1, z1).offset(pos)));
                 return;
@@ -414,9 +453,11 @@ public final class PictureLighting {
         return id.getNamespace().equals("erydon") && id.getPath().contains("_alcove_");
     }
 
-    private static boolean facesAlcove(BlockState state, Direction front) {
-        return state.contains(PictureLightBlock.FACING) && state.get(PictureLightBlock.FACING) == front
-                && isAlcove(Registries.BLOCK.getId(state.getBlock()));
+    private static double alcoveDepth(BlockState state, Direction front) {
+        if (!state.contains(PictureLightBlock.FACING) || state.get(PictureLightBlock.FACING) != front) return 0;
+        // The timber lining sits four model units from the rear.
+        if (state.getBlock() instanceof JoineryBlock frame && frame.form.equals("alcove")) return 60 / 64.;
+        return isAlcove(Registries.BLOCK.getId(state.getBlock())) ? ALCOVE_DEPTH : 0;
     }
 
     private static void alcoveShadows(BlockState state, BlockPos pos, ArrayList<Box> boxes, Box bounds, Vec3d origin) {

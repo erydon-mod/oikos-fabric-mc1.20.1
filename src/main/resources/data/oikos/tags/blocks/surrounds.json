@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "oikos:oak_georgian_surround",
+    "oikos:oak_gothic_surround",
+    "oikos:oak_modern_surround",
+    "oikos:walnut_georgian_surround",
+    "oikos:walnut_gothic_surround",
+    "oikos:walnut_modern_surround"
+  ]
+}

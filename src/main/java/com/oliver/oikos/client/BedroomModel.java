@@ -30,10 +30,15 @@ import java.util.function.Supplier;
 final class BedroomModel extends ForwardingBakedModel {
     record Key(BedroomFurniture piece, BlockState state) {}
 
+    private static final int FIRST_CLOTH = FurnitureMeshes.BRASS + 7;
+
     static final class Library {
         // Keep in OIK1 order with tools/bedroom/generate.cjs.
         private static final String[] NAMES = {"linen", "piping", "stitch", "shade", "silver", "bronze",
-                "modern_cloth", "modern_border", "georgian_cloth", "georgian_border", "gothic_cloth", "gothic_border"};
+                // Paired cloth and border swatches follow the Bedding order.
+                "modern_cloth", "modern_border", "georgian_cloth", "georgian_border", "gothic_cloth", "gothic_border",
+                "ivory_cloth", "ivory_border", "duck_egg_cloth", "duck_egg_border", "charcoal_cloth", "charcoal_border",
+                "blush_cloth", "blush_border", "ochre_cloth", "ochre_border"};
         private final FurnitureMeshes shapes;
         private final FurnitureMeshes.Finish[] finishes = new FurnitureMeshes.Finish[NAMES.length];
 
@@ -74,14 +79,15 @@ final class BedroomModel extends ForwardingBakedModel {
         var facing = item ? Direction.NORTH : state.get(HorizontalFacingBlock.FACING);
         front = bed && !item ? facing.getOpposite() : facing;
         String path = piece.style() + "/" + (bed ? "bed" : dresser ? "vanity" : mirror ? "mirror" : "bedside") + "/";
-        parts = new Mesh[mirror && !item ? 16 : 1];
+        var runs = BedroomFurniture.Run.values();
+        parts = new Mesh[item ? 1 : mirror ? 16 : runs.length];
         for (int i = 0; i < parts.length; i++) {
             String role;
             if (item) role = "icon";
-            else if (bed) role = state.get(FourPosterBedBlock.TYPE).asString() + "/"
+            else if (mirror) role = Integer.toString(i);
+            else if (bed) role = runs[i].mesh + "/"
                     + state.get(FourPosterBedBlock.PART).asString() + "/" + state.get(FourPosterBedBlock.SECTION);
-            else if (dresser) role = state.get(DressingTableBlock.HALF).asString();
-            else role = mirror ? Integer.toString(i) : "single";
+            else role = runs[i].mesh;
             parts[i] = library.shapes.group(path + role)[front.getHorizontal()];
         }
         returns = mirror && !item ? new Mesh[4] : null;
@@ -122,16 +128,19 @@ final class BedroomModel extends ForwardingBakedModel {
                       QuadEmitter out, SodiumTerrain.Quads result) {
         boolean wall = returns != null && world != null && pos != null && state != null;
         int inset = wall ? PanellingBlock.insetEighths(world, pos, front) : 0;
-        int mask = wall ? Synapheia.mirrorMask(world, pos, state, front, inset) : 0;
-        draw(parts[mask], pos, inset, out, result);
+        int mask = wall ? Synapheia.mirrorMask(world, pos, state, front, inset)
+                : parts.length == 1 || returns != null ? 0 : BedroomFurniture.run(world, pos, state).ordinal();
+        int bedding = state != null && state.getBlock() instanceof FourPosterBedBlock
+                ? FIRST_CLOTH + 2 * state.get(FourPosterBedBlock.BEDDING).ordinal() : 0;
+        draw(parts[mask], pos, inset, bedding, out, result);
         if (wall) for (int i = 0; i < 4; i++) {
             if (Synapheia.mirrorReturn(world, pos, state, front, inset, mask, i)) {
-                draw(returns[i], pos, inset, out, result);
+                draw(returns[i], pos, inset, 0, out, result);
             }
         }
     }
 
-    private void draw(Mesh mesh, BlockPos pos, int inset, QuadEmitter out, SodiumTerrain.Quads result) {
+    private void draw(Mesh mesh, BlockPos pos, int inset, int bedding, QuadEmitter out, SodiumTerrain.Quads result) {
         float dx = -front.getOffsetX() * inset / 8f, dz = -front.getOffsetZ() * inset / 8f;
         mesh.forEach(q -> {
             out.copyFrom(q);
@@ -140,6 +149,19 @@ final class BedroomModel extends ForwardingBakedModel {
                 int tile = pos == null ? 0 : Synapheia.repeatTileIndex(pos.getX(), pos.getY(), pos.getZ(), q.lightFace());
                 sprite = (q.tag() == FurnitureMeshes.INLAY ? inlay : boards)[tile];
                 out.spriteBake(sprite, 0);
+            } else if (bedding != 0 && q.tag() >= FIRST_CLOTH) {
+                // All colourways share the same folded cloth and piping mesh.
+                int tag = bedding + (q.tag() - FIRST_CLOTH) % 2;
+                sprite = library.sprite(tag);
+                if (tag != q.tag()) {
+                    out.tag(tag);
+                    var original = library.sprite(q.tag());
+                    float du = (sprite.getMaxU() - sprite.getMinU()) / (original.getMaxU() - original.getMinU());
+                    float dv = (sprite.getMaxV() - sprite.getMinV()) / (original.getMaxV() - original.getMinV());
+                    for (int i = 0; i < 4; i++) out.uv(i,
+                            sprite.getMinU() + du * (q.u(i) - original.getMinU()),
+                            sprite.getMinV() + dv * (q.v(i) - original.getMinV()));
+                }
             } else {
                 sprite = library.sprite(q.tag());
             }

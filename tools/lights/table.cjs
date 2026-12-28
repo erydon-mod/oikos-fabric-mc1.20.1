@@ -2,7 +2,7 @@
 // Lamp study in 64ths of a metre. The shade is an open shell so its
 // interior, bound rings, struts, socket and bulb can be seen from below.
 const geometry = require('../bedroom/geometry.cjs');
-module.exports = function lamp(style, icon, round) {
+module.exports = function lamp(style, icon, round, large) {
   const faces = [];
   // No cut-outs or triangulation needed for the lamp's turned solids.
   const { face, box, lathe: turn, rod: stay } = geometry((kind, pts) => faces.push({ kind, pts }));
@@ -13,10 +13,11 @@ module.exports = function lamp(style, icon, round) {
     square = !geo && !round,
     n = square ? 4 : icon ? 12 : 40;
   const tau = Math.PI * 2;
-  const base = geo ? 39.6 : 23.7,
-    top = geo ? 52.5 : 42.5;
-  const r0 = geo ? 8.87 : square ? 13.54 : 15.33,
-    r1 = geo ? 7.95 : square ? 11.6 : 13.14;
+  const base = geo ? 39.6 : large ? 31.7 : 23.7,
+    top = geo ? (large ? 62 : 52.5) : (large ? 60 : 42.5);
+  const span = large ? 2 : 1;
+  const r0 = span * (geo ? 8.87 : square ? 13.54 : 15.33),
+    r1 = span * (geo ? 7.95 : square ? 11.6 : 13.14);
   const shade = geo ? 'porcelain' : 'oyster';
   const polar = (y, r, i) =>
     square
@@ -49,6 +50,7 @@ module.exports = function lamp(style, icon, round) {
       const mat = j === 4 ? shade : j === 10 ? 'porcelain' : geo ? 'porcelain' : 'binding';
       face(mat, polar(...a, i), polar(...a, i + 1), polar(...b, i + 1), polar(...b, i));
     }
+  const foot = faces.length;
   if (geo) {
     // Low weighted circular foot, a turned knuckle and a long brass stem.
     lathe(
@@ -148,13 +150,15 @@ module.exports = function lamp(style, icon, round) {
       [-w, y, -d + q],
       [-w, y, d - q],
     ];
+    // Step the bronze cube up to 24/64 without inflating the bevel.
+    const w = large ? 12 : 8;
     const rings = [
-      section(0.38, 7.81, 7.81, 0.1),
-      section(0.57, 8, 8, 0.19),
-      section(16.19, 8, 8, 0.19),
-      section(16.38, 7.81, 7.81, 0.1),
+      section(0.38, w-.19, w-.19, 0.1),
+      section(0.57, w, w, 0.19),
+      section(w*2+.19, w, w, 0.19),
+      section(w*2+.38, w-.19, w-.19, 0.1),
     ];
-    box('black', 0, 0.2, 0, 15.08, 0.4, 15.08);
+    box('black', 0, 0.2, 0, w*2-.92, 0.4, w*2-.92);
     for (let i = 0; i < 8; i++)
       for (let j = 0; j < 3; j++) {
         const a = rings[j],
@@ -164,8 +168,11 @@ module.exports = function lamp(style, icon, round) {
       }
     for (const q of [rings[0].slice().reverse(), rings.at(-1)])
       for (let j = 1; j < 7; j += 2) face(M, q[0], q[j], q[j + 1], q[j + 2]);
-    box(M, 0, 16.56, 0, 3.1, 0.38, 3.1);
-    box(M, 0, 20.33, 0, 1.44, 7.2, 1.44);
+    box(M, 0, 2*w+.56, 0, 3.1, 0.38, 3.1);
+    box(M, 0, 2*w+4.33, 0, 1.44, 7.2, 1.44);
+  }
+  if (large && geo) for (const f of faces.slice(foot)) {
+    f.pts = f.pts.map(([x,y,z]) => [1.5*x,y,1.5*z]);
   }
   // Bulb and internal carrier. No painted shine or shadows on the base.
   lathe(

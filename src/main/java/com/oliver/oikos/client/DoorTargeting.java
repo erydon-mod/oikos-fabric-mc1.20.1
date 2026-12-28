@@ -31,7 +31,7 @@ import static com.oliver.oikos.BookshelfDoorBlock.*;
 /** Vanilla only tests the shapes of blocks the ray enters. A swung shelf can
  * reach two adjacent cells, and lamps project into panels or overhang their cell. */
 public final class DoorTargeting {
-    // Four facings × sixteen door frame masks, plus two overhanging pendant designs.
+    // Four facings × sixteen door frame masks, plus overhanging lamps.
     // Reuse their decompositions on the client thread, with no world references.
     private static final IdentityHashMap<VoxelShape, List<Box>> OPEN_BOXES = new IdentityHashMap<>(96);
     private final BlockView world;
@@ -210,6 +210,14 @@ public final class DoorTargeting {
             var p = hit.getPos();
             return new BlockHitResult(new Vec3d(MathHelper.clamp(p.x, pos.getX(), pos.getX()+1.0), p.y,
                     MathHelper.clamp(p.z, pos.getZ(), pos.getZ()+1.0)), hit.getSide(), pos, hit.isInsideBlock());
+        }
+        if (state.getBlock() instanceof PictureLightBlock lamp && lamp.fixture() == LightFixture.GOTHIC_PENDANT) {
+            var p = hit.getPos();
+            var centre = Vec3d.ofCenter(pos);
+            if (Math.abs(p.x - centre.x) < 1 && Math.abs(p.z - centre.z) < 1) return hit;
+            // The outermost drip trays of the large wheel are beyond packet reach.
+            return new BlockHitResult(new Vec3d(MathHelper.clamp(p.x, centre.x - .99, centre.x + .99), p.y,
+                    MathHelper.clamp(p.z, centre.z - .99, centre.z + .99)), hit.getSide(), pos, hit.isInsideBlock());
         }
         if (state.getBlock() instanceof PictureLightBlock lamp && lamp.deskMounted()) {
             var surface = hit.getPos().add(0, PictureLightBlock.deskDrop64(world, pos) / 64.0, 0);

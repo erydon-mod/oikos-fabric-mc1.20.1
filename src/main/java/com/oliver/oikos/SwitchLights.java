@@ -28,11 +28,12 @@ public final class SwitchLights {
 
     private SwitchLights() {}
 
-    private enum Kind { SINGLE, PENDANT, ERYDON_PENDANT, WALL, MODERN, LANTERN }
+    private enum Kind { BLIND, SINGLE, PENDANT, ERYDON_PENDANT, WALL, MODERN, LANTERN }
 
     // Match the families' registry conventions, never arbitrary blocks with a lit property
     // (furnaces, campfires, invisible light_pendant_halo helper cells, etc.).
     private static @Nullable Kind kind(BlockState state) {
+        if (state.getBlock() instanceof BlindBlock) return Kind.BLIND;
         if (!state.contains(LIT)) return null;
         if (state.getBlock() instanceof CeilingLightBlock) return Kind.PENDANT;
         if (state.getBlock() instanceof PictureLightBlock) return Kind.SINGLE;
@@ -52,7 +53,7 @@ public final class SwitchLights {
 
     public static boolean candidate(BlockState state) {
         if (state.isAir()) return false;
-        if (state.contains(LIT)) return kind(state) != null;
+        if (kind(state) != null) return true;
         var id = id(state);
         return CHAIN.equals(id) || PART.equals(id);
     }
@@ -80,7 +81,7 @@ public final class SwitchLights {
         var fixture = resolve(view, pos);
         if (fixture == null) return Power.MISSING;
         for (int y = fixture.bottom.getY(); y <= fixture.top.getY(); y++) {
-            if (!view.state(fixture.bottom.withY(y)).get(LIT)) return Power.OFF;
+            if (!active(view.state(fixture.bottom.withY(y)))) return Power.OFF;
         }
         return Power.ON;
     }
@@ -119,13 +120,13 @@ public final class SwitchLights {
     }
 
     record Fixture(BlockPos bottom, BlockPos top, Kind kind) {
-        BlockPos anchor() { return kind == Kind.PENDANT || kind == Kind.ERYDON_PENDANT ? top : bottom; }
+        BlockPos anchor() { return kind == Kind.BLIND || kind == Kind.PENDANT || kind == Kind.ERYDON_PENDANT ? top : bottom; }
     }
 
     static @Nullable Fixture resolve(Access view, BlockPos pos) {
         BlockState state = view.state(pos);
         if (state.isAir()) return null;
-        if (!state.contains(LIT)) {
+        if (!state.contains(LIT) && !(state.getBlock() instanceof BlindBlock)) {
             // An extension replaces the former lantern with a chain. An old link must
             // follow that chain, but must never hop across a gap to a separate lantern.
             if (CHAIN.equals(id(state))) {
@@ -177,7 +178,7 @@ public final class SwitchLights {
         if (kind == Kind.PENDANT || kind == Kind.ERYDON_PENDANT) return true;
         if (source.get(HORIZONTAL_FACING) != next.get(HORIZONTAL_FACING)
                 || value(source, "frame") != value(next, "frame")) return false;
-        return kind == Kind.WALL || mount(view, pos, next) == mount;
+        return kind == Kind.BLIND || kind == Kind.WALL || mount(view, pos, next) == mount;
     }
 
     // Erydon modern wall lights also have to share a mounting plane. FACING points
@@ -226,8 +227,29 @@ public final class SwitchLights {
         return true;
     }
 
+    static boolean adjustBlind(ServerPlayerEntity player, BlockPos pos, BlindBlock.Position position) {
+        return !player.isSpectator() && player.canModifyBlocks()
+                && apply(new Live(player.getServerWorld(), player), List.of(pos), false, position);
+    }
+
+    private static boolean active(BlockState state) {
+        return state.getBlock() instanceof BlindBlock
+                ? state.get(BlindBlock.POSITION) == BlindBlock.Position.RAISED : state.get(LIT);
+    }
+
+    private static BlockState target(BlockState state, boolean on, @Nullable BlindBlock.Position manual) {
+        if (!(state.getBlock() instanceof BlindBlock)) return state.with(LIT, on);
+        return state.with(BlindBlock.POSITION, manual != null ? manual
+                : on ? BlindBlock.Position.RAISED : BlindBlock.Position.CLOSED);
+    }
+
     // A mixed group turns on. A second switch sees the lamps' new states immediately.
     static boolean apply(Access view, List<BlockPos> anchors, @Nullable Boolean desired) {
+        return apply(view, anchors, desired, null);
+    }
+
+    static boolean apply(Access view, List<BlockPos> anchors, @Nullable Boolean desired,
+                         @Nullable BlindBlock.Position manual) {
         if (anchors.isEmpty() || anchors.size() > SwitchData.MAX_LIGHTS) return false;
         var before = new LinkedHashMap<BlockPos, BlockState>();
         boolean allOn = true;
@@ -235,12 +257,13 @@ public final class SwitchLights {
             if (before.containsKey(link)) continue;
             var fixture = resolve(view, link);
             if (fixture == null || before.containsKey(fixture.bottom)) continue;
+            if (manual != null && fixture.kind != Kind.BLIND) return false;
             if (!auxiliariesAllowed(view, fixture)) return false;
             for (int y = fixture.bottom.getY(); y <= fixture.top.getY(); y++) {
                 var pos = fixture.bottom.withY(y);
                 if (!view.permitted(pos)) return false;
                 var state = view.state(pos);
-                allOn &= state.get(LIT);
+                allOn &= active(state);
                 before.put(pos, state);
             }
         }
@@ -248,13 +271,13 @@ public final class SwitchLights {
         for (var entry : before.entrySet()) {
             var pos = entry.getKey();
             var state = entry.getValue();
-            var next = state.with(LIT, on);
+            var next = target(state, on, manual);
             // Oikos and Erydon pendants normally propagate after one write. Erydon
             // wall lights require writing each section. Preserve Daedalon brightness.
             var now = view.state(pos);
             if (now == next || now == state && view.set(pos, next)) continue;
             before.forEach((p, old) -> {
-                if (old.get(LIT) != on && view.state(p) == old.with(LIT, on)) view.set(p, old);
+                if (view.state(p) != old && view.state(p) == target(old, on, manual)) view.set(p, old);
             });
             return false;
         }

@@ -4,6 +4,8 @@
 
 A furniture mod for **Minecraft 1.20.1 on Fabric**. Combine polished building blocks, lighting, bedroom furniture, mirrors, tables, chairs, wall panelling, decorative cabinets, double-sided bookshelves and hidden doors in polished walnut and oak. Choose dark leather or pale alum-tawed bindings for the books.
 
+**1.0.36** fixes a freeze when loading or leaving a world near picture lights or joined furniture. Lighting can now finish without asking for a neighbouring chunk that is still loading. The furniture retains its connected shape and placement. The in-game name is ERYDON Melia and the mod ID remains `oikos`.
+
 [Lighting](docs/lighting.png) · [Switches](docs/light-switches.png) · [Ceilings](docs/coffered-ceiling.png) · [Cornices](docs/cornices.png) · [Parquet](docs/parquet.png) · [Boards](docs/floorboards.png) · [Inlay](docs/floor-inlays.png) · [Tables](docs/tables.png) · [Chairs](docs/chairs.png) · [Wall panelling](docs/panelling.png) · [Cabinets](docs/cabinets.png) · [Tall cupboards](docs/cabinet-stacks.png) · [Displays](docs/cabinet-displays.png) · [Leather shelves](docs/bookshelf.png) · [Alum-tawed shelves](docs/alum-tawed-library.png) · [Hidden doors](docs/alum-tawed-doors.png) · [Report an issue](https://github.com/erydon-mod/oikos/issues)
 
 ![Polished walnut and oak shelves with all twelve pairs of leather bindings](docs/bookshelf.png)
@@ -85,7 +87,7 @@ Search for **Four-Poster Bed**, **Bedside Table**, **Dressing Table** or **Mirro
 
 **Dressing tables** are two blocks wide. Place a chair against either front half with both chair spaces clear. It centres itself between the drawers. Empty both hands and right-click to slide it under the top. Bedside tables are five eighths of a block tall. The [table lamps](#lighting) sit directly on either surface.
 
-**Mirrors** follow the depth of the panelling behind them. Place matching tiles on the same plane to extend the glass across or upwards. The stepped bronze trim, Georgian shells or Gothic spandrels move to the new perimeter. ERYDON with Iris 1.7.6 and Complementary Unbound r5 gives the glass its Silver Gloss finish. Reflections depend on what the shader can see on screen. Without shaders the glass is plain silver.
+**Mirrors** follow the depth of the panelling behind them. Place matching tiles on the same plane to extend the glass across or upwards. The stepped bronze trim, Georgian shells or Gothic spandrels move to the new perimeter. With Iris 1.7.6 and Complementary Unbound r5, the nearest front-facing mirror within 12 blocks reflects nearby blocks and furniture, including lamps and surfaces behind the camera. Tiles on the same plane share a single view of up to seven blocks across and seven high. The view uses simplified shading and leaves out players, mobs, particles and other mirrors. Uncovered areas and other mirror planes use the shader pack’s own reflections, including ERYDON Silver Gloss when available. Without shaders the glass is plain silver.
 
 ## Building in polished oak and walnut
 

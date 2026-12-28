@@ -2,7 +2,6 @@ package com.oliver.oikos.client;
 
 import com.oliver.oikos.BedroomFurniture;
 import com.oliver.oikos.DebugStickProperties;
-import com.oliver.oikos.DressingTableBlock;
 import com.oliver.oikos.FourPosterBedBlock;
 import com.oliver.oikos.MirrorBlock;
 import com.oliver.oikos.Oikos;
@@ -48,8 +47,10 @@ class BedroomModelTest {
                     assertTrue(SodiumTerrain.furniture(model), state::toString);
                     var controls = DebugStickProperties.visible(block.getStateManager().getProperties(), state,
                             EmptyBlockView.INSTANCE, POS);
-                    boolean structural = block instanceof FourPosterBedBlock || block instanceof DressingTableBlock;
-                    assertEquals(structural ? List.of() : List.of(FACING), List.copyOf(controls));
+                    boolean bed = block instanceof FourPosterBedBlock;
+                    assertEquals(bed ? List.of(FourPosterBedBlock.BEDDING) : List.of(FACING), List.copyOf(controls));
+                    // Colour changes reuse geometry. Exercise those separately below.
+                    if (bed && state.get(FourPosterBedBlock.BEDDING) != block.getDefaultState().get(FourPosterBedBlock.BEDDING)) continue;
                     var baked = model.getQuads(state, null, null);
                     assertFalse(baked.isEmpty(), state::toString);
                     int[] count = {0};
@@ -64,6 +65,60 @@ class BedroomModelTest {
                         }
                     });
                     assertEquals(baked.size(), count[0]);
+                }
+            }
+        });
+    }
+
+    @Test
+    void eachBeddingChoiceSelectsItsOwnPairOfSwatches() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (var piece : Oikos.BEDROOM) if (piece instanceof FourPosterBedBlock bed) {
+                var fallback = bake(piece.path(), Direction.NORTH, atlas[0]);
+                for (var option : FourPosterBedBlock.Bedding.values()) {
+                    var state = bed.getDefaultState().with(FourPosterBedBlock.BEDDING, option);
+                    var model = models.wrap(fallback, BlockModels.getModelId(state), null, id -> atlas[0]);
+                    int[] tags = {0};
+                    render(Map.of(POS, state), POS, model).forEach(q -> {
+                        if (q.tag() >= 11) tags[0] |= 1 << (q.tag() - 11);
+                    });
+                    assertEquals(3 << (option.ordinal() * 2), tags[0]);
+                }
+            }
+        });
+    }
+
+    @Test
+    void joinedMeshesFillOnlyConnectedEdgesAndRemainWithinOneBlock() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (var piece : Oikos.BEDROOM) {
+                if (piece instanceof MirrorBlock) continue;
+                var block = (Block) piece;
+                var fallback = bake(piece.path(), Direction.NORTH, atlas[0]);
+                for (var front : Direction.Type.HORIZONTAL) {
+                    var facing = piece instanceof FourPosterBedBlock ? front.getOpposite() : front;
+                    var state = block.getDefaultState().with(FACING, facing);
+                    var model = models.wrap(fallback, BlockModels.getModelId(state), null, id -> atlas[0]);
+                    var left = front.rotateYClockwise();
+                    for (int mask = 1; mask <= 3; mask++) {
+                        var room = new HashMap<BlockPos, BlockState>();
+                        room.put(POS, state);
+                        if ((mask & 1) != 0) room.put(POS.offset(left), state);
+                        if ((mask & 2) != 0) room.put(POS.offset(left.getOpposite()), state);
+                        int[] touched = {0};
+                        render(room, POS, model).forEach(q -> {
+                            assertTrue(q.faceNormal().isFinite());
+                            for (int i = 0; i < 4; i++) {
+                                double u = (q.x(i)-.5)*left.getOffsetX() + (q.z(i)-.5)*left.getOffsetZ();
+                                assertTrue(Math.abs(u) <= .5);
+                                if (u == .5) touched[0] |= 1;
+                                if (u == -.5) touched[0] |= 2;
+                            }
+                        });
+                        assertEquals(mask, touched[0], piece.path());
+                    }
                 }
             }
         });

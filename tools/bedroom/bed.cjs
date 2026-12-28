@@ -1,10 +1,20 @@
 'use strict';
 // Two metres from head to foot. Each extra column adds a full sleeping place.
-module.exports=function bed(style,g,columns=2){
+module.exports=function bed(style,g,columns=1){
  const {box,beam,rod,lathe,face,panel,frame}=g;
  const W='wood',I='inlay',B='brass',L='linen',T='cloth',S='stitch',D='border';
  const pi=Math.PI,C=Math.cos,F=Math.sin,seq=(n,f)=>Array.from({length:n},(_,i)=>f(i));
  const H=32*columns,modern=style==='modern',geo=style==='georgian';
+ // Each end and each repeat must have complete panels and motifs. Keep
+ // the post clearance at the two outside edges only.
+ function bays(margin, count) {
+   return seq(columns,i=>{
+     const start=i*64-H+(i===0?margin:0),end=(i+1)*64-H-(i===columns-1?margin:0);
+     const total=typeof count==='function'?count(end-start):count;
+     const pitch=(end-start)/total;
+     return seq(total,j=>[start+(j+.5)*pitch,pitch]);
+   }).flat();
+ }
  const half=H-4.6,deck=modern?17:geo?23:22;
  const cap=(m,x,y,z,a,b,thickness=.27)=>panel(m,[[x,y+b],[x+a,y],[x,y-b],[x-a,y]],z,thickness);
  function star(x,y,z,r){
@@ -79,7 +89,10 @@ module.exports=function bed(style,g,columns=2){
      }
    }
    const r=H-5;
-   const bow=seq(35,i=>{
+   const bow=columns>1?seq(49,i=>{
+     const x=Math.max(-r,Math.min(r,(i-24)*4));
+     return [x,76+9.3*C(pi*x/64)**4-2.8*F(pi*x/64)**6];
+   }).filter(([x],i,a)=>!i||x!==a[i-1][0]):seq(35,i=>{
      const u=(i-17)/17,t=Math.abs(u);
      return [r*u,76+9.3*C(t*pi*.5)**4-4.2*Math.exp(-((t-.84)**2)/.012)];
    });
@@ -91,17 +104,19 @@ module.exports=function bed(style,g,columns=2){
    frame(W,outer,-56.85,2,1.88);
    frame(I,outer,-55.86,.33,.24);
    const cy=61;
-   const diamond=[[0,cy+13],[columns*11.2,cy],[0,cy-13],[-columns*11.2,cy]];
-   frame(I,diamond,-57.2,.47,.44);
-   star(0,cy,-57.16,7.1);
-   if(columns===2)for(let s of [-1,1]){cap(I,s*32,cy,-57.14,2.9,1.55);cap(I,s*38,cy,-57.14,1,1)}
+   for(const [x] of bays(0,1)){
+     const w=columns===1?11.2:16;
+     frame(I,[[x,cy+13],[x+w,cy],[x,cy-13],[x-w,cy]],-57.2,.47,.44);
+     star(x,cy,-57.16,7.1);
+     if(columns>1)for(const s of [-1,1])cap(I,x+s*21,cy,-57.14,1.3,1.1);
+   }
    // The foot is low enough for the turned-down counterpane to remain visible.
    box(W,0,25.1,59.55,2*r,20.8,4.7);
    box(W,0,34.75,59.55,2*r,2.1,6.4);
    box(W,0,15.8,59.55,2*r,1.9,5.65);
    box(I,0,33.37,61.94,2*r,.39,.35);
-   for(let i=0;i<columns;i++){
-     const x=(i-(columns-1)/2)*(2*r-8)/columns,h=(r-4)/columns-2;
+   for(const [x,pitch] of bays(9,1)){
+     const h=pitch/2-2;
      const p=[[x-h+2,18.6],[x+h-2,18.6],[x+h,20.6],[x+h,29.7],[x+h-2,31.7],[x-h+2,31.7],[x-h,29.7],[x-h,20.6]];
      frame(W,p,62.25,1.35,1.03);star(x,25.1,62,4.55);
      for(let s of [-1,1])cap(I,x+s*10.5,25.1,62,3.8,.8);
@@ -153,9 +168,9 @@ module.exports=function bed(style,g,columns=2){
      const xyz=(a,y,d)=>across?[a,y,side*(Z+d)]:[side*(r+d),y,a];
      const rail=(y,h,w)=>box(W,...xyz(0,y,0),across?2*halfRail:w,h,across?w:2*halfRail);
      rail(141.26,7.98,4.4);rail(137.2,1.15,5.84);rail(145.7,1.49,5.47);rail(146.95,1.46,7.1);
-     const count=Math.round(halfRail*.19),pitch=2*halfRail/count;
-     for(let i=0;i<count;i++){
-       const x=(i+.5)*pitch-halfRail;
+     const count=Math.round(halfRail*.19),step=2*halfRail/count;
+     const frieze=across?bays(H-halfRail,w=>Math.round(w/10.5)):seq(count,i=>[(i+.5)*step-halfRail,step]);
+     for(const [x,pitch] of frieze){
        const diamond=[[0,3.2],[pitch*.452,0],[0,-3.2],[-pitch*.452,0]].map(([u,v])=>xyz(x+u,141.3+v,2.39));
        for(let j=0;j<4;j++)beam(W,diamond[j],diamond[(j+1)%4],.77,.77);
        const corners=[[0,1.79],[1.35,0],[0,-1.79],[-1.35,0]].map(([u,v])=>xyz(x+u,141.3+v,2.28));
@@ -180,10 +195,10 @@ module.exports=function bed(style,g,columns=2){
    }
    const rect=(x,y,w,h)=>[[x-w,y-h],[x+w,y-h],[x+w,y+h],[x-w,y+h]];
    for(let level=0;level<2;level++){
-     const bays=level===0?2*columns:columns*2-1,step=2*(r-3.45)/bays;
+     const fields=bays(H-r+3.45,level&&columns===1?1:2);
      const cy=level===0?56.07:90.47,fh=level===0?14.6:15;
-     for(let j=0;j<bays;j++){
-       const x=(j+.5-bays*.5)*step,w=step*.5-1.6;
+     for(let j=0;j<fields.length;j++){
+       const [x,step]=fields[j],w=step*.5-1.6;
        if(j)box(W,x-step/2,cy,-57.35,2.46,2*fh+1.98,2.22);
        frame(W,rect(x,cy,w,fh),-56.99,1.41,2.13);
        frame(W,rect(x,cy,w-1.4,fh-1.43),-57.16,.81,1.36);
@@ -203,16 +218,14 @@ module.exports=function bed(style,g,columns=2){
        }
      }
    }
-   for(let j=-columns*3;j<=columns*3;j++){
-     const x=j*(r-8)/(columns*3);
+   for(const [x] of bays(8,w=>Math.round(w/10.5))){
      frame(W,[[x,110.1],[x+3.8,113],[x,115.9],[x-3.8,113]],-56.98,.78,1.18);
    }
    box(W,0,25.9,59.75,r*2,20.8,4.6);
    box(W,0,36.6,59.75,r*2,2.2,6.5);
    box(W,0,15.8,59.75,r*2,2.1,5.84);
-   const n=2*columns;
-   for(let i=0;i<n;i++){
-     const x=((i+.5)/n*2-1)*(r-3),u=(r-3)/n-1;
+   for(const [x,pitch] of bays(H-r+3,2)){
+     const u=pitch/2-1;
      const framePts=[[x-u,18.6],...arch(x,23,10,u),[x+u,18.6]];
      frame(W,framePts,62.4,1.6,1.2);
      frame(I,[[x,30.5],[x+5.1,25],[x,19.4],[x-5.1,25]],62.23,.63,.4);

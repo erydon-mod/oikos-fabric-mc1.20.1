@@ -135,6 +135,11 @@ public final class CorniceBlock extends HorizontalFacingBlock {
     }
 
     @Override
+    public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
+        return state.getFluidState().isEmpty();
+    }
+
+    @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
         return layout(world, pos, state).shape();
     }
