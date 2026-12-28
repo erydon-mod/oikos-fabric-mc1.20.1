@@ -72,6 +72,14 @@ tasks.named('processResources') {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // The full furniture and light mesh tests share a single Fabric test worker.
+    maxHeapSize = '1G'
+    testLogging { exceptionFormat = 'full' }
+    afterSuite { suite, result ->
+        if (result.exceptions && !suite.className) {
+            result.exceptions.each { error -> logger.error("Test suite failed in " + suite.name, error) }
+        }
+    }
     workingDir = layout.buildDirectory.dir('test-runtime').get().asFile
     doFirst { workingDir.mkdirs() }
     systemProperty 'java.awt.headless', 'true'
