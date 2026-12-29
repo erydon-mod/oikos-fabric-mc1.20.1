@@ -37,8 +37,65 @@ def gilt():
             "_n": Image.new("RGBA", (64, 64), (128, 128, 255, 255))}
 
 
-def veneer(wood):
-    """Open-pore oak and figured walnut have distinct grain."""
+def study_grain(name, base, seed):
+    """The six concept grain patterns, at their original exposure."""
+    rng = np.random.default_rng(seed)
+    size = N
+    y,x = np.mgrid[:size,:size] * (tau/size)
+
+    def vary(rows, cols):
+        # Periodic noise across the six-block grain repeat.
+        data = rng.normal(size=(rows,cols))
+        u,v = x*cols/tau,y*rows/tau
+        i,j = u.astype(int)%cols,v.astype(int)%rows
+        u,v = u%1,v%1
+        u,v = u*u*(3-2*u),v*v*(3-2*v)
+        return ((1-v)*((1-u)*data[j,i]+u*data[j,(i+1)%cols])
+                +v*((1-u)*data[(j+1)%rows,i]+u*data[(j+1)%rows,(i+1)%cols]))
+
+    drift = .018*vary(5,4)+.004*vary(22,12)
+    axis = y + drift
+    rings = 38*axis+.76*vary(21,4)
+    fibres = 2.6*vary(N,46) + 2.2*vary(N,N) + 2.6*vary(110,5)
+    pores = np.maximum(0, vary(N,95)-1.23)
+    grain = np.cos(rings)
+    stripe = np.maximum(0,grain)**6
+    if name == 'Sycamore':
+        curl = np.sin(23*x+1.8*np.sin(3*y+x)+vary(8,4))
+        tone = 7*curl + 3*vary(8,6) + .76*fibres - 3*stripe - 3*pores
+    elif name == 'Pearwood':
+        tone = 4*vary(16,3)+3*np.sin(12*axis)+.65*fibres-4*stripe-4*pores
+    elif name == 'Satinwood':
+        glow = np.sin(8*axis + 1.8*np.cos(4*x+y)+1.6*vary(9,8))
+        tone = 10*glow + 3*vary(17,4)+.84*fibres+2*grain-4*stripe-3*pores
+    elif name == 'Smoked ash':
+        tone = 9*vary(14,3)+4*grain + fibres - 16*stripe - (12+22*stripe)*pores
+    elif name == 'Mahogany':
+        ribbon = np.sin(13*axis + .44*np.sin(x+3*y) + .52*vary(13,4))
+        tone = 13*ribbon + 4*vary(49,5) + fibres + 2*grain - 4*stripe - 11*pores
+    elif name == 'Macassar ebony':
+        t = 29*(axis+1.4*drift)+vary(19,2)
+        gold = np.maximum(0,np.sin(t))**5 * np.clip(.76+.56*vary(16,2),0,1.5)
+        tone = 25*gold + 6*vary(22,2) + 4*np.cos(2*rings) + .82*fibres - 7*pores
+    else:
+        raise ValueError(name)
+    tint = (1,.94,.85) if name in ('Sycamore','Smoked ash') else (1.24,.85,.52)
+    return np.clip(base + tone[:,:,None]*tint,0,255).astype(np.uint8), tone, pores
+
+
+def ebony_finish(colour):
+    # Preserve the rounded 1.0.42 colour, including stave variation, before
+    # reducing the RGB channels by 30%. Relief comes from the original grain.
+    previous = np.rint(np.rint(colour) * .8)
+    return previous * 7 / 10
+
+
+def veneer(wood, *, stock=False):
+    """Cut parquet and inlay before applying the final ebony tint."""
+    if wood == "ebony":
+        colour, value, pores = study_grain("Macassar ebony", (40, 30, 26), 1078)
+        base = rgb(colour * .8)
+        return polish(base if stock else rgb(ebony_finish(np.asarray(base))), value, pores)
     seeds = {"walnut": 517, "oak": 163}
     rng = np.random.default_rng(seeds[wood])
     y, x = np.mgrid[:N, :N] * (tau / N)
@@ -79,6 +136,10 @@ def veneer(wood):
                  - 12*grain*growth**4 + 3*np.sin(phase) + fibre - 13*pores)
     contrast = {"walnut": .65, "oak": 1.0}[wood]
     diffuse = rgb(base + contrast * value[:, :, None] * (1.04, .87, .61))
+    return polish(diffuse, value, pores)
+
+
+def polish(diffuse, value, pores):
     # Compute the relief on the uncut torus so that neighbouring tiles share
     # their derivatives, including at the 6x6 repeat boundary.
     spec = np.full((N, N, 4), (198, 10, 4, 255), dtype=float)

@@ -102,7 +102,9 @@ The three layer shapes grow in eighths up to 8/8. Click a broad face of a horizo
 
 ## Laying parquet
 
-Search for **Floorboard**, **Herringbone** or **Basketweave** in Creative. Oak and walnut herringbone use square-ended staves laid parallel to the block edges. They meet at right angles to form a diagonal zigzag. The basketweave has oak ribbons with walnut centres and small oak diamonds set into walnut squares.
+Search for **Floorboard**, **Herringbone** or **Basketweave** in Creative. Oak, walnut and ebony herringbone use square-ended staves laid parallel to the block edges. They meet at right angles to form a diagonal zigzag. The basketweave has oak ribbons with walnut centres and small oak diamonds set into walnut squares.
+
+With LabPBR shaders, ebony herringbone uses the fine grain relief of plain ebony. The grain follows each stave and the dark joints sit flush, softening reflections along the edges without changing the wood colour.
 
 | Pattern | Block | Layer | Stairs |
 | --- | --- | --- | --- |

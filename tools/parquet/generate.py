@@ -6,21 +6,24 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from materials import N, rgb, veneer
+from materials import N, ebony_finish, rgb, veneer
 
 TEXTURES = Path(__file__).resolve().parents[2] / "src/main/resources/assets/oikos/textures/block"
-PATTERNS = ("oak_herringbone", "walnut_herringbone", "basketweave", "oak_floorboards", "walnut_floorboards")
+PATTERNS = ("oak_herringbone", "walnut_herringbone", "basketweave", "oak_floorboards", "walnut_floorboards",
+            "ebony_herringbone", "ebony_floorboards")
 
 
 @cache
-def stock(wood):
+def stock(wood, flush=False):
     """Albedo, smoothness and fine grain relief from the furniture timber."""
-    maps = veneer(wood)
+    maps = veneer(wood, stock=True)
     colour = np.asarray(maps[""], dtype=float)
-    return np.dstack((colour, np.asarray(maps["_s"])[:, :, 0], colour[:, :, 0] - colour[:, :, 0].mean()))
+    relief = (np.asarray(maps["_n"])[:, :, :2] if flush
+              else colour[:, :, 0] - colour[:, :, 0].mean())
+    return np.dstack((colour, np.asarray(maps["_s"])[:, :, 0], relief))
 
 
-def cut(wood, origin_x, origin_y, along, across, seed, variation=1):
+def cut(wood, origin_x, origin_y, along, across, seed, variation=1, *, flush=False):
     # A stave can straddle either wrap seam. Choose its stock and colour by
     # the position of its first corner on the torus, never by the block tile.
     rng = np.random.default_rng(seed)
@@ -28,25 +31,29 @@ def cut(wood, origin_x, origin_y, along, across, seed, variation=1):
     u = along + rng.integers(N, size=(N, N))[corner]
     v = across + rng.integers(N, size=(N, N))[corner]
     # All cuts follow the pixel grid, including the quarter-turned staves.
-    sample = stock(wood)[v % N, u % N]
+    sample = stock(wood, flush)[v % N, u % N]
     tone = (rng.random((N, N))[corner] - .5) * variation
     hue = rng.random((N, N))[corner] - .5
-    spread = (35, 30, 22) if wood == "oak" else (24, 17, 12)
+    spread = {"oak": (35, 30, 22), "walnut": (24, 17, 12), "ebony": (13, 10, 8)}[wood]
     sample[:, :, :3] += tone[:, :, None] * spread + hue[:, :, None] * (3, 0, -5)
-    sample[:, :, 3] += 10*tone
+    # Cap lighter staves at the stock sheen on a flush-polished floor.
+    sample[:, :, 3] += 10*(np.minimum(tone, 0) if flush else tone)
     return sample
 
 
-def finish(boards, joint):
+def finish(boards, joint, *, grain_normal=None):
     # Only the filler darkens the albedo. The shader lights the polished
     # edges from the normals. Compute slopes before cutting, including wrap.
     diffuse = boards[:, :, :3] * (1 - .24*joint[:, :, None])
     spec = np.full((N, N, 4), (198, 10, 4, 255), dtype=float)
     spec[:, :, 0] = boards[:, :, 3] - 70*joint
     normal = np.full((N, N, 4), (128, 128, 255, 255), dtype=float)
-    height = .11*boards[:, :, 4] - 21*joint
-    for channel, axis in enumerate((1, 0)):
-        normal[:, :, channel] += np.roll(height, 1, axis) - np.roll(height, -1, axis)
+    if grain_normal is not None:
+        normal[:, :, :2] = grain_normal
+    else:
+        height = .11*boards[:, :, 4] - 21*joint
+        for channel, axis in enumerate((1, 0)):
+            normal[:, :, channel] += np.roll(height, 1, axis) - np.roll(height, -1, axis)
     return {"": rgb(diffuse), "_s": rgb(spec), "_n": rgb(normal)}
 
 
@@ -61,8 +68,15 @@ def herringbone(wood):
     u = x % pitch + offset*horizontal
     v = y % pitch + offset*~horizontal
     along, across = np.where(horizontal, u, v), np.where(horizontal, v, u)
-    boards = cut(wood, x-u, y-v, along, across, 1910)
-    return finish(boards, (along == 0) | (across == 0))
+    flush = wood == "ebony"
+    boards = cut(wood, x-u, y-v, along, across, 1910, flush=flush)
+    grain_normal = None
+    if flush:
+        # Follow the same axis swap as the grain. Keep the dark, matt joint
+        # without carving a reflective bevel across each end of the stave.
+        xy = boards[:, :, 4:6]
+        grain_normal = np.where(horizontal[:, :, None], xy, xy[:, :, ::-1])
+    return finish(boards, (along == 0) | (across == 0), grain_normal=grain_normal)
 
 
 def basketweave():
@@ -108,10 +122,17 @@ def floorboards(wood):
     return finish(boards, (along == 0) | (across == 0))
 
 
-def sheets(pattern):
+def lay(pattern):
     if pattern.endswith("_floorboards"):
         return floorboards(pattern.removesuffix("_floorboards"))
     return basketweave() if pattern == "basketweave" else herringbone(pattern.removesuffix("_herringbone"))
+
+
+def sheets(pattern):
+    maps = lay(pattern)
+    if pattern.startswith("ebony_"):
+        maps[""] = rgb(ebony_finish(np.asarray(maps[""])))
+    return maps
 
 
 if __name__ == "__main__":

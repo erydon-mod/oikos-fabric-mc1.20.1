@@ -362,6 +362,36 @@ class BookshelfModelTest {
     }
 
     @Test
+    void ebonyHerringboneHasTheFineReliefOfPlainEbony() {
+        long timberRelief = 0, floorRelief = 0;
+        long timberGloss = 0, staveGloss = 0;
+        int stavePixels = 0;
+        for (int tile = 0; tile < 36; tile++) {
+            var timber = checkMaterials(new Identifier("oikos", "block/ebony/" + tile));
+            var floor = checkMaterials(new Identifier("oikos", "block/ebony_herringbone/" + tile));
+            for (int i = 0; i < floor.normal.length; i++) {
+                for (int shift = 0; shift <= 8; shift += 8) {
+                    int plain = (timber.normal[i] >>> shift & 255) - 128;
+                    int parquet = (floor.normal[i] >>> shift & 255) - 128;
+                    assertTrue(Math.abs(parquet) <= 6, "bevel exceeds the plain ebony grain");
+                    timberRelief += plain * plain;
+                    floorRelief += parquet * parquet;
+                }
+                timberGloss += timber.specular[i] & 255;
+                int gloss = floor.specular[i] & 255;
+                if (gloss >= 150) { // exclude the matt filler
+                    staveGloss += gloss;
+                    stavePixels++;
+                }
+            }
+        }
+        assertEquals(1.0, (double) floorRelief / timberRelief, .05);
+        double polish = timberGloss / (36.0 * 64 * 64);
+        double staves = (double) staveGloss / stavePixels;
+        assertTrue(staves <= polish && staves >= polish - 3);
+    }
+
+    @Test
     void allInlaysHave47DifferentCutoutsIncludingATransparentCentre() {
         for (String wood : Oikos.WOODS) {
             for (String style : List.of("georgian", "gothic", "modern")) {
