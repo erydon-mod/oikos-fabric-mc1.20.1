@@ -21,7 +21,7 @@
     {"config": "oikos.doors.mixins.json", "environment": "client"}
   ],
   "custom": {
-    "erydon:family_compatibility_generation": 2
+    "erydon:family_compatibility_generation": 3
   },
   "suggests": {
     "indium": "*"
