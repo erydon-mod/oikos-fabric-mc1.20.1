@@ -35,7 +35,7 @@ class DebugStickPropertiesTest {
                 if (light.fixture() == LightFixture.MODERN_TABLE || light.fixture() == LightFixture.GOTHIC_TABLE) expected.add("shade");
                 if (light.fixture().picture()) expected.add(0, "extended");
                 if (light.wallMounted()) expected.add("offset");
-                expected.add("size");
+                if (!light.fixture().spotlight()) expected.add("size");
                 assertEquals(expected, controls(state));
             }
         }
@@ -69,7 +69,7 @@ class DebugStickPropertiesTest {
             for (var state : panel.getStateManager().getStates()) {
                 boolean plain = switch (panel.style()) {
                     case "modern" -> true;
-                    case "georgian" -> switch (state.get(PanellingBlock.PART)) {
+                    case "georgian" -> switch (PanellingBlock.storedPart(state)) {
                         case DADO, EXTRA -> true;
                         default -> false;
                     };

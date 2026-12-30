@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.function.Function;
 
+import static com.oliver.oikos.client.BookshelfPreviewTest.timberOffset;
 import static com.oliver.oikos.client.BookshelfDoorPreviewTest.render;
 import static com.oliver.oikos.client.BookshelfPreviewTest.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -45,7 +46,7 @@ class TableModelTest {
                                    BlockState state) {
         Function<SpriteIdentifier, Sprite> texture = id -> {
             String path = id.getTextureId().getPath();
-            return atlas[(path.startsWith("block/oak/") ? 36 : 0)
+            return atlas[timberOffset(path.split("/")[1])
                     + Integer.parseInt(path.substring(path.lastIndexOf('/') + 1))];
         };
         var original = bake(table.path(), Direction.NORTH, atlas[0]);
@@ -62,7 +63,7 @@ class TableModelTest {
                 float height = TableBlock.isLow(state) ? .5f : 1;
                 var model = wrap(models, atlas, table, false, state);
                 assertTrue(SodiumTerrain.furniture(model));
-                int base = table.wood().equals("oak") ? 36 : 0;
+                int base = timberOffset(table.wood());
                 var item = wrap(models, atlas, table, true);
                 assertTrue(item.isVanillaAdapter());
                 assertSame(item.getQuads(null, null, null), item.getQuads(null, null, null));
@@ -95,7 +96,7 @@ class TableModelTest {
                     double[] area = {0};
                     render(cells, POS, model).forEach(q -> {
                         assertEquals(1, q.faceNormal().length(), .015);
-                        int wood = q.tag() == FurnitureMeshes.INLAY ? 36-base : base;
+                        int wood = q.tag() == FurnitureMeshes.INLAY ? timberOffset(Oikos.inlayWood(table.wood())) : base;
                         int slot = wood + Synapheia.repeatTileIndex(POS.getX(), POS.getY(), POS.getZ(), q.lightFace());
                         var quad = baked.get(emitted[0]++);
                         assertSame(atlas[slot], quad.getSprite());

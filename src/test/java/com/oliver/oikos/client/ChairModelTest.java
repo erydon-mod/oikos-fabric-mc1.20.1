@@ -16,6 +16,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
+import static com.oliver.oikos.client.BookshelfPreviewTest.timberOffset;
 import static com.oliver.oikos.ChairBlock.HALF;
 import static com.oliver.oikos.ChairBlock.TUCKED;
 import static com.oliver.oikos.client.BookshelfDoorPreviewTest.render;
@@ -25,14 +26,13 @@ import static net.minecraft.block.enums.DoubleBlockHalf.UPPER;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ChairModelTest {
-    private static final int GILT = 72;
+    private static final int GILT = 108;
     private record Seam(float x, float z) {}
 
     private static int slot(String path) {
         if (path.equals("block/chair/gilt")) return GILT;
-        assertTrue(path.startsWith("block/oak/") || path.startsWith("block/walnut/"));
         int index = Integer.parseInt(path.substring(path.lastIndexOf('/')+1));
-        return (path.startsWith("block/oak/") ? 36 : 0) + index;
+        return timberOffset(path.split("/")[1]) + index;
     }
 
     @Test
@@ -43,7 +43,7 @@ class ChairModelTest {
             var origin = new BlockPos(-27, 65, 41);
             var tiles = new HashSet<String>();
             for (var block : Oikos.CHAIRS) {
-                int base = block.wood().equals("oak") ? 36 : 0;
+                int base = timberOffset(block.wood());
                 for (Direction front : Direction.Type.HORIZONTAL) {
                     int faces = 0;
                     var feet = new HashSet<Integer>();
@@ -85,7 +85,7 @@ class ChairModelTest {
                                 if (Math.abs(across) > .2) keyBevels.add(across > 0 ? right : right.getOpposite());
                                 if (Math.abs(n.y()) > .2) keyBevels.add(n.y() > 0 ? Direction.UP : Direction.DOWN);
                             }
-                            int timber = q.tag() == FurnitureMeshes.INLAY ? 36 - base : base;
+                            int timber = q.tag() == FurnitureMeshes.INLAY ? timberOffset(Oikos.inlayWood(block.wood())) : base;
                             int slot = gilt ? GILT : timber + Synapheia.repeatTileIndex(
                                     pos.getX(), pos.getY(), pos.getZ(), q.lightFace());
                             assertSame(sprites[slot], baked.get(count[0]++).getSprite());
@@ -169,7 +169,7 @@ class ChairModelTest {
                 }
             }
             assertEquals(40, shapes.size());
-            assertEquals(73, tiles.size());
+            assertEquals(109, tiles.size());
         });
     }
 
@@ -182,7 +182,7 @@ class ChairModelTest {
         withAtlas(sprites -> {
             var models = new OikosClient.Models(null);
             for (var block : Oikos.CHAIRS) {
-                int base = block.wood().equals("oak") ? 36 : 0;
+                int base = timberOffset(block.wood());
                 var item = models.wrap(bake(block.path(), Direction.NORTH, sprites[base]),
                         new ModelIdentifier("oikos", block.path(), "inventory"), null,
                         id -> sprites[slot(id.getTextureId().getPath())]);
@@ -192,7 +192,7 @@ class ChairModelTest {
                 assertTrue(quads.stream().anyMatch(q -> q.getSprite() == sprites[base]));
                 assertTrue(quads.size() <= 190, block::path);
                 assertEquals(!block.design().equals("klismos"),
-                        quads.stream().anyMatch(q -> q.getSprite() == sprites[36 - base]));
+                        quads.stream().anyMatch(q -> q.getSprite() == sprites[timberOffset(Oikos.inlayWood(block.wood()))]));
                 assertEquals(block.design().equals("thronos"),
                         quads.stream().anyMatch(q -> q.getSprite() == sprites[GILT]));
             }

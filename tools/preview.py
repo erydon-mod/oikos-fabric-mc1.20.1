@@ -262,11 +262,11 @@ def proof():
     draw.text((1608, 115), "64×     /     Double-sided     /     Design study", fill=COPPER, font=font(23), anchor="rs")
     draw.line((70, 162, 1610, 162), fill="#cdbba6", width=2)
     for i, wood in enumerate(WOODS):
-        x = 443 + i*794
+        x = round((i + .5)*1560/len(WOODS)) + 60
         layer = Image.new("L", page.size)
         ImageDraw.Draw(layer).ellipse((x-240, 630, x+230, 733), 92)
         page.paste("#593825", mask=layer.filter(ImageFilter.GaussianBlur(25)))
-        view = render(wood, (0, 10)[i], 820, 23, 16)
+        view = render(wood, (0, 10, 4)[i], 742, 23, 16)
         put(page, view.resize((view.width//2, view.height//2), Image.Resampling.LANCZOS), x, 191)
         draw.text((x, 767), "Polished "+wood, fill=INK, font=font(31, True), anchor="mt")
     draw.line((70, 831, 1610, 831), fill="#cdbba6", width=2)

@@ -130,14 +130,55 @@ class SynapheiaColumnsTest {
             assertTrue(world.reads < 25, "sparse edits must skip the untouched stretch of column");
             String[] parts = {"crown", "middle", "extra", "extra", "dado"};
             for (int i = 0; i < 5; i++) {
-                assertEquals(parts[i], world.getBlockState(top.down(i)).get(PanellingBlock.PART).asString());
+                assertEquals(parts[i], PanellingBlock.storedPart(world.getBlockState(top.down(i))).asString());
             }
             assertFalse(PanellingBlock.inlay(world.getBlockState(top.down())));
-            assertEquals(PanellingBlock.Part.SINGLE, world.getBlockState(bottom).get(PanellingBlock.PART));
-            assertEquals(PanellingBlock.Part.SINGLE, world.getBlockState(bottom.up()).get(PanellingBlock.PART));
-            assertEquals(PanellingBlock.Part.BOTTOM, world.getBlockState(bottom.up(2)).get(PanellingBlock.PART));
-            assertEquals(PanellingBlock.Part.TOP, world.getBlockState(bottom.up(3)).get(PanellingBlock.PART));
+            assertEquals(PanellingBlock.Part.SINGLE, PanellingBlock.storedPart(world.getBlockState(bottom)));
+            assertEquals(PanellingBlock.Part.SINGLE, PanellingBlock.storedPart(world.getBlockState(bottom.up())));
+            assertEquals(PanellingBlock.Part.BOTTOM, PanellingBlock.storedPart(world.getBlockState(bottom.up(2))));
+            assertEquals(PanellingBlock.Part.TOP, PanellingBlock.storedPart(world.getBlockState(bottom.up(3))));
         }
+    }
+
+    @Test void panelDoorsKeepOffsetAndVerticalCarvingsWhenPasted() {
+        for (var door : Oikos.PANEL_DOORS) for (var offset : PanelDoorBlock.Mount.values()) {
+            var world = new Edits();
+            var panel = door.getDefaultState().with(PanelDoorBlock.OFFSET,offset);
+            var next = panel.cycle(PanelDoorBlock.OFFSET);
+            assertTrue(SynapheiaColumns.grouped(panel));
+            for (int i=0;i<3;i++) world.paste(BASE.up(i),panel);
+            world.paste(BASE.up(3),next);
+            world.finish();
+            assertSame(panel.with(PanellingBlock.PART,PanellingBlock.Part.DADO),world.getBlockState(BASE));
+            assertSame(panel.with(PanellingBlock.PART,PanellingBlock.Part.MIDDLE),world.getBlockState(BASE.up()));
+            assertSame(panel.with(PanellingBlock.PART,PanellingBlock.Part.CROWN),world.getBlockState(BASE.up(2)));
+            assertSame(next,world.getBlockState(BASE.up(3)));
+        }
+    }
+
+    @Test void pastedRailingStackFollowsItsSupportAndRetainsWaterAndPostSpacing() {
+        var world = new Edits();
+        var support = BASE.down();
+        var stair = Blocks.OAK_STAIRS.getDefaultState();
+        world.paste(support, stair);
+        for (int y=0; y<32; y++) {
+            world.paste(BASE.up(y), Oikos.RAILINGS.get(y % 6).getDefaultState()
+                    .with(RailingBlock.WATERLOGGED,y == 1).with(RailingBlock.SPACING,RailingBlock.Spacing.EVERY_3));
+        }
+        world.finish();
+        for (int y=0; y<32; y++) {
+            var state = world.getBlockState(BASE.up(y));
+            assertNotEquals(RailingBlock.Profile.FLAT,state.get(RailingBlock.PROFILE));
+            assertEquals(y == 1,state.get(RailingBlock.WATERLOGGED));
+            assertEquals(RailingBlock.Spacing.EVERY_3,state.get(RailingBlock.SPACING));
+        }
+        world.paste(support, Blocks.STONE.getDefaultState());
+        world.finish();
+        for (int y=0; y<32; y++) {
+            assertEquals(y % 2 == 0 ? RailingBlock.Profile.FLAT : RailingBlock.Profile.FLAT_ODD,
+                    world.getBlockState(BASE.up(y)).get(RailingBlock.PROFILE));
+        }
+        assertTrue(world.getBlockState(BASE.up()).get(RailingBlock.WATERLOGGED));
     }
 
     private static final class Edits implements BlockView {

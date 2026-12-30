@@ -1,6 +1,9 @@
 {
   "replace": false,
   "values": [
+    "oikos:ebony_georgian_surround",
+    "oikos:ebony_gothic_surround",
+    "oikos:ebony_modern_surround",
     "oikos:oak_georgian_surround",
     "oikos:oak_gothic_surround",
     "oikos:oak_modern_surround",

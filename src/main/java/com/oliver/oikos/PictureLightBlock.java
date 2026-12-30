@@ -58,12 +58,33 @@ public class PictureLightBlock extends HorizontalFacingBlock {
 
     public static final EnumProperty<Silk> SILK = EnumProperty.of("shade", Silk.class);
 
+    public static Direction facing(BlockState state) {
+        return state.contains(FACING) ? state.get(FACING) : Direction.NORTH;
+    }
+
     public static boolean large(BlockState state) {
         return state.contains(SIZE) && state.get(SIZE) == Size.LARGE;
     }
 
     public static final IntProperty OFFSET = IntProperty.of("offset", 0, 7);
     public static final BooleanProperty EXTENDED = BooleanProperty.of("extended");
+    // Preserve existing saved facings. A diagonal turns an additional
+    // 45° clockwise around the base.
+    public static final BooleanProperty DIAGONAL = BooleanProperty.of("diagonal");
+    private static final double COS_45 = Math.sqrt(.5);
+
+    public static boolean diagonal(BlockState state) {
+        return state.contains(DIAGONAL) && state.get(DIAGONAL);
+    }
+
+    static BlockState deskFacing(BlockState state, int eighths) {
+        return state.with(FACING, Direction.fromHorizontal((eighths & 7) / 2)).with(DIAGONAL, (eighths & 1) != 0);
+    }
+
+    static BlockState deskPlacement(BlockState state, float playerYaw) {
+        // As before, the shade points back at the person placing it.
+        return deskFacing(state, Math.round(playerYaw / 45) + 4);
+    }
 
     /** The sculpture arm brings either aperture to 55/64 from the plate.
      * Only the arm extends, never the rose or shade. */
@@ -73,12 +94,61 @@ public class PictureLightBlock extends HorizontalFacingBlock {
     }
 
     static PictureLightBlock create(Settings settings, LightFixture fixture) {
+        if (fixture.spotlight()) return new Spotlight(settings, fixture);
         if (fixture.pendant()) return new CeilingLightBlock(settings, fixture);
         if (fixture.picture()) return new Picture(settings, fixture);
+        if (fixture.deskLamp()) return new DeskLamp(settings, fixture);
         if (fixture == LightFixture.MODERN_TABLE) return new ModernTableLamp(settings);
         if (fixture == LightFixture.GOTHIC_TABLE) return new GothicTableLamp(settings);
         if (fixture.mount == LightFixture.Mount.WALL) return new WallLight(settings, fixture);
         return new PictureLightBlock(settings, fixture);
+    }
+
+    /** A round, fixed-size downlight has just the two power states. */
+    private static final class Spotlight extends PictureLightBlock {
+        private static final java.util.Map<Double, VoxelShape> DISCS = new java.util.concurrent.ConcurrentHashMap<>();
+
+        Spotlight(Settings settings, LightFixture fixture) { super(settings, fixture); }
+
+        @Override protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+            builder.add(LIT);
+        }
+
+        @Override public BlockState rotate(BlockState state, BlockRotation rotation) { return state; }
+        @Override public BlockState mirror(BlockState state, BlockMirror mirror) { return state; }
+        @Override public boolean projects(BlockState state, int dx, int dz) { return false; }
+
+        @Override public @Nullable BlockState getPlacementState(ItemPlacementContext context) {
+            return context.getSide() == Direction.DOWN ? getDefaultState() : null;
+        }
+
+        @Override public boolean canPlaceAt(BlockState state, WorldView world, BlockPos pos) {
+            var above = pos.up();
+            return SpotlightMount.rise(world, above, world.getBlockState(above)) >= 0;
+        }
+
+        @Override public BlockState getStateForNeighborUpdate(BlockState state, Direction side, BlockState neighbour,
+                                                              WorldAccess world, BlockPos pos, BlockPos neighbourPos) {
+            return side == Direction.UP && SpotlightMount.rise(world, neighbourPos, neighbour) < 0
+                    ? Blocks.AIR.getDefaultState() : state;
+        }
+
+        @Override public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
+            return DISCS.computeIfAbsent(SpotlightMount.rise(world, pos), rise -> {
+                double y = 1 + rise;
+                return VoxelShapes.union(VoxelShapes.cuboid(.44, y-.01, .475, .56, y, .525),
+                        VoxelShapes.cuboid(.45, y-.01, .45, .55, y, .55),
+                        VoxelShapes.cuboid(.475, y-.01, .44, .525, y, .56));
+            });
+        }
+    }
+
+    private static final class DeskLamp extends PictureLightBlock {
+        DeskLamp(Settings settings, LightFixture fixture) { super(settings, fixture); }
+        @Override protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
+            super.appendProperties(builder);
+            builder.add(DIAGONAL);
+        }
     }
 
     private static final class GothicTableLamp extends PictureLightBlock {
@@ -120,12 +190,19 @@ public class PictureLightBlock extends HorizontalFacingBlock {
         super(settings.noCollision().nonOpaque().dynamicBounds().luminance(state -> 0)
                 .pistonBehavior(PistonBehavior.DESTROY));
         this.fixture = fixture;
+        if (fixture.spotlight()) {
+            // All finishes share the same disc, independent of orientation and power.
+            outlines = alternateOutlines = largeOutlines = largeAlternateOutlines = new VoxelShape[0][];
+            setDefaultState(getDefaultState().with(LIT, true));
+            return;
+        }
         boolean alternate = fixture.picture() || fixture == LightFixture.MODERN_TABLE;
         outlines = shapes(false, false);
         largeOutlines = shapes(true, false);
         alternateOutlines = alternate ? shapes(false, true) : outlines;
         largeAlternateOutlines = alternate ? shapes(true, true) : largeOutlines;
         var state = getDefaultState().with(FACING, Direction.NORTH).with(LIT, true);
+        if (state.contains(DIAGONAL)) state = state.with(DIAGONAL, false);
         if (state.contains(OFFSET)) state = state.with(OFFSET, 0);
         if (state.contains(EXTENDED)) state = state.with(EXTENDED, false);
         if (state.contains(SHADE)) state = state.with(SHADE, Shade.SQUARE);
@@ -139,14 +216,12 @@ public class PictureLightBlock extends HorizontalFacingBlock {
         return world.getBlockState(pos.up()).getBlock() instanceof CofferedCeilingBlock;
     }
 
-    // Eight usual layer drops, plus the dressing table's exact 54/64 surface.
-    private static final int DRESSING_DROP = 64 - DressingTableBlock.HEIGHT;
-
     private VoxelShape[][] shapes(boolean large, boolean alternate) {
-        int variants = deskMounted() ? 9 : wallMounted() ? 8 : fixture.pendant() ? PARTS * 2 : 2;
-        var shapes = new VoxelShape[4][variants];
-        for (Direction front : Direction.Type.HORIZONTAL) {
-            var row = shapes[front.getHorizontal()];
+        int variants = deskMounted() || wallMounted() ? 8 : fixture.pendant() ? PARTS * 2 : 2;
+        var shapes = new VoxelShape[fixture.deskLamp() ? 8 : 4][variants];
+        for (int heading = 0; heading < shapes.length; heading++) {
+            var front = Direction.fromHorizontal(heading & 3);
+            var row = shapes[heading];
             if (fixture.pendant()) {
                 for (var role : CeilingLightBlock.Part.values()) {
                     row[role.ordinal()] = new Outline(front, fixture, role, large, alternate, 0).shape;
@@ -157,7 +232,7 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                 }
                 continue;
             }
-            var shape = new Outline(front, fixture, CeilingLightBlock.Part.SINGLE, large, alternate, 0).shape;
+            var shape = new Outline(front, fixture, CeilingLightBlock.Part.SINGLE, large, alternate, 0, heading >= 4).shape;
             row[0] = shape;
             if (fixture.mount == LightFixture.Mount.CEILING) {
                 // The broad bezel spans the perimeter of the coffer itself.
@@ -165,7 +240,7 @@ public class PictureLightBlock extends HorizontalFacingBlock {
                 continue;
             }
             for (int i = 1; i < variants; i++) {
-                row[i] = deskMounted() ? shape.offset(0, i == 8 ? -DRESSING_DROP / 64.0 : -i / 8.0, 0)
+                row[i] = deskMounted() ? shape.offset(0, -i / 8.0, 0)
                         : shape.offset(-i * front.getOffsetX() / 8.0, 0, -i * front.getOffsetZ() / 8.0);
             }
         }
@@ -188,12 +263,19 @@ public class PictureLightBlock extends HorizontalFacingBlock {
      * empty space between suspension rods and through the iron hoop selectable. */
     private static final class Outline {
         private final Direction front;
+        private final boolean diagonal;
         private final double base, depth, extra;
         private final ArrayDeque<VoxelShape> pieces = new ArrayDeque<>();
         private final VoxelShape shape;
 
         Outline(Direction front, LightFixture fixture, CeilingLightBlock.Part role, boolean large, boolean alternate, double rise) {
+            this(front, fixture, role, large, alternate, rise, false);
+        }
+
+        Outline(Direction front, LightFixture fixture, CeilingLightBlock.Part role, boolean large, boolean alternate,
+                double rise, boolean diagonal) {
             this.front = front;
+            this.diagonal = diagonal;
             base = fixture.mountY;
             extra = alternate && fixture.picture() ? 55 - fixture.sourceDepth : 0;
             depth = fixture.mount == LightFixture.Mount.WALL ? 0 : 32;
@@ -506,6 +588,23 @@ public class PictureLightBlock extends HorizontalFacingBlock {
             double cx = 32 + (depth + z - 32)*dx + x*dz;
             double cz = 32 + (depth + z - 32)*dz - x*dx;
             double hx = dx == 0 ? halfWidth : halfDepth, hz = dz == 0 ? halfWidth : halfDepth;
+            if (diagonal) {
+                // Slice the rotated rectangle every two model units. One
+                // bounding box would fill the empty space around a long arm.
+                double x0 = 32 + (cx - cz) * COS_45, z0 = 32 + (cx + cz - 64) * COS_45;
+                double extent = (hx + hz) * COS_45;
+                int count = (int) Math.ceil(extent);
+                for (int i = 0; i < count; i++) {
+                    double a = extent * (2.0 * i / count - 1);
+                    double b = extent * (2.0 * (i + 1) / count - 1);
+                    // |x + z| <= sqrt(2) * hx and |z - x| <= sqrt(2) * hz.
+                    double near = Math.max(-extent, Math.max(-hx / COS_45 - b, a - hz / COS_45));
+                    double far = Math.min(extent, Math.min(hx / COS_45 - a, b + hz / COS_45));
+                    pieces.add(VoxelShapes.cuboid((x0+a)/64, (base+low)/64, (z0+near)/64,
+                            (x0+b)/64, (base+high)/64, (z0+far)/64));
+                }
+                return;
+            }
             var part = VoxelShapes.cuboid((cx-hx)/64, (base+low)/64, (cz-hz)/64,
                     (cx+hx)/64, (base+high)/64, (cz+hz)/64);
             pieces.add(part);
@@ -524,13 +623,18 @@ public class PictureLightBlock extends HorizontalFacingBlock {
 
     @Override
     public BlockState mirror(BlockState state, BlockMirror mirror) {
-        return rotate(state, mirror.getRotation(state.get(FACING)));
+        var front = mirror.apply(state.get(FACING));
+        if (mirror != BlockMirror.NONE && diagonal(state)) front = front.rotateYCounterclockwise();
+        return state.with(FACING, front);
     }
 
     @Override
     @Nullable
     public BlockState getPlacementState(ItemPlacementContext context) {
         var side = context.getSide();
+        if (fixture.deskLamp() && context.getPlayer() != null) {
+            return side == Direction.UP ? deskPlacement(getDefaultState(), context.getPlayerYaw()) : null;
+        }
         var front = wallMounted() && side.getAxis().isHorizontal() ? side : context.getHorizontalPlayerFacing().getOpposite();
         return wallMounted() || side == supportFace(front)
                 ? getDefaultState().with(FACING, front) : null;
@@ -546,9 +650,10 @@ public class PictureLightBlock extends HorizontalFacingBlock {
 
     static boolean supports(BlockState support, BlockView world, BlockPos pos, Direction face) {
         if (face == Direction.UP && (support.getBlock() instanceof TableBlock
+                || support.getBlock() instanceof DressingTableBlock
                 || recess64(support, world, pos) > 0)) return true;
         if (face.getAxis().isHorizontal() && support.getBlock() instanceof PanellingBlock) {
-            return support.get(FACING).getAxis() == face.getAxis();
+            return PanellingBlock.panelFace(support, face) != null;
         }
         return support.isSideSolidFullSquare(world, pos, face);
     }
@@ -576,7 +681,6 @@ public class PictureLightBlock extends HorizontalFacingBlock {
         if (support == null) return 0;
         if (TableBlock.isLow(support)) return 32;
         if (support.getBlock() instanceof BedsideBlock) return 64 - BedsideBlock.HEIGHT;
-        if (support.getBlock() instanceof DressingTableBlock) return DRESSING_DROP;
         if (!support.contains(Properties.LAYERS) && !support.contains(Properties.SLAB_TYPE)) return 0;
         var shape = support.getOutlineShape(world, pos);
         if (shape.isEmpty()) return 0;
@@ -592,7 +696,7 @@ public class PictureLightBlock extends HorizontalFacingBlock {
     }
 
     public static double inset(BlockView world, BlockPos pos, BlockState state) {
-        if (state.getBlock() instanceof SwitchBlock plate) return plate.inset(world, pos, state.get(FACING));
+        if (state.getBlock() instanceof SwitchBlock plate) return plate.inset(world, pos, state);
         return state.getBlock() instanceof PictureLightBlock light && light.wallMounted()
                 ? Math.min(7, PanellingBlock.insetEighths(world, pos, state.get(FACING)) + state.get(OFFSET)) / 8.0 : 0;
     }
@@ -613,6 +717,7 @@ public class PictureLightBlock extends HorizontalFacingBlock {
         var fixture = ((PictureLightBlock) state.getBlock()).fixture();
         double drop = fixture.mount == LightFixture.Mount.DESK ? deskDrop64(world, pos) / 64.0 : 0;
         double height = fixture.sourceY;
+        if (fixture.spotlight()) return Vec3d.ofBottomCenter(pos).add(0, height / 64 + SpotlightMount.rise(world, pos), 0);
         if (fixture.mount == LightFixture.Mount.CEILING && !fixture.pendant() && !large(state) && recessed(world, pos)) {
             height += 64 * CofferedCeilingBlock.RECESS;
         }
@@ -625,12 +730,21 @@ public class PictureLightBlock extends HorizontalFacingBlock {
             case MODERN_DESK -> height + 14;
             default -> height;
         };
-        return Vec3d.ofBottomCenter(pos).add(0, height / 64 - drop, 0)
-                .offset(state.get(FACING), sourceDepth(state) - .5 - inset(world, pos, state));
+        var centre = Vec3d.ofBottomCenter(pos).add(0, height / 64 - drop, 0);
+        var front = state.get(FACING);
+        double distance = sourceDepth(state) - .5 - inset(world, pos, state);
+        if (!diagonal(state)) return centre.offset(front, distance);
+        return centre.offset(front, distance * COS_45).offset(front.rotateYClockwise(), distance * COS_45);
     }
 
-    // Lighting can run while neighbouring chunks are still loading. The outline
-    // depends on nearby blocks, but none of its variants fills the entire cube.
+    @Override
+    public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
+        // Starlight calls getCullingFace directly while checking chunk edges.
+        // A wall mount, desk support or ceiling recess may be in that same
+        // pending chunk. Only picking and rendering should resolve the mount.
+        return VoxelShapes.empty();
+    }
+
     @Override
     public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
         return state.getFluidState().isEmpty();
@@ -641,17 +755,14 @@ public class PictureLightBlock extends HorizontalFacingBlock {
         var front = state.get(FACING);
         int index = wallMounted() ? (int) (8 * inset(world, pos, state))
                 : fixture.pendant() ? state.get(CeilingLightBlock.PART).ordinal() : 0;
-        if (deskMounted()) {
-            int drop = deskDrop64(world, pos);
-            index = drop == DRESSING_DROP ? 8 : drop / 8;
-        }
+        if (deskMounted()) index = deskDrop64(world, pos) / 8;
         if (fixture.mount == LightFixture.Mount.CEILING && recessed(world, pos)) {
             index += fixture.pendant() ? PARTS : 1;
         }
         boolean alternate = extension(state) > 0 || state.contains(SHADE) && state.get(SHADE) == Shade.ROUND;
         var shapes = large(state) ? (alternate ? largeAlternateOutlines : largeOutlines)
                 : (alternate ? alternateOutlines : outlines);
-        return shapes[front.getHorizontal()][index];
+        return shapes[front.getHorizontal() + (diagonal(state) ? 4 : 0)][index];
     }
 
     /** Owner minus ray cell for horizontal projections. */
@@ -663,7 +774,7 @@ public class PictureLightBlock extends HorizontalFacingBlock {
             return dx == front.getOffsetX() && dz == front.getOffsetZ() || large(state) && fixture.picture();
         }
         int role = fixture.pendant() ? state.get(CeilingLightBlock.PART).ordinal() : 0;
-        var shape = (large(state) ? largeOutlines : outlines)[front.getHorizontal()][role];
+        var shape = (large(state) ? largeOutlines : outlines)[front.getHorizontal() + (diagonal(state) ? 4 : 0)][role];
         return crosses(shape, Direction.Axis.X, dx) && crosses(shape, Direction.Axis.Z, dz);
     }
 

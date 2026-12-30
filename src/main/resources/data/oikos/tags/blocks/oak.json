@@ -38,9 +38,11 @@
     "oikos:oak_georgian_dressing_table",
     "oikos:oak_georgian_four_poster_bed",
     "oikos:oak_georgian_mirror",
+    "oikos:oak_georgian_panel_door",
     "oikos:oak_georgian_panelling",
     "oikos:oak_georgian_surround",
     "oikos:oak_georgian_table",
+    "oikos:oak_georgian_wall",
     "oikos:oak_glazed_cabinet",
     "oikos:oak_gothic_alcove",
     "oikos:oak_gothic_arch",
@@ -52,6 +54,7 @@
     "oikos:oak_gothic_dressing_table",
     "oikos:oak_gothic_four_poster_bed",
     "oikos:oak_gothic_mirror",
+    "oikos:oak_gothic_panel_door",
     "oikos:oak_gothic_panelling",
     "oikos:oak_gothic_surround",
     "oikos:oak_gothic_table",
@@ -79,6 +82,7 @@
     "oikos:oak_modern_dressing_table",
     "oikos:oak_modern_four_poster_bed",
     "oikos:oak_modern_mirror",
+    "oikos:oak_modern_panel_door",
     "oikos:oak_modern_panelling",
     "oikos:oak_modern_surround",
     "oikos:oak_modern_table",
@@ -98,7 +102,11 @@
     "oikos:oak_polished_stairs",
     "oikos:oak_polished_stairs_shallow_bottom",
     "oikos:oak_polished_stairs_shallow_top",
+    "oikos:oak_polished_stairs_spiral_large",
     "oikos:oak_shell_chair",
-    "oikos:oak_thronos_chair"
+    "oikos:oak_thronos_chair",
+    "oikos:oak_window_french_georgian",
+    "oikos:oak_window_gothic",
+    "oikos:oak_wine_rack"
   ]
 }

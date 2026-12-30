@@ -1,6 +1,5 @@
 package com.oliver.oikos.mixin.client;
 
-import com.oliver.oikos.client.MirrorScene;
 import com.oliver.oikos.client.PictureLighting;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.world.ClientWorld;
@@ -14,7 +13,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class PictureLightWorldMixin {
     @Inject(method = "scheduleBlockRerenderIfNeeded", at = @At("HEAD"))
     private void oikos$pictureLightChanged(BlockPos pos, BlockState before, BlockState after, CallbackInfo ci) {
-        MirrorScene.changed((ClientWorld) (Object) this, pos, before, after);
         PictureLighting.changed((ClientWorld) (Object) this, pos, before, after);
     }
 }

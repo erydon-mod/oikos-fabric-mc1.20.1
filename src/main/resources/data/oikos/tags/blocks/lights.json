@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
+    "oikos:black_spotlight",
+    "oikos:brass_spotlight",
     "oikos:georgian_desk_lamp",
     "oikos:georgian_flush_ceiling_light",
     "oikos:georgian_pendant_light",
@@ -16,6 +18,8 @@
     "oikos:modern_pendant_light",
     "oikos:modern_picture_light",
     "oikos:modern_table_lamp",
-    "oikos:modern_wall_sconce"
+    "oikos:modern_wall_sconce",
+    "oikos:silver_spotlight",
+    "oikos:white_spotlight"
   ]
 }

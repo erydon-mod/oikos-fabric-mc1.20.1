@@ -2,6 +2,7 @@ package com.oliver.oikos.client;
 
 import com.oliver.oikos.PanellingBlock;
 import com.oliver.oikos.TableBlock;
+import com.oliver.oikos.WineRackBlock;
 import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
 import net.minecraft.block.BlockState;
 import net.minecraft.util.math.BlockPos;
@@ -11,7 +12,8 @@ import net.minecraft.world.BlockRenderView;
 import java.util.ArrayList;
 
 /**
- * Single-cell subset of Oliver's ERYDON Synapheia (erydon-mod/erydon, 5d7ef84).
+ * Oikos subset of ERYDON Synapheia. Both the connected overlay and the
+ * repeating substrate use the final world-facing texture cell.
  * Panel carving stays within the same grain tile at all eight depths.
  */
 final class Synapheia {
@@ -66,11 +68,63 @@ final class Synapheia {
         return mirrorEdge(world, diagonal, state, front, inset, 1) == 0;
     }
 
+    static final int WINE_LAYOUTS = 6;
+
+    // Glazing moves independently of the structure. A state change must not
+    // break a join even while part of the group is waiting for its packet.
+    static int wineMask(BlockRenderView world, BlockPos pos, BlockState state, Direction front) {
+        if (world == null || pos == null || state == null) return 0;
+        Direction left = front.rotateYClockwise();
+        return (WineRackBlock.matches(state, world.getBlockState(pos.offset(left))) ? 1 : 0)
+                | (WineRackBlock.matches(state, world.getBlockState(pos.offset(left.getOpposite()))) ? 2 : 0)
+                | (WineRackBlock.matches(state, world.getBlockState(pos.down())) ? 4 : 0)
+                | (WineRackBlock.matches(state, world.getBlockState(pos.up())) ? 8 : 0);
+    }
+
+    // One extra lookup for a supported rack. No downward walk or saved row number.
+    static int wineTier(BlockRenderView world, BlockPos pos, BlockState state, int mask) {
+        if ((mask & 4) == 0) return 0;
+        return WineRackBlock.matches(state, world.getBlockState(pos.down(2))) ? 2 : 1;
+    }
+
+    // Split the six arrangements into two pools, as for the library. Random
+    // within each pool, stable on reload and different from every direct neighbour.
+    static int wineLayout(BlockPos pos) {
+        if (pos == null) return 0;
+        int layout = books(pos.getX(), pos.getY(), pos.getZ()).front();
+        int choices = WINE_LAYOUTS / 2;
+        return (layout / POOL_SIZE) * choices + layout % choices;
+    }
+
     // Stepped runs need their exposed moulding ends. The optional inlay is
     // local to the arch and never interrupts the joint between matching bays.
-    static boolean joinsPanel(BlockState panel, BlockState other) {
-        return PanellingBlock.matches(panel, other)
-                && other.get(PanellingBlock.PART) == panel.get(PanellingBlock.PART);
+    static boolean joinsPanel(BlockRenderView world, BlockPos neighbour, BlockState panel,
+                              Direction covered, PanellingBlock.Part part) {
+        var other = world.getBlockState(neighbour);
+        return PanellingBlock.matchesFace(panel, other, covered)
+                && PanellingBlock.profile(world, neighbour, other, covered) == part;
+    }
+
+    // Inverse of Erydon Synapheia's connectedTileIndex, W, SW, S, SE, E, NE, N, NW.
+    private static final int[] CONNECTED = indices();
+
+    private static int[] indices() {
+        int[] masks = {
+                0, 16, 17, 1, 20, 5, 84, 21, 117, 93, 215, 245,
+                4, 28, 31, 7, 80, 65, 81, 69, 213, 87, 95, 125,
+                68, 124, 255, 199, 92, 23, 116, 29, 247, 253, 119, 221,
+                64, 112, 241, 193, 113, 197, 209, 71, 223, 127, 85
+        };
+        var index = new int[256];
+        for (int i = 0; i < masks.length; i++) index[masks[i]] = i;
+        return index;
+    }
+
+    static int connectedTileIndex(int neighbours) {
+        // A diagonal contributes only between two connected edges.
+        int edges = neighbours & 0x55;
+        int eligible = (edges << 1) & ((edges >>> 1) | (edges << 7));
+        return CONNECTED[edges | (neighbours & eligible)];
     }
 
     // SynapheiaRepeatSelection.GRID -> ErydonCtmService.repeatTileIndex.

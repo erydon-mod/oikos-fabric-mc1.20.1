@@ -2,16 +2,37 @@
 // nearest-filtered RGBA32F texture. Only surfaces in occupied cells trace rays.
 uniform sampler2D oikosLightGrid;
 uniform vec4 oikosLightView;
+uniform vec4 oikosCandleChange;
 uniform float oikosIntensity;
 
 vec4 oikosFetch(int address) {
     return texelFetch(oikosLightGrid, ivec2(address % 1024, address / 1024), 0);
 }
 
+// A wine strip spans one case. Keep the light inside the half-block
+// housing, independent of glass position, with no neighbour or shadow reads.
+float oikosWineStrip(float facing, vec3 ray, vec3 surfaceNormal) {
+    vec2 front = facing < 1.5 ? vec2(0.0, 1.0) : facing < 2.5 ? vec2(-1.0, 0.0)
+               : facing < 3.5 ? vec2(0.0, -1.0) : vec2(1.0, 0.0);
+    float side = dot(ray.xz, vec2(front.y, -front.x));
+    float depth = dot(ray.xz, front);
+    float drop = -ray.y;
+    if (abs(side) >= 0.5 || depth >= 2.5/64.0 || depth <= -29.5/64.0
+            || drop <= -2.0/64.0 || drop >= 60.0/64.0) return 0.0;
+
+    // The nearest point on the line sits directly above this column of bottles.
+    // Soft reflected light keeps the corks and vertical labels visible.
+    vec3 toStrip = vec3(-front.x * depth, drop, -front.y * depth);
+    float facingStrip = max(0.0, dot(surfaceNormal, toStrip)) * inversesqrt(0.008 + dot(toStrip, toStrip));
+    float fade = smoothstep(-2.0/64.0, 0.0, drop) * (1.0 - smoothstep(0.89, 60.0/64.0, drop));
+    return fade * (0.95 + 0.85 * facingStrip) / (1.0 + drop * drop + 2.4 * depth * depth);
+}
+
 float oikosPictureWash(int address, vec3 point, vec3 surfaceNormal, bool wax) {
     vec4 emitter = oikosFetch(address);
-    vec4 cone = oikosFetch(address + 1);
     vec3 ray = point - emitter.xyz;
+    if (emitter.w < 0.0) return oikosWineStrip(-emitter.w, ray, surfaceNormal);
+    vec4 cone = oikosFetch(address + 1);
     bool candle = cone.w < 0.0;
     float drop = sign(cone.y) * ray.y;
     float reach = abs(cone.y);
@@ -27,6 +48,7 @@ float oikosPictureWash(int address, vec3 point, vec3 surfaceNormal, bool wax) {
     float facing = mod(floor(tag) - 1.0, 4.0);
     vec2 front = facing < 0.5 ? vec2(0.0, 1.0) : facing < 1.5 ? vec2(-1.0, 0.0)
                : facing < 2.5 ? vec2(0.0, -1.0) : vec2(1.0, 0.0);
+    if (!wall && fract(tag) > 0.25) front = vec2(front.x - front.y, front.x + front.y) * 0.70710678;
     float depth = dot(ray.xz, front);
     float side = dot(ray.xz, vec2(front.y, -front.x));
     float wallDepth = 2.0 * fract(tag);
@@ -36,21 +58,18 @@ float oikosPictureWash(int address, vec3 point, vec3 surfaceNormal, bool wax) {
     float spill = 0.0;
     vec3 offset = vec3(0.0);
     if (candle) {
-        // Integrate soft inverse-square attenuation over the pair or a full
-        // ring. A single taper is the zero-radius case. Use the weighted
-        // centre for one shadow test per fitting, regardless of candle count.
+        // Keep one weighted shadow ray per pair or wheel. The light grid
+        // supplies the steady output of the group, independent of distance.
         float r2 = cone.x * cone.x;
         float base = range2 + r2 + cone.z;
         if (wall) {
             float delta = 2.0 * cone.x * side;
             offset.xz = vec2(front.y, -front.x) * (cone.x * delta / base);
-            beam = cone.z * base / (base * base - delta * delta);
         } else {
             float denom = sqrt(base * base - 4.0 * r2 * dot(ray.xz, ray.xz));
             offset.xz = ray.xz * (2.0 * r2 / (base + denom));
-            beam = cone.z / denom;
         }
-        beam *= -cone.w * (1.0 - smoothstep(0.12, 1.0, range2 / (reach * reach)));
+        beam = -cone.w * (1.0 + dot(optics, oikosCandleChange));
         ray -= offset;
     } else if (picture) {
         // Preserve the Georgian hood's asymmetric penumbra.
@@ -65,7 +84,12 @@ float oikosPictureWash(int address, vec3 point, vec3 surfaceNormal, bool wax) {
         beam = 1.0 - smoothstep(0.32, 1.0, lateral / width);
         beam *= smoothstep(0.0, 0.055 + 0.46 * max(0.0, -depth), drop);
         beam *= 1.0 - smoothstep(-0.08 - 0.10 * min(drop, 2.0), 0.38, depth);
-        beam *= 1.0 - smoothstep(0.65, reach, drop);
+    } else if (optics.y == 0.0 && optics.z > 0.0) {
+        // Focused downlight. Keep the full 20 degree cutoff and a clear
+        // central pool at floor height, then fade over the last four metres.
+        float radius2 = dot(ray.xz, ray.xz) * cone.z * cone.z;
+        if (radius2 >= drop * drop) return 0.0;
+        beam = optics.z * (1.0 - smoothstep(0.60, 1.0, sqrt(radius2) / drop));
     } else {
         // A long opening casts a strip, including at short working distances.
         float shift = clamp(side, -optics.x, optics.x);
@@ -87,7 +111,6 @@ float oikosPictureWash(int address, vec3 point, vec3 surfaceNormal, bool wax) {
         float radius2 = dot(across, across);
         if (aimed && axial > 0.0 && radius2 < axial * axial) {
             beam = 1.0 - smoothstep(0.27, 1.0, sqrt(radius2) / axial);
-            beam *= 1.0 - smoothstep(0.03, 1.0, drop / reach);
             beam *= 1.0 - smoothstep(9.0, 12.25, dot(point.xz - emitter.xz, point.xz - emitter.xz));
         }
         // Only translucent bowls and fabric shades emit through the body. Share the shadow
@@ -102,11 +125,15 @@ float oikosPictureWash(int address, vec3 point, vec3 surfaceNormal, bool wax) {
         if (beam + spill <= 0.0) return 0.0;
     }
 
+    // All main beams share the spotlight curve. Measure from the aperture
+    // along the vertical for directed light and radially for candle groups.
+    float distanceAlongBeam = candle ? sqrt(range2) : drop;
+    beam *= 1.0 - smoothstep(0.5 * reach, reach, distanceAlongBeam);
+
     // Test the segment to the receiver, allowing contact at its near face.
     vec4 xBox = oikosFetch(address + 2);
     if (xBox.x != 0.0) {
         vec3 invRay = (step(vec3(0.0), ray) * 2.0 - 1.0) / max(abs(ray), vec3(0.00001));
-        if (!wall) { invRay.y *= 2.0; offset.y *= 0.5; }
         // Four nearest blockers live in the original record. Contiguous
         // batches follow the optics texel only when the room needs them.
         for (int batch = 0; batch <= extra; ++batch) {
@@ -115,10 +142,13 @@ float oikosPictureWash(int address, vec3 point, vec3 surfaceNormal, bool wax) {
             vec4 yBox = oikosFetch(at + 1);
             vec4 zBox = oikosFetch(at + 2);
             for (int i = 0; i < 4; ++i) {
-                vec3 bounds = vec3(xBox[i], yBox[i], zBox[i]);
+                vec3 bounds = vec3(abs(xBox[i]), yBox[i], zBox[i]);
                 if (bounds.x == 0.0) break;
-                vec3 a = (floor(bounds / 2048.0) / 256.0 - 4.0 - offset) * invRay;
-                vec3 b = (mod(bounds, 2048.0) / 256.0 - 4.0 - offset) * invRay;
+                // The high endpoint uses codes 1..4096, including +8.
+                // Subtract one before splitting the two 12-bit coordinates.
+                bounds -= 1.0;
+                vec3 a = (floor(bounds / 4096.0) / 256.0 - 8.0 - offset) * invRay;
+                vec3 b = ((mod(bounds, 4096.0) + 1.0) / 256.0 - 8.0 - offset) * invRay;
                 vec3 entry = min(a, b);
                 vec3 exitAt = max(a, b);
                 // The packed bounds round out by up to one unit. Allow for the
@@ -126,7 +156,17 @@ float oikosPictureWash(int address, vec3 point, vec3 surfaceNormal, bool wax) {
                 if (any(greaterThanEqual(entry, vec3(1.0) - abs(invRay) * 0.0043))) continue;
                 float enter = max(entry.x, max(entry.y, entry.z));
                 float leave = min(exitAt.x, min(exitAt.y, exitAt.z));
-                if (max(0.0, enter) < min(leave, 1.0)) return 0.0;
+                enter = max(0.0, enter);
+                leave = min(leave, 1.0);
+                if (enter >= leave) continue;
+                if (xBox[i] >= 0.0) return 0.0;
+                // Tilted blinds have gaps centred at each eighth of a block.
+                // The whole ray segment must stay inside the same gap. The
+                // grid origin is integral, so the phase survives camera moves.
+                float sourceY = emitter.y + offset.y;
+                vec2 pitch = (sourceY + ray.y * vec2(enter, leave)) * 8.0;
+                float gap = floor(min(pitch.x, pitch.y) + 0.25);
+                if (max(pitch.x, pitch.y) > gap + 0.25) return 0.0;
             }
         }
     }

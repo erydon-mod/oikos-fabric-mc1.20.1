@@ -26,9 +26,10 @@ abstract class AxiomStackMixin {
                                      Operation<BlockState> original, @Local(argsOnly = true) WorldChunk chunk,
                                      @Share("columns") LocalRef<SynapheiaColumns> edits) {
         var old = original.call(section, x, y, z, state, lock);
-        if (old != state && (SynapheiaColumns.grouped(old) || SynapheiaColumns.grouped(state))) {
+        if (old != state && (SynapheiaColumns.tracked(old) || SynapheiaColumns.tracked(state)
+                || SynapheiaColumns.supportsRailing(chunk, section, x, y, z))) {
             if (edits.get() == null) edits.set(new SynapheiaColumns(chunk.getBottomY(), chunk.getHeight()));
-            edits.get().mark(chunk, section, x, y, z);
+            edits.get().mark(chunk, section, x, y, z, old, state);
         }
         return old;
     }

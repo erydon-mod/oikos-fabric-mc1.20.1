@@ -10,20 +10,31 @@ import com.oliver.oikos.PictureLightBlock;
 import com.oliver.oikos.WoodLayerBlock;
 import net.fabricmc.fabric.api.renderer.v1.material.BlendMode;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
+import net.minecraft.block.AbstractBlock;
+import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.render.block.BlockModels;
 import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.render.model.BakedQuad;
+import net.minecraft.client.render.model.json.JsonUnbakedModel;
+import net.minecraft.client.render.model.json.Transformation;
 import net.minecraft.client.texture.Sprite;
 import net.minecraft.client.util.ModelIdentifier;
+import net.minecraft.registry.Registries;
+import net.minecraft.registry.Registry;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import net.minecraft.world.EmptyBlockView;
 import net.minecraft.world.BlockRenderView;
 import org.junit.jupiter.api.Test;
 
+import java.io.InputStreamReader;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.DoubleSummaryStatistics;
 import java.util.Map;
 import java.util.HashSet;
 
@@ -77,12 +88,134 @@ class LightFixtureModelTest {
                     assertEquals(lit, quads.stream().anyMatch(q -> q.getSprite() == atlas[1]));
                     int[] count = {0};
                     render(Map.of(POS, state), POS, model).forEach(q -> {
-                        assertEquals(BlendMode.SOLID, q.material().blendMode());
+                        if (q.material().blendMode() == BlendMode.CUTOUT) {
+                            assertTrue(lit && candles && q.material().emissive());
+                        } else assertEquals(BlendMode.SOLID, q.material().blendMode());
                         assertEquals(1, q.faceNormal().length(), .015);
                         assertEquals(quads.get(count[0]++).getSprite() == atlas[1], q.material().emissive());
                         if (q.material().emissive()) assertEquals(0xf000f0, q.lightmap(0));
                     });
                     assertEquals(quads.size(), count[0]);
+                }
+            }
+        });
+    }
+
+    @Test
+    void spotlightsKeepTheirTwoCentimetreRimAndFollowTheFinishedCeilingInBothRenderers() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var board = Oikos.POLISHED.get("oak_polished_layer").getDefaultState().with(WoodLayerBlock.TOP, true);
+            var coffer = Registry.register(Registries.BLOCK, new Identifier("erydon", "ceiling_coffered_byzantine_mesh_test"),
+                    new Block(AbstractBlock.Settings.create())).getDefaultState();
+            var ceilings = Map.of(board.with(WoodLayerBlock.LAYERS, 1), 7d / 8,
+                    board.with(WoodLayerBlock.LAYERS, 8), 0d, coffer, 14.57972 / 16);
+            var spots = Oikos.LIGHTS.stream().filter(b -> b.fixture().spotlight()).toList();
+            assertEquals(4, spots.size());
+            for (var block : spots) {
+                var base = bake(block.fixture().id, Direction.NORTH, atlas[0]);
+                assertEquals(2, block.getStateManager().getStates().size());
+                for (var state : block.getStateManager().getStates()) {
+                    var model = wrap(models, base, BlockModels.getModelId(state), atlas);
+                    int faces = model.getQuads(state, null, null).size();
+                    assertTrue(faces > 0 && faces <= 48, state::toString);
+                    for (var entry : ceilings.entrySet()) {
+                        var support = entry.getKey();
+                        double seat = 1 + entry.getValue();
+                        var cells = Map.of(POS, state, POS.up(), support);
+                        var world = (BlockRenderView) Proxy.newProxyInstance(getClass().getClassLoader(),
+                                new Class<?>[]{BlockRenderView.class}, (proxy, method, args) ->
+                                        cells.getOrDefault(args[0], Blocks.AIR.getDefaultState()));
+                        var sodium = new ArrayList<BakedQuad>();
+                        new SodiumTerrain(world, POS).render(() -> sodium.addAll(model.getQuads(state, null, null)));
+                        assertEquals(faces + (support == coffer ? 17 : 0), sodium.size());
+                        var rim = new DoubleSummaryStatistics();
+                        var body = new DoubleSummaryStatistics();
+                        var sleeve = new DoubleSummaryStatistics();
+                        int[] count = {0, 0};
+                        render(cells, POS, model).forEach(q -> {
+                            int index = count[0]++;
+                            var baked = sodium.get(index);
+                            assertEquals(baked.getSprite() == atlas[1], q.material().emissive());
+                            if (q.material().emissive()) count[1]++;
+                            for (int i = 0; i < 4; i++) {
+                                var data = baked.getVertexData();
+                                assertEquals(q.x(i), Float.intBitsToFloat(data[8*i]));
+                                assertEquals(q.y(i), Float.intBitsToFloat(data[8*i+1]));
+                                assertEquals(q.z(i), Float.intBitsToFloat(data[8*i+2]));
+                                double radius = Math.hypot(q.x(i) - .5, q.z(i) - .5);
+                                if (index < faces) {
+                                    body.accept(q.y(i));
+                                    if (Math.abs(q.y(i) - (seat - .01)) < .0001) rim.accept(radius);
+                                } else {
+                                    sleeve.accept(q.y(i));
+                                    assertEquals(3.5 / 64, radius, .0001);
+                                }
+                                if (q.material().emissive()) {
+                                    assertTrue(radius < .04);
+                                    assertEquals(seat - .5 / 64, q.y(i), .0001);
+                                }
+                            }
+                        });
+                        assertEquals(sodium.size(), count[0]);
+                        assertEquals(state.get(PictureLightBlock.LIT), count[1] > 0);
+                        assertEquals(.12, 2 * rim.getMax(), .0001);
+                        assertEquals(.02, rim.getMax() - rim.getMin(), .0001);
+                        assertEquals(seat, body.getMax(), .0001);
+                        assertEquals(seat - .01, body.getMin(), .0001);
+                        if (support == coffer) {
+                            assertEquals(seat, sleeve.getMin(), .0001);
+                            assertEquals(1 + 15d / 16, sleeve.getMax(), .0001);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    @Test
+    void flushItemsShowTheDiffuserFromBelowOnlyInTheInventory() throws Exception {
+        for (var fixture : LightFixture.values()) {
+            if (fixture.mount != LightFixture.Mount.CEILING || fixture.pendant()) continue;
+            String path = "/assets/oikos/models/item/" + fixture.id + ".json";
+            try (var file = new InputStreamReader(getClass().getResourceAsStream(path), StandardCharsets.UTF_8)) {
+                var view = JsonUnbakedModel.deserialize(file).getTransformations();
+                assertTrue(view.gui.rotation.x < -30 && view.gui.rotation.x > -60);
+                assertTrue(view.gui.scale.x >= .95 && view.gui.scale.x <= 1.05);
+                assertSame(Transformation.IDENTITY, view.firstPersonRightHand);
+                assertSame(Transformation.IDENTITY, view.thirdPersonRightHand);
+                assertSame(Transformation.IDENTITY, view.ground);
+            }
+        }
+    }
+
+    @Test
+    void deskLampDiagonalsRotateEachFittingAndItsLightAroundTheFoot() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (var block : Oikos.LIGHTS) {
+                if (!block.fixture().deskLamp()) continue;
+                var base = bake(block.fixture().id, Direction.NORTH, atlas[0]);
+                for (var state : block.getStateManager().getStates()) {
+                    if (!PictureLightBlock.diagonal(state)) continue;
+                    var cardinal = state.with(PictureLightBlock.DIAGONAL, false);
+                    var original = wrap(models, base, BlockModels.getModelId(cardinal), atlas).getQuads(cardinal, null, null);
+                    var model = wrap(models, base, BlockModels.getModelId(state), atlas);
+                    var outline = state.getOutlineShape(EmptyBlockView.INSTANCE, POS).getBoundingBox().expand(1.5/64);
+                    int[] count = {0};
+                    render(Map.of(POS, state), POS, model).forEach(q -> {
+                        var data = original.get(count[0]++).getVertexData();
+                        for (int i = 0; i < 4; i++) {
+                            double x = Float.intBitsToFloat(data[i*8]) - .5, z = Float.intBitsToFloat(data[i*8+2]) - .5;
+                            assertEquals(.5 + (x-z)*Math.sqrt(.5), q.x(i), 1e-6);
+                            assertEquals(.5 + (x+z)*Math.sqrt(.5), q.z(i), 1e-6);
+                            assertEquals(Float.intBitsToFloat(data[i*8+1]), q.y(i));
+                            assertTrue(outline.contains(q.x(i), q.y(i), q.z(i)), state::toString);
+                        }
+                        assertEquals(q.faceNormal().x(), q.normalX(0), .024);
+                        assertEquals(q.faceNormal().z(), q.normalZ(0), .024);
+                    });
+                    assertEquals(original.size(), count[0]);
                 }
             }
         });
@@ -95,6 +228,7 @@ class LightFixtureModelTest {
             for (var block : Oikos.LIGHTS) {
                 var fixture = block.fixture();
                 var base = bake(fixture.id, Direction.NORTH, atlas[0]);
+                if (fixture.spotlight()) continue;
                 double small = 0;
                 for (var size : PictureLightBlock.Size.values()) {
                     var state = block.getDefaultState().with(PictureLightBlock.SIZE, size);
@@ -116,6 +250,39 @@ class LightFixtureModelTest {
                     } else assertTrue(width[0] >= 1.9 * small, state::toString);
                 }
             }
+        });
+    }
+
+    @Test
+    void eachCandleFrameRevealsOneDistinctTipOnTheSameWick() throws Exception {
+        String path = "/assets/oikos/textures/block/lights/flame";
+        for (String suffix : new String[]{"", "1", "2", "3"}) {
+            var image = javax.imageio.ImageIO.read(getClass().getResource(path + suffix + ".png"));
+            assertEquals(48, image.getHeight());
+            for (int frame = 0; frame < 3; ++frame) for (int slot = 0; slot < 4; ++slot) {
+                int colour = image.getRGB(4 + (slot & 1) * 8, frame * 16 + 4 + (slot >> 1) * 8);
+                assertEquals(slot == frame || slot == 3 ? 255 : 0, colour >>> 24);
+            }
+        }
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var block = Oikos.LIGHTS.stream().filter(b -> b.fixture() == LightFixture.GOTHIC_DESK)
+                    .findFirst().orElseThrow();
+            var state = block.getDefaultState();
+            var base = bake(block.fixture().id, Direction.NORTH, atlas[0]);
+            var model = models.wrap(base, BlockModels.getModelId(state), null, texture ->
+                    texture.getTextureId().getPath().contains("/flame") ? atlas[1] : atlas[0]);
+            float[] heights = new float[3];
+            int[] faces = new int[3];
+            render(Map.of(POS, state), POS, model).forEach(q -> {
+                if ((int) (q.u(0) * SLOTS) != 1) return;
+                assertEquals(BlendMode.CUTOUT, q.material().blendMode());
+                int pose = (int) ((q.u(0) * SLOTS - 1) * 2) + 2 * (int) (q.v(0) * 2);
+                faces[pose]++;
+                for (int i = 0; i < 4; i++) heights[pose] = Math.max(heights[pose], q.y(i));
+            });
+            assertArrayEquals(new int[]{14, 14, 14}, faces);
+            assertTrue(heights[0] > heights[2] && heights[2] > heights[1]);
         });
     }
 

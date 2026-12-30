@@ -1,135 +1,94 @@
 'use strict';
 
-// 64 units per block, from the left-hand edge of the finished face.
-// The four bits below match JoineryBlock.mask. Bake once for both timbers.
+// node tools/joinery/generate.cjs <path to erydon-mod/erydon>
+// ERYDON 2.1.6, 61583e5ee3a2052ea73b09710760cb8359c0be04.
+// The checked-in meshes and section tables are standalone at runtime.
+const fs = require('node:fs');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const assert = require('node:assert/strict');
 const geometry = require('../bedroom/geometry.cjs');
 const writeMeshes = require('../mesh-writer.cjs');
-const path = require('node:path');
-const groups = new Map();
-const snap = v => Math.round(v*256)/256;
-function section(key,build) {
-  const quads=[];
-  build(geometry((m,points)=>{
-    const pts=points.map(([x,y,z])=>[snap(x),snap(y),snap(64-z)]).reverse();
-    if(pts.length===3)pts.push(pts[2]);
-    quads.push({kind:m==='wood'?0:1,pts});
-  }));
-  groups.set(key,quads);
+const blind = require('./blind.cjs');
+if (!process.argv[2]) throw Error('Supply the root of the ERYDON source checkout');
+const er = require('./erydon.cjs')(process.argv[2]);
+const directory = path.join(__dirname,'../../src/main/resources/assets/oikos/joinery');
+const groups = new Map(), designs = {};
+let peakError = 0, quads = 0, boxes = 0;
+
+// Shared OIK2 loader uses 64 units per block, looking at the north face.
+function quad(points,kind=points.inlay ? 1 : 0,scale=4) {
+  const pts = points.map(([x,y,z])=>[scale*x,scale*y,64-scale*z]).reverse();
+  if (pts.length===3) pts.push(pts[2]);
+  for (const p of pts) for (const value of p) {
+    peakError=Math.max(peakError,Math.abs(Math.fround(value/64)-value/64));
+  }
+  quads++;
+  return {kind,pts};
 }
 
-function joinery({box,panel,beam},style,form,mask) {
-  const left=!(mask&1),right=!(mask&2),top=!(mask&4),foot=!(mask&8);
-  const georgian=style==='georgian', gothic=style==='gothic';
-  const niche=form==='alcove', surround=form==='surround';
-  const z=surround?11:61;
-  const faces=niche||surround?[1]:[1,-1];
-  const relief=(s,d)=>s===1?z+d:64-z-d;
-  const back=form==='arch'?3:0;
-  const depth=(x,y,w,h)=>box('wood',x,y,(z+back)/2,w,h,z-back);
-  const strip=(x,y,w,h,offset,d,mat='wood')=>{
-    for(const side of faces)box(mat,x,y,relief(side,offset),w,h,d);
-  };
-  if(niche){
-    box('wood',32,32,2,64,64,4);
-    if(foot)box('wood',32,2,34,64,4,60);
-    for(const x of [left?9:null,right?55:null])if(x!==null){
-      box('wood',x,32,4.6,2,64,1.2);
-      box('inlay',x,32,5.27,.55,64,.17);
-    }
-    if(foot)box('wood',32,5,4.5,64,2,1);
-  }
-  if(surround&&foot){
-    box('wood',32,1.25,9,64,2.5,18);
-    box('wood',32,3.25,8,64,1.5,16);
-  }
-  const curve=top&&!surround&&(georgian||gothic);
-  for(const x of [left?3.5:null,right?60.5:null])if(x!==null){
-    depth(x,32,7,64);
-    const base=foot?8:0, end=top?(curve?(gothic?13:30):54):64;
-    const h=end-base;
-    strip(x,base+h/2,5.5,h,0.57,1.14);
-    if(georgian)for(const dx of [-1.6,0,1.6])strip(x+dx,base+h/2,.78,h,1.49,.84);
-    if(gothic){
-      strip(x,base+h/2,3.35,h,1.52,1.05);
-      strip(x,base+h/2,1.2,h,2.16,.49,'inlay');
-    }
-    if(foot){
-      strip(x,4,7,8,1,2);
-      strip(x,7,7,1,2.35,.7);
-    }
-    if(top){
-      strip(x,end-.75,7,1.5,1.4,2.8);
-      strip(x,end-2,7,1,1.11,2.22);
-    }
-  }
-  if(!top)return;
-  const x1=left?7:0,x2=right?57:64;
-  depth((x1+x2)/2,59.5,x2-x1,9);
-  if(curve){
-    const half=left&&right?25:57;
-    const point=(t,sign)=>[sign===1?7+t*half:57-t*half,
-      gothic?13+42*Math.sqrt(t*(1.30-.30*t)):30+25*Math.sqrt(t*(2-t))];
-    for(const sign of [1,-1]){
-      if(sign===1?!left:!right)continue;
-      const arc=Array.from({length:13},(_,i)=>point((i/12)**2,sign));
-      panel('wood',[...arc,[arc[0][0],55]],(z+back)/2,z-back);
-      // Concentric, mitred archivolts. Each strip meets the next at a shared point.
-      for(const s of faces){
-        const path=d=>arc.map(([x,y],i)=>{
-          const t=i/12;
-          return [x-sign*d*(1-t*t),y+d*t];
-        });
-        for(const [a,b,d,mat] of [[.25,1.25,.74,'wood'],[1.4,2,1.02,'inlay'],[2.12,3.9,1.42,'wood'],[4.2,4.85,.73,'wood']]){
-          panel(mat,[...path(a),...path(b).reverse()],relief(s,d/2),d);
-        }
+// The lighting shader needs the central opaque core of the arch, not every
+// carved edge of the physics mesh. Merge equal runs in consecutive rows.
+function shadows(boxes,form) {
+  const niche=form==='alcove', mantel=form==='surround';
+  const output=niche?[[0,0,0,16,16,2]]:[];
+  const z=mantel?1:8, near=niche?2:mantel?0:1, far=mantel?3:15;
+  for (let y=0;y<16;y+=2) {
+    let start=-1;
+    const row=boxes.filter(b=>b[1]<=y+1 && y+1<b[4] && b[2]<=z && z<b[5]);
+    for (let x=0;x<=16;x++) {
+      const filled=x!==16 && row.some(b=>b[0]<=x+.5 && x+.5<b[3]);
+      if (filled && start===-1) start=x;
+      if (!filled && start!==-1) {
+        const old=output.find(b=>b[0]===start && b[3]===x && b[4]===y && b[2]===near);
+        if (old) old[4]=y+2;
+        else output.push([start,y,near,x,y+2,far]);
+        start=-1;
       }
     }
-    if(georgian&&(left===right))for(const s of faces){
-      panel('wood',[[29,54],[35,54],[37,62],[27,62]],relief(s,1.23),2.46);
-    }
   }
-  if(gothic&&surround)for(const x of [8,24,40,56]){
-    for(const dir of [-1,1])beam('wood',[x+dir*5,55.7,z+.57],[x,60.4,z+.57],.9,1.12);
-    panel('inlay',[[x,55.8],[x+1.3,57.7],[x,59.6],[x-1.3,57.7]],z+.25,.51);
-  }
-  if(surround){
-    box('wood',32,62.8,10.5,64,2.4,21);
-    box('wood',32,60.8,8.5,64,1.6,17);
-  }else{
-    strip(32,63,64,2,1.5,3);
-    strip(32,61.25,64,1.5,.94,1.88);
-  }
-  if(georgian)for(let x=2;x<64;x+=4){
-    if(!(left===right&&Math.abs(x-32)<5))strip(x,59.85,2,1.68,1,2);
-  }
-  if(!gothic&&!georgian)strip(32,56.6,64,1.2,.21,.42,'inlay');
+  return output;
 }
 
-function blind({box},position,head){
-  if(head){
-    box('wood',32,62,5,64,4,10);
-    box('inlay',32,60.85,9.95,64,.55,.1);
+for (const style of ['modern','georgian','gothic']) for (const form of ['arch','alcove','surround']) {
+  const name=style+'_'+form, limit=form==='arch'?6:3;
+  const sections=[], ids=new Map(), lookup=[];
+  const icon=er.icon(form,style);
+  groups.set(name+'/icon',icon.faces.flatMap(er.split).map(face=>quad(face)));
+  // Save one section number, never the Cartesian product of width, column,
+  // row and height. Shorter rows and all repeated body sections share slots.
+  for (let w=1;w<=limit;w++) for (let h=1;h<=limit;h++) {
+    for (let x=0;x<w;x++) for (let y=0;y<h;y++) for (const hearth of [true,false]) {
+      const parts=er[form](style,w,h,x,y,hearth);
+      const key=parts.map(p=>p.id).join(',');
+      if (!ids.has(key)) {
+        const meshes=[];
+        for (const piece of parts) if (piece.faces.length) {
+          if (!groups.has(piece.id)) groups.set(piece.id,piece.faces.flatMap(er.split).map(face=>quad(face)));
+          meshes.push(piece.id);
+        }
+        const collision=parts.flatMap(p=>p.boxes);
+        boxes+=collision.length;
+        assert(collision.every(b=>b.length===6 && b.every(Number.isFinite)));
+        ids.set(key,sections.length);
+        sections.push({meshes,collision,shadow:shadows(collision,form)});
+      }
+      const id=ids.get(key);
+      const slot=((((w-1)*limit+h-1)*limit+x)*limit+y)*2+(hearth?0:1);
+      lookup[slot]=id;
+    }
   }
-  if(position==='raised'){
-    if(head)box('wood',32,59,5,64,2,9);
-    return;
-  }
-  // Eight pitches. At tilt the projected face is 8 sin(a) + .7 cos(a) = 4.
-  const angle=position==='closed'?Math.PI/2:Math.asin(4/Math.hypot(8,.7))-Math.atan(.7/8);
-  for(let i=0;i<8;i++){
-    const last=head&&i===7;
-    if(last&&position==='closed')box('wood',32,58,5,64,4,1.1);
-    else if(!last)box('wood',32,i*8+4,5,64,.7,8,0,0,-angle);
-  }
-  // Closed slats meet at exact block edges. The lip and cords are surface detail.
-  if(position==='closed')for(let y=8;y<=56;y+=8)box('wood',32,y,5.66,64,.56,.24);
-  for(const x of [7,57])box('inlay',x,head?30:32,position==='closed'?5.96:5,.52,head?60:64,.42);
+  for (let i=0;i<lookup.length;i++) lookup[i]??=0;
+  designs[name]={limit,sections,lookup};
+  console.log(name,sections.length,'sections');
 }
-for(const style of ['modern','georgian','gothic'])for(const form of ['arch','alcove','surround']){
-  for(let mask=0;mask<16;mask++)section(style+'_'+form+'/'+mask,g=>joinery(g,style,form,mask));
+
+for (const position of ['closed','tilted','raised']) for (const head of [0,1]) {
+  const items=[];
+  blind(geometry((m,points)=>items.push(quad(points,m==='wood'?0:1,1))),position,head);
+  groups.set('blind/'+position+head,items);
 }
-for(const position of ['closed','tilted','raised'])for(const head of [0,1]){
-  section('blind/'+position+head,g=>blind(g,position,head));
-}
-writeMeshes(path.join(__dirname,'../../src/main/resources/assets/oikos/joinery'),groups,
-    q=>({kind:q.kind,uv:q.pts.map(()=>[0,0])}));
+writeMeshes(directory,groups,q=>({kind:q.kind}),40,true);
+fs.writeFileSync(path.join(directory,'sections.json.gz'),
+    zlib.gzipSync(Buffer.from(JSON.stringify(designs)),{level:9}));
+console.log({...er.stats(),quads,boxes,groups:groups.size,peakError});

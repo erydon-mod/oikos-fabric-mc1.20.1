@@ -2,6 +2,7 @@ package com.oliver.oikos;
 
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.EntityShapeContext;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.fluid.FluidState;
 import net.minecraft.item.BlockItem;
@@ -46,8 +47,8 @@ class PanellingBlockTest {
 
     @Test
     void selectionAndCollisionGrowFromTheBackWallInEighths() {
-        assertEquals(6, Oikos.PANELLING.size());
-        for (String wood : List.of("oak", "walnut")) {
+        assertEquals(9, Oikos.PANELLING.size());
+        for (String wood : List.of("walnut", "oak", "ebony")) {
             for (String style : List.of("modern", "gothic", "georgian")) {
                 var panel = panel(wood, style);
                 assertTrue(Oikos.PANELLING.contains(panel));
@@ -57,8 +58,9 @@ class PanellingBlockTest {
                 boolean carved = !style.equals("modern");
                 assertEquals(carved, inlay(panel.getDefaultState()));
                 assertEquals(1, panel.getDefaultState().get(LAYERS).intValue());
-                assertEquals(carved ? 448 : 224, panel.getStateManager().getStates().size());
+                assertEquals((carved ? 2 : 1) * 4 * 8 * 2 * 29, panel.getStateManager().getStates().size());
                 for (var state : panel.getStateManager().getStates()) {
+                    if (!singleWall(state)) continue;
                     var front = state.get(FACING);
                     double depth = state.get(LAYERS) / 8.0;
                     var expected = List.of(switch (front) {
@@ -84,103 +86,146 @@ class PanellingBlockTest {
     }
 
     @Test
-    void ordinaryWallsUseSneakForTheOuterEdgeAndHorizontalSurfacesUseTheHitHalf() {
-        var panel = panel("walnut", "gothic");
-        var wall = new Wall();
-        wall.blocks.put(BASE, Blocks.STONE.getDefaultState());
-        for (var front : Direction.Type.HORIZONTAL) {
-            var pos = BASE.offset(front);
-            var hit = Vec3d.ofCenter(BASE).offset(front, .5);
-            for (var player : Direction.Type.HORIZONTAL) {
-                assertEquals(front, panel.placement(wall, pos, front, player, hit, false).get(FACING));
-                assertEquals(front.getOpposite(), panel.placement(wall, pos, front, player, hit, true).get(FACING));
-            }
-            for (var side : List.of(Direction.UP, Direction.DOWN)) {
-                var centre = Vec3d.ofCenter(BASE).offset(side, .5);
-                for (double distance : List.of(-.375, 0., .375)) {
-                    var next = panel.placement(wall, BASE.offset(side), side, front.getOpposite(),
-                            centre.offset(front, distance), false);
-                    assertEquals(distance > 0 ? front.getOpposite() : front, next.get(FACING));
-                    assertEquals(SINGLE, next.get(PART));
-                }
-            }
-        }
-    }
-
-    @Test
-    void furnitureEdgesUseTheFurnitureAxisRegardlessOfPlayerDirection() {
+    void touchingBoundariesSelectTheSupportAndPostHitsChooseTheClickedSide() {
         var panel = panel("oak", "georgian");
         var wall = new Wall();
-        for (var name : List.of("oak_modern_cabinet", "walnut_leather_bookshelf", "oak_alum_tawed_bookshelf_door")) {
-            var furniture = Registries.BLOCK.get(new Identifier("oikos", name));
-            for (var front : Direction.Type.HORIZONTAL) {
-                wall.blocks.put(BASE, furniture.getDefaultState().with(FACING, front));
-                for (var side : Direction.values()) {
-                    var centre = Vec3d.ofCenter(BASE).offset(side, .5);
-                    for (var player : Direction.Type.HORIZONTAL) {
-                        if (side.getAxis() == front.getAxis()) {
-                            assertEquals(side, panel.placement(wall, BASE.offset(side), side, player, centre, true).get(FACING));
-                            continue;
-                        }
-                        for (double distance : List.of(-.375, 0., .375)) {
-                            for (boolean sneak : List.of(true, false)) {
-                                var next = panel.placement(wall, BASE.offset(side), side, player,
-                                        centre.offset(front, distance), sneak);
-                                assertEquals(distance > 0 ? front.getOpposite() : front, next.get(FACING));
-                                assertEquals(1, next.get(LAYERS).intValue());
-                            }
-                        }
-                    }
-                }
+        for (var side : Direction.values()) {
+            var hit = Vec3d.ofCenter(BASE).offset(side, -.5);
+            var corner = Vec3d.of(BASE).add(side.getOffsetX() < 0 ? 1 : 0,
+                    side.getOffsetY() < 0 ? 1 : 0, side.getOffsetZ() < 0 ? 1 : 0);
+            for (var boundary : List.of(hit, corner, hit.offset(side, .0001))) {
+                var face = requestedFace(BASE, side, boundary);
+                assertEquals(side.getOpposite(), face);
+                var placed = panel.placement(wall, BASE, face, Direction.NORTH, ItemStack.EMPTY);
+                assertEquals(bit(face), faceMask(placed));
+                assertEquals(1, placed.get(LAYERS));
+                assertSame(SINGLE, storedPart(placed));
+            }
+            var post = Vec3d.ofCenter(BASE).offset(side, side.getAxis().isVertical() ? .5 : .125);
+            assertEquals(side, requestedFace(BASE, side, post));
+        }
+    }
+
+    @Test
+    void centreTargetSelectsAllSixFacesWithoutObstructingTheGap() {
+        var panel = panel("oak", "gothic");
+        var stack = new ItemStack(panel);
+        var building = new EntityShapeContext(false, 0, stack, fluid -> false, null) {};
+        var other = new EntityShapeContext(false, 0, new ItemStack(panel("oak", "modern")), fluid -> false, null) {};
+        var centre = Vec3d.ofCenter(BASE);
+        for (var side : Direction.values()) {
+            var wall = side.getAxis() == Direction.Axis.Z ? Direction.WEST : Direction.NORTH;
+            var state = withFaces(panel.getDefaultState(), bit(wall));
+            var eye = centre.offset(side, 1.5);
+            var target = state.getOutlineShape(EmptyBlockView.INSTANCE, BASE, building);
+            var hit = target.raycast(eye, centre, BASE);
+            assertNotNull(hit);
+            assertEquals(side, hit.getSide());
+            var face = requestedFace(BASE, hit.getSide(), hit.getPos());
+            assertEquals(bit(side) | bit(wall), faceMask(edit(state, face, stack, true, false)));
+            assertNull(state.getOutlineShape(EmptyBlockView.INSTANCE, BASE, other).raycast(eye, centre, BASE));
+            assertNull(state.getCollisionShape(EmptyBlockView.INSTANCE, BASE, building).raycast(eye, centre, BASE));
+        }
+    }
+
+    @Test
+    void allFaceMasksRotateMirrorAndCollideOnlyWithTheOccupiedEighths() {
+        var panel = panel("oak", "gothic");
+        for (int mask = 1; mask <= 63; mask++) for (int depth = 1; depth <= 8; depth++) {
+            var state = withFaces(panel.getDefaultState().with(LAYERS, depth), mask);
+            assertEquals(mask, faceMask(state));
+            var shape = state.getCollisionShape(EmptyBlockView.INSTANCE, BASE);
+            assertSame(shape, state.getOutlineShape(EmptyBlockView.INSTANCE, BASE));
+            for (var turn : BlockRotation.values()) {
+                int expected = 0;
+                for (var side : Direction.values()) if ((mask & bit(side)) != 0) expected |= bit(turn.rotate(side));
+                assertEquals(expected, faceMask(state.rotate(turn)));
+            }
+            for (var mirror : BlockMirror.values()) {
+                int expected = 0;
+                for (var side : Direction.values()) if ((mask & bit(side)) != 0) expected |= bit(mirror.apply(side));
+                assertEquals(expected, faceMask(state.mirror(mirror)));
+                assertSame(state, state.mirror(mirror).mirror(mirror));
+            }
+            var boxes = shape.getBoundingBoxes();
+            for (int x=0; x<8; x++) for (int y=0; y<8; y++) for (int z=0; z<8; z++) {
+                boolean inside = covers(state,Direction.WEST) && x < depth || covers(state,Direction.EAST) && x >= 8-depth
+                        || covers(state,Direction.DOWN) && y < depth || covers(state,Direction.UP) && y >= 8-depth
+                        || covers(state,Direction.NORTH) && z < depth || covers(state,Direction.SOUTH) && z >= 8-depth;
+                boolean solid = false;
+                for (var box : boxes) solid |= box.contains((x+.5)/8, (y+.5)/8, (z+.5)/8);
+                assertEquals(inside,solid);
             }
         }
     }
 
     @Test
-    void thinEdgesAlwaysExtendTheExistingAnchorFromEitherSide() {
-        var panel = panel("walnut", "gothic");
-        for (var front : Direction.Type.HORIZONTAL) {
-            var wall = new Wall();
-            var placed = panel.getDefaultState().with(FACING, front);
-            wall.blocks.put(BASE, placed);
-            for (var player : Direction.Type.HORIZONTAL) {
-                for (var side : List.of(Direction.UP, Direction.DOWN, front.rotateYClockwise(), front.rotateYCounterclockwise())) {
-                    var hit = Vec3d.ofCenter(BASE).offset(side, .5).offset(front, -.45);
-                    for (boolean sneak : List.of(true, false)) {
-                        var next = panel.placement(wall, BASE.offset(side), side, player, hit, sneak);
-                        assertEquals(front, next.get(FACING));
-                        assertEquals(side == Direction.DOWN ? BOTTOM : side == Direction.UP ? TOP : SINGLE, next.get(PART));
-                    }
-                }
-            }
-            wall.blocks.put(BASE, placed.with(LAYERS, 5));
-            var fresh = panel.placement(wall, BASE.up(), Direction.UP, front, Vec3d.ofCenter(BASE), false);
-            assertEquals(1, fresh.get(LAYERS).intValue());
-            assertEquals(SINGLE, fresh.get(PART));
-        }
-    }
-
-    @Test
-    void layeringRequiresAMatchingItemAndDirectBroadFaceHitAndStopsAtEight() {
+    void matchingClicksAddMissingFacesAndOnlyDirectSneakThickens() {
         var panel = panel("oak", "georgian");
         var stack = new ItemStack(panel);
         var otherWood = new ItemStack(panel("walnut", "georgian"));
         var otherStyle = new ItemStack(panel("oak", "gothic"));
-        for (var front : Direction.Type.HORIZONTAL) {
-            var state = panel.getDefaultState().with(FACING, front).with(INLAY, false);
-            for (int depth = 1; depth <= 8; depth++) {
-                var current = state.with(LAYERS, depth);
-                assertNull(addLayer(current, front, stack, false));
-                assertNull(addLayer(current, front, otherWood, true));
-                assertNull(addLayer(current, front, otherStyle, true));
-                for (var side : Direction.values()) {
-                    var next = addLayer(current, side, stack, true);
-                    if (side.getAxis() == front.getAxis() && depth < 8) {
-                        assertSame(state.with(LAYERS, depth + 1), next);
-                    } else assertNull(next);
+        for (int mask = 1; mask <= 63; mask++) for (int depth = 1; depth <= 8; depth++) {
+            var state = withFaces(panel.getDefaultState().with(LAYERS, depth).with(INLAY, false).with(WATERLOGGED,true), mask);
+            for (var side : Direction.values()) {
+                assertNull(edit(state,side,stack,false,true));
+                assertNull(edit(state,side,otherWood,true,true));
+                assertNull(edit(state,side,otherStyle,true,false));
+                var thick = edit(state,side,stack,true,true);
+                if (depth == 8) assertNull(thick);
+                else assertSame(state.with(LAYERS,depth+1),thick);
+                var next = edit(state,side,stack,true,false);
+                if (covers(state,side)) assertNull(next);
+                else {
+                    assertEquals(mask | bit(side), faceMask(next));
+                    assertEquals(depth, next.get(LAYERS));
+                    assertTrue(next.get(WATERLOGGED));
+                    assertFalse(inlay(next));
+                    assertSame(next, edit(state,side,stack,false,false));
                 }
             }
         }
+    }
+
+    @Test
+    void copiedCornersApplyOnlyToFreshCellsAndWaterComesFromTheDestination() {
+        var panel = panel("oak","gothic");
+        var wall = new Wall();
+        var corner = withFaces(panel.getDefaultState().with(INLAY,false).with(LAYERS,3), 1|8);
+        var copy = copyPanel(corner);
+        wall.blocks.put(BASE, Blocks.WATER.getDefaultState());
+        var placed = panel.placement(wall, BASE, Direction.EAST, Direction.NORTH, copy);
+        assertEquals(faceMask(corner), faceMask(placed));
+        assertTrue(placed.get(WATERLOGGED));
+        // This fixture registers Oikos after vanilla has populated its state caches.
+        placed.initShapeCache();
+        assertFalse(placed.getFluidState().isEmpty());
+        assertEquals(3, placed.get(LAYERS));
+        assertFalse(inlay(placed));
+        var target = panel.getDefaultState();
+        assertSame(target.with(LAYERS,2), edit(target,Direction.EAST,copy,true,true));
+        var extra = edit(target,Direction.EAST,copy,true,false);
+        assertEquals(2|4, faceMask(extra));
+        assertEquals(1, extra.get(LAYERS));
+        assertTrue(inlay(extra));
+    }
+
+    @Test
+    void wallsInTheSameCornerHaveIndependentHeightsAndRespectCaps() {
+        var wall = new Wall();
+        var single = panel("oak","gothic").getDefaultState();
+        var corner = withFaces(single, 2|4);
+        wall.blocks.put(BASE, corner);
+        wall.blocks.put(BASE.up(), single);
+        wall.blocks.put(BASE.up(2), single.with(INLAY,false));
+        assertEquals(DADO,profile(wall,BASE,corner,Direction.SOUTH));
+        assertEquals(SINGLE,profile(wall,BASE,corner,Direction.EAST));
+        assertEquals(MIDDLE,profile(wall,BASE.up(),single,Direction.SOUTH));
+        assertEquals(CROWN,profile(wall,BASE.up(2),single,Direction.SOUTH));
+        assertFalse(inlay(wall,BASE.up(),single,Direction.SOUTH));
+        var cap = withFaces(corner,2|4|16);
+        assertEquals(SINGLE,profile(wall,BASE,cap,Direction.SOUTH));
+        assertEquals(SINGLE,profile(wall,BASE,cap,Direction.UP));
     }
 
     @Test
@@ -192,16 +237,16 @@ class PanellingBlockTest {
         wall.expect(31);
         var stack = new ItemStack(panel);
         for (int y : List.of(2, 1, 3, 0, 4)) {
-            var next = addLayer(wall.at(y), Direction.NORTH, stack, true);
+            var next = edit(wall.at(y), Direction.NORTH, stack, true, true);
             assertNotNull(next);
             wall.blocks.put(BASE.up(y), join(next, wall.at(y - 1), wall.at(y + 1)));
             wall.update(BASE.up(y), true);
             if (y == 2) {
-                assertEquals(BOTTOM, wall.at(0).get(PART));
-                assertEquals(TOP, wall.at(1).get(PART));
-                assertEquals(SINGLE, wall.at(2).get(PART));
-                assertEquals(BOTTOM, wall.at(3).get(PART));
-                assertEquals(TOP, wall.at(4).get(PART));
+                assertEquals(BOTTOM, storedPart(wall.at(0)));
+                assertEquals(TOP, storedPart(wall.at(1)));
+                assertEquals(SINGLE, storedPart(wall.at(2)));
+                assertEquals(BOTTOM, storedPart(wall.at(3)));
+                assertEquals(TOP, storedPart(wall.at(4)));
             }
         }
         wall.expect(31);
@@ -243,8 +288,8 @@ class PanellingBlockTest {
                 panel("oak", "gothic").getDefaultState(), state.with(FACING, Direction.SOUTH), state.with(LAYERS, 2))) {
             assertSame(state, join(state, other, other));
             var wall = new Wall();
-            wall.blocks.put(BASE.up(), other.with(PART, TOP));
-            assertNull(partner(wall, BASE, state.with(PART, BOTTOM)));
+            wall.blocks.put(BASE.up(), withPart(other, TOP));
+            assertNull(partner(wall, BASE, withPart(state, BOTTOM)));
         }
     }
 
@@ -261,16 +306,16 @@ class PanellingBlockTest {
                 wall.blocks.put(BASE, lower);
                 wall.blocks.put(BASE.up(), join(upper, lower, wall.at(2)));
                 wall.update(BASE.up(), false);
-                assertEquals(depth == 8 ? BOTTOM : SINGLE, wall.at(0).get(PART));
-                assertEquals(depth == 8 ? TOP : SINGLE, wall.at(1).get(PART));
+                assertEquals(depth == 8 ? BOTTOM : SINGLE, storedPart(wall.at(0)));
+                assertEquals(depth == 8 ? TOP : SINGLE, storedPart(wall.at(1)));
                 assertEquals(depth == 8 ? BASE.up() : null, partner(wall, BASE, wall.at(0)));
                 assertEquals(depth != 8, inlay(wall.at(0)));
                 // Turning a full panel across the run should split the arch again.
                 var turned = wall.at(1).with(FACING, front.rotateYClockwise());
                 wall.blocks.put(BASE.up(), join(turned, wall.at(0), wall.at(2)));
                 wall.update(BASE.up(), false);
-                assertEquals(SINGLE, wall.at(0).get(PART));
-                assertEquals(SINGLE, wall.at(1).get(PART));
+                assertEquals(SINGLE, storedPart(wall.at(0)));
+                assertEquals(SINGLE, storedPart(wall.at(1)));
             }
         }
     }
@@ -307,8 +352,8 @@ class PanellingBlockTest {
         for (var panel : Oikos.PANELLING) {
             for (var state : panel.getStateManager().getStates()) {
                 for (var face : Direction.values()) {
-                    var part = state.get(PART);
-                    boolean target = state.contains(INLAY) && face.getAxis() == state.get(FACING).getAxis()
+                    var part = storedPart(state);
+                    boolean target = state.contains(INLAY) && (covers(state, face) || covers(state, face.getOpposite()))
                             && (panel.style().equals("gothic") || part != DADO && part != EXTRA);
                     assertEquals(target, canToggle(state, face, true, empty, empty));
                     assertFalse(canToggle(state, face, false, empty, empty));
@@ -328,8 +373,7 @@ class PanellingBlockTest {
 
         void place(int y, PanellingBlock panel, boolean upwards) {
             var pos = BASE.up(y);
-            blocks.put(pos, panel.placement(this, pos, upwards ? Direction.UP : Direction.DOWN,
-                    Direction.SOUTH, Vec3d.ofCenter(pos), false));
+            blocks.put(pos, panel.placement(this, pos, Direction.SOUTH, Direction.SOUTH, ItemStack.EMPTY));
             update(pos, upwards);
         }
 
@@ -377,7 +421,7 @@ class PanellingBlockTest {
                 else if (y == bottom) expected = DADO;
                 else if (y == top) expected = CROWN;
                 else expected = y == top - 1 ? MIDDLE : EXTRA;
-                assertEquals(expected, at(y).get(PART));
+                assertEquals(expected, storedPart(at(y)));
             }
         }
 

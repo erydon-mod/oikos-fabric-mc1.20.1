@@ -32,7 +32,7 @@ class OikosClientTest {
             Function<SpriteIdentifier, Sprite> textures = texture -> {
                 Identifier id = texture.getTextureId();
                 assertTrue(tiles.add(id), "loaded wood tile twice: " + id);
-                return sprites[id.getPath().startsWith("block/oak/") ? 1 : 0];
+                return sprites[List.of("walnut", "oak", "ebony").indexOf(id.getPath().split("/")[1])];
             };
             var baked = new HashSet<List<?>>();
             Baker baker = new Baker() {
@@ -54,7 +54,7 @@ class OikosClientTest {
                     throw new AssertionError(rotation);
                 }
             };
-            for (var wood : List.of("oak", "walnut")) {
+            for (var wood : List.of("walnut", "oak", "ebony")) {
                 for (var binding : Binding.values()) {
                     for (var side : Direction.Type.HORIZONTAL) {
                         var id = binding.id(wood);
@@ -81,15 +81,15 @@ class OikosClientTest {
                             var seen = new HashSet<Integer>();
                             mesh.forEach(q -> seen.add(binding.slot(q)));
                             assertTrue(seen.contains(BOOKS + binding.offset));
-                            assertTrue(seen.contains(wood.equals("oak") ? 1 : 0));
+                            assertTrue(seen.contains(List.of("walnut", "oak", "ebony").indexOf(wood)));
                             assertEquals(state != shelf, seen.contains(BRASS));
                         }
                     }
                 }
             }
-            assertEquals(2 * 36, tiles.size());
-            // Two bindings in four directions, plus two cabinets and two pull rotations.
-            assertEquals(2 * 4 * (12 + 26) + 2 + 2, baked.size());
+            assertEquals(3 * 36, tiles.size());
+            // Two bindings in four directions, plus three cabinets and two pull rotations.
+            assertEquals(2 * 4 * (12 + 26) + 3 + 2, baked.size());
         });
     }
 }

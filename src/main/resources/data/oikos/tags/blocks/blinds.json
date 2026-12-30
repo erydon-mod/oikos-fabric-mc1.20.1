@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
+    "oikos:ebony_blinds",
     "oikos:oak_blinds",
     "oikos:walnut_blinds"
   ]

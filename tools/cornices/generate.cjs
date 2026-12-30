@@ -315,7 +315,7 @@ for (const style of Object.keys(profiles)) {
     textures: { particle: '#wood' },
     elements: fallback(style),
   });
-  for (const wood of ['oak', 'walnut']) {
+  for (const wood of ['oak', 'walnut', 'ebony']) {
     const id = wood + '_' + style + '_cornice';
     const grain = (w) => 'oikos:block/' + w + '/0';
     const textures = { wood: grain(wood), inlay: grain(wood === 'oak' ? 'walnut' : 'oak') };

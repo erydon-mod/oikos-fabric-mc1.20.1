@@ -103,7 +103,7 @@ class BedroomBlockTest {
 
     @Test
     void eachBedroomPieceRegistersWithTheCorrectWoodAndMatchingItem() {
-        for (var wood : List.of("oak", "walnut")) for (var style : List.of("modern", "georgian", "gothic")) {
+        for (var wood : List.of("walnut", "oak", "ebony")) for (var style : List.of("modern", "georgian", "gothic")) {
             for (var name : List.of("bedside_table", "dressing_table", "four_poster_bed")) {
                 var id = new Identifier("oikos", wood + "_" + style + "_" + name);
                 Block block = Registries.BLOCK.get(id);
@@ -132,7 +132,7 @@ class BedroomBlockTest {
                         assertFalse(state.shouldSuffocate(new Room(), BlockPos.ORIGIN));
                         assertEquals(state.get(BEDDING), state.mirror(BlockMirror.FRONT_BACK).get(BEDDING));
                     } else {
-                        assertEquals((block instanceof BedsideBlock ? 40 : 54) / 64.0, shape.getMax(Direction.Axis.Y));
+                        assertEquals((block instanceof BedsideBlock ? 40 : 64) / 64.0, shape.getMax(Direction.Axis.Y));
                     }
                 }
             }
@@ -217,7 +217,7 @@ class BedroomBlockTest {
     }
 
     @Test
-    void longBedsHaveFourPostsAndIndependentBeddingAcrossChunkBorders() {
+    void longBedsShareBeddingButKeepOccupancyAcrossChunkBorders() {
         for (var piece : Oikos.BEDROOM) if (piece instanceof FourPosterBedBlock bed) {
             var room = new Room();
             var first = new BlockPos(-17, 64, 15);
@@ -239,13 +239,19 @@ class BedroomBlockTest {
             room.put(centre, room.getBlockState(centre).with(OCCUPIED, true));
             var canopy = centre.north().up(2);
             var chosen = room.getBlockState(canopy).with(BEDDING, Bedding.OCHRE);
-            room.put(canopy, chosen);
-            dress(room.world(null), canopy, chosen);
+            var original = Map.copyOf(room.blocks);
+            assertFalse(dress(room.world(null), canopy, chosen, at -> !at.equals(first)));
+            assertEquals(original, room.blocks);
+            assertFalse(dress(room.world(first), canopy, chosen, at -> true));
+            assertEquals(original, room.blocks);
+            assertTrue(dress(room.world(null), canopy, chosen, at -> true));
             assertTrue(room.getBlockState(centre).get(OCCUPIED));
             assertTrue(room.getBlockState(centre.north()).get(OCCUPIED));
-            room.blocks.forEach((p,s) -> assertEquals(p.getX() == 0 ? Bedding.OCHRE : Bedding.DUCK_EGG, s.get(BEDDING)));
+            room.blocks.forEach((p,s) -> assertEquals(Bedding.OCHRE, s.get(BEDDING)));
             room.put(centre, Blocks.AIR.getDefaultState());
             assertEquals(35 * 6, room.blocks.size());
+            assertTrue(dress(room.world(null), first, room.getBlockState(first).with(BEDDING, Bedding.BLUSH), at -> true));
+            room.blocks.forEach((p,s) -> assertEquals(p.getX() < 0 ? Bedding.BLUSH : Bedding.OCHRE, s.get(BEDDING)));
             assertEquals(Run.RIGHT, run(room, centre.west(), room.getBlockState(centre.west())));
             assertEquals(Run.LEFT, run(room, centre.east(), room.getBlockState(centre.east())));
         }
@@ -278,6 +284,44 @@ class BedroomBlockTest {
                 room.put(gap, state.with(FACING, front.getOpposite()));
                 assertEquals(Run.RIGHT, run(room, gap.offset(side.getOpposite()), state));
                 assertEquals(Run.LEFT, run(room, gap.offset(side), state));
+            }
+        }
+    }
+
+    @Test
+    void everyDressingTableTopAcceptsDeskAndTableLampsAtExactlyOneMetre() {
+        var pos = new BlockPos(15, 70, -16);
+        var above = pos.up();
+        for (var piece : Oikos.BEDROOM) {
+            if (!(piece instanceof DressingTableBlock table)) continue;
+            for (var front : Direction.Type.HORIZONTAL) for (var run : Run.values()) {
+                var room = new Room();
+                var world = room.world(null);
+                var desk = table.getDefaultState().with(FACING, front);
+                room.put(pos, desk);
+                var side = front.rotateYClockwise();
+                if (run == Run.RIGHT || run == Run.MIDDLE) room.put(pos.offset(side), desk);
+                if (run == Run.LEFT || run == Run.MIDDLE) room.put(pos.offset(side.getOpposite()), desk);
+                var surface = Vec3d.ofBottomCenter(above);
+                var eye = surface.offset(front, 1.1).add(0, .62, 0);
+                var hit = desk.getOutlineShape(room, pos).raycast(eye, surface.add(0, -.01, 0), pos);
+                assertNotNull(hit);
+                assertEquals(Direction.UP, hit.getSide());
+                assertEquals(above, hit.getBlockPos().offset(hit.getSide()));
+                assertEquals(surface.y, hit.getPos().y, 1e-6);
+                assertEquals(1, desk.getCollisionShape(room, pos).getMax(Direction.Axis.Y));
+                for (var lamp : Oikos.LIGHTS) {
+                    if (!lamp.deskMounted()) continue;
+                    var state = lamp.getDefaultState().with(FACING, front);
+                    assertTrue(state.canPlaceAt(world, above), state::toString);
+                    room.put(above, state);
+                    assertEquals(0, state.getOutlineShape(room, above).getMin(Direction.Axis.Y));
+                    assertEquals(surface.y + lamp.fixture().sourceY / 64,
+                            PictureLightBlock.source(room, above, state).y, 1e-6);
+                    room.put(pos, Blocks.AIR.getDefaultState());
+                    assertTrue(room.getBlockState(above).isAir());
+                    room.put(pos, desk);
+                }
             }
         }
     }

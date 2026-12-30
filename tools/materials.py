@@ -5,7 +5,7 @@ from math import tau
 import numpy as np
 from PIL import Image
 
-WOODS = ("walnut", "oak")
+WOODS = ("walnut", "oak", "ebony")
 N = 6 * 64
 GOLD_LEAF = (229, 160, 29)  # ERYDON bronze albedo, #e5a01d
 # Match ERYDON's cover_bronze_gloss_s. LabPBR green 255 takes the metal

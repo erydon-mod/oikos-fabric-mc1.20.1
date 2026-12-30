@@ -17,7 +17,7 @@ def inlaid_models(woods, styles, floor_states, register, model):
     for style, ids in by_style.items():
         for wood in woods:
             for pattern in ("polished", "herringbone", "basketweave", "floorboards"):
-                # Both border woods share the same two-tone basketweave centre.
+                # All border woods share the same two-tone basketweave centre.
                 field = "basketweave" if pattern == "basketweave" else f"{wood}_{pattern}"
                 for shape in FLOOR_SHAPES:
                     plain = f"{field}_{shape}"

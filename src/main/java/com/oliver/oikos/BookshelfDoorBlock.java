@@ -66,12 +66,20 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
     }
 
     public static boolean isOpen(BlockState state) {
-        return state != null && state.getBlock() instanceof BookshelfDoorBlock && state.get(OPEN);
+        return isDoor(state) && state.get(OPEN);
+    }
+
+    public static boolean isDoor(BlockState state) {
+        return state != null && (state.getBlock() instanceof BookshelfDoorBlock || state.getBlock() instanceof PanelDoorBlock);
+    }
+
+    public static boolean reversed(BlockState state) {
+        return state.contains(SWING_BACK) && state.get(SWING_BACK);
     }
 
     public static Direction openingSide(BlockState state) {
         Direction front = state.get(FACING);
-        return state.get(OPEN) && state.get(SWING_BACK) ? front.getOpposite() : front;
+        return state.get(OPEN) && reversed(state) ? front.getOpposite() : front;
     }
 
     @Override
@@ -96,8 +104,10 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
     }
 
     public static boolean samePanel(BlockState a, BlockState b) {
-        return a != null && b != null && a.getBlock() instanceof BookshelfDoorBlock && b.isOf(a.getBlock())
-                && a.get(FACING).getAxis() == b.get(FACING).getAxis();
+        if (b == null || !isDoor(a) || !b.isOf(a.getBlock())) return false;
+        if (a.getBlock() instanceof PanelDoorBlock) return a.get(FACING) == b.get(FACING)
+                && a.get(PanelDoorBlock.OFFSET) == b.get(PanelDoorBlock.OFFSET);
+        return a.get(FACING).getAxis() == b.get(FACING).getAxis();
     }
 
     /** Frame bits are relative to the chosen front, even for a reversed neighbour. */
@@ -214,7 +224,9 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
 
     @Override
     public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
-        return frame(state, world, pos).casing;
+        // Open strips depend on the adjacent doorway. Do not resolve them
+        // from a lighting worker while the adjacent chunk is waiting for light.
+        return state.get(OPEN) ? VoxelShapes.empty() : FRAMES[state.get(FACING).getHorizontal()].closed.casing;
     }
 
     @Override
@@ -245,13 +257,18 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
     @Override
     public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
                               Hand hand, BlockHitResult hit) {
+        return useDoor(state, world, pos, player, hand, hit);
+    }
+
+    static ActionResult useDoor(BlockState state, World world, BlockPos pos, PlayerEntity player,
+                                Hand hand, BlockHitResult hit) {
         if (hit.getSide().getAxis().isVertical() || player.getMainHandStack().isOf(Items.DEBUG_STICK)
                 || player.getOffHandStack().isOf(Items.DEBUG_STICK)) return ActionResult.PASS;
         if (player.isSneaking() && player.getStackInHand(hand).getItem() instanceof BlockItem) {
             return ActionResult.PASS;
         }
         if (world.isClient) return ActionResult.SUCCESS;
-        if (!player.canModifyBlocks() || !togglePanel(new ServerPanel(world, player), pos)) {
+        if (!player.canModifyBlocks() || !togglePanel(new ServerPanel(world, player, false), pos)) {
             return ActionResult.FAIL;
         }
         boolean opening = !state.get(OPEN);
@@ -270,7 +287,7 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
         boolean set(BlockPos pos, BlockState state);
     }
 
-    private record ServerPanel(World world, PlayerEntity player) implements PanelAccess {
+    record ServerPanel(World world, PlayerEntity player, boolean forced) implements PanelAccess {
         public boolean inBounds(BlockPos pos) { return world.isInBuildLimit(pos); }
         public boolean loaded(BlockPos pos) { return world.isChunkLoaded(pos); }
         public BlockState state(BlockPos pos) { return world.getBlockState(pos); }
@@ -282,12 +299,13 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
         }
 
         public boolean set(BlockPos pos, BlockState state) {
-            return world.setBlockState(pos, state, Block.NOTIFY_ALL);
+            return world.setBlockState(pos, state, forced ? Block.NOTIFY_LISTENERS | Block.FORCE_STATE : Block.NOTIFY_ALL);
         }
     }
 
-    private record Cell(BlockPos pos, BlockState before) {
+    record Cell(BlockPos pos, BlockState before) {
         BlockState after(boolean opening, Direction swing) {
+            if (before.getBlock() instanceof PanelDoorBlock) return before.with(OPEN, opening);
             // Align any reversed cells from old saves when the panel settles shut.
             return opening ? before.with(OPEN, true).with(SWING_BACK, before.get(FACING) != swing)
                     : before.with(OPEN, false).with(FACING, swing).with(SWING_BACK, false);
@@ -295,9 +313,29 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
     }
 
     static boolean togglePanel(PanelAccess world, BlockPos pos) {
+        return editPanel(world, pos, null);
+    }
+
+    // An arch mount places the physical leaf in the reveal one block behind
+    // the owner. Check the destination too, including on a wide facing flip.
+    private static boolean mayReachReveal(PanelAccess world, BlockPos pos, BlockState state) {
+        if (!(state.getBlock() instanceof PanelDoorBlock)
+                || !PanelDoorBlock.mount(state).recessed()) return true;
+        var reveal = pos.offset(state.get(FACING).getOpposite());
+        return world.inBounds(reveal) && world.loaded(reveal) && world.mayModify(reveal);
+    }
+
+    // Both callers preflight the backing cell with mayReachReveal before reading it.
+    private static VoxelShape closingPanel(PanelAccess world, BlockPos pos, BlockState target) {
+        if (PanelDoorBlock.fitted(target) || PanelDoorBlock.mount(target) != PanelDoorBlock.Mount.ARCH)
+            return PanelDoorBlock.closed(target);
+        return PanelDoorBlock.closed(target, world.state(pos.offset(target.get(FACING).getOpposite())));
+    }
+
+    static boolean editPanel(PanelAccess world, BlockPos pos, BlockState edit) {
         if (!world.inBounds(pos) || !world.loaded(pos)) return false;
         BlockState start = world.state(pos);
-        if (start == null || !(start.getBlock() instanceof BookshelfDoorBlock)) return false;
+        if (!isDoor(start)) return false;
         boolean opening = !start.get(OPEN);
         Direction front = start.get(FACING);
         Direction left = front.rotateYClockwise();
@@ -316,7 +354,7 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
             // Old saves and pasted panels can mix facings. Pick a stable bottom
             // corner (Y, then Z, then X) regardless of which piece was clicked.
             if (cell.pos.compareTo(anchor.pos) < 0) anchor = cell;
-            if (!world.mayModify(cell.pos)) return false;
+            if (!world.mayModify(cell.pos) || !mayReachReveal(world, cell.pos, cell.before)) return false;
             for (Direction side : plane) {
                 probe.set(cell.pos, side);
                 if (!world.inBounds(probe) || !seen.add(probe.asLong())) continue;
@@ -327,33 +365,91 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
         }
 
         Direction swing = openingSide(anchor.before);
+        if (edit != null && edit.get(OPEN).equals(start.get(OPEN))) {
+            // A quarter turn would split a wide doorway into unrelated columns.
+            boolean wide = panel.stream().anyMatch(c -> c.pos.getX() != pos.getX() || c.pos.getZ() != pos.getZ());
+            var target = wide && edit.get(FACING) != front ? edit.with(FACING, front.getOpposite()) : edit;
+            if (target.getBlock() instanceof PanelDoorBlock) return remount(world, panel, target.with(PanelDoorBlock.FITTED, PanelDoorBlock.Fit.NONE));
+            if (!target.get(OPEN)) {
+                var closing = FRAMES[target.get(FACING).getHorizontal()].closed.collision;
+                for (Cell cell : panel) {
+                    if (world.occupied(closing.getBoundingBox().offset(cell.pos))) return false;
+                }
+            }
+            return writePanel(world, panel, cell -> target);
+        }
         if (!opening) {
-            // All cells close against the same edge, even in a mixed panel.
-            Box closing = FRAMES[swing.getHorizontal()].closed.collision.getBoundingBox();
+            boolean flush = start.getBlock() instanceof PanelDoorBlock
+                    && PanelDoorBlock.mount(start) == PanelDoorBlock.Mount.ARCH;
+            VoxelShape slab = start.getBlock() instanceof PanelDoorBlock
+                    ? closingPanel(world, pos, start)
+                    : FRAMES[swing.getHorizontal()].closed.collision;
+            Box closing = slab.getBoundingBox();
             // The slab fills each cell horizontally along the panel and vertically.
             // A solid rectangle needs just one entity query. Keep exact per-cell
             // checks for irregular doors so occupants in gaps never block closure.
             int x0 = pos.getX(), x1 = x0, z0 = pos.getZ(), z1 = z0;
             int y0 = anchor.pos.getY(), y1 = y0;
+            boolean sameDepth = true;
             for (Cell cell : panel) {
+                // A partial or mixed arch can seat the adjoining cells on different planes.
+                if (flush && sameDepth && !cell.pos.equals(pos))
+                    sameDepth = closingPanel(world, cell.pos, start) == slab;
                 x0 = Math.min(x0, cell.pos.getX());
                 x1 = Math.max(x1, cell.pos.getX());
                 z0 = Math.min(z0, cell.pos.getZ());
                 z1 = Math.max(z1, cell.pos.getZ());
                 y1 = Math.max(y1, cell.pos.getY());
             }
-            if ((long) (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) == panel.size()) {
+            if (sameDepth && (long) (x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) == panel.size()) {
                 if (world.occupied(new Box(x0 + closing.minX, y0 + closing.minY, z0 + closing.minZ,
                         x1 + closing.maxX, y1 + closing.maxY, z1 + closing.maxZ))) return false;
             } else {
                 for (Cell cell : panel) {
-                    if (world.occupied(closing.offset(cell.pos))) return false;
+                    Box box = sameDepth ? closing : closingPanel(world, cell.pos, start).getBoundingBox();
+                    if (world.occupied(box.offset(cell.pos))) return false;
                 }
             }
         }
+        return writePanel(world, panel, cell -> cell.after(opening, swing));
+    }
+
+    // A new offset or facing can join previously separate doors. The stick
+    // uses FORCE_STATE, so include the new neighbours and reselect the vertical
+    // carving from the final layout before committing any part of the edit.
+    private static boolean remount(PanelAccess world, ArrayList<Cell> panel, BlockState target) {
+        var left = target.get(FACING).rotateYClockwise();
+        var plane = new Direction[]{Direction.UP, Direction.DOWN, left, left.getOpposite()};
+        var positions = new LongOpenHashSet();
+        for (Cell cell : panel) positions.add(cell.pos.asLong());
+        for (int i = 0; i < panel.size(); i++) {
+            var pos = panel.get(i).pos;
+            if (!mayReachReveal(world, pos, target)) return false;
+            if (!target.get(OPEN) && world.occupied(closingPanel(world, pos, target).getBoundingBox().offset(pos))) return false;
+            for (var side : plane) {
+                var at = pos.offset(side);
+                if (!world.inBounds(at) || positions.contains(at.asLong())) continue;
+                if (!world.loaded(at)) return false;
+                var other = world.state(at);
+                if (!samePanel(target, other)) continue;
+                if (!world.mayModify(at)) return false;
+                positions.add(at.asLong());
+                panel.add(new Cell(at, other));
+            }
+        }
+        return writePanel(world, panel, cell -> {
+            var pos = cell.pos;
+            boolean down = positions.contains(pos.down().asLong()), up = positions.contains(pos.up().asLong());
+            return PanellingBlock.select(target, target, down, up,
+                    down && positions.contains(pos.down(2).asLong()), up && positions.contains(pos.up(2).asLong()));
+        });
+    }
+
+    static boolean writePanel(PanelAccess world, ArrayList<Cell> panel,
+                                      java.util.function.Function<Cell, BlockState> next) {
         for (int i = 0; i < panel.size(); i++) {
             Cell cell = panel.get(i);
-            BlockState after = cell.after(opening, swing);
+            BlockState after = next.apply(cell);
             if (world.loaded(cell.pos) && world.state(cell.pos) == cell.before
                     && (cell.before == after || world.set(cell.pos, after))) {
                 continue;
@@ -362,7 +458,7 @@ public final class BookshelfDoorBlock extends BookshelfBlock {
             // Only undo our own writes, preserving unrelated replacements.
             for (int j = i - 1; j >= 0; j--) {
                 Cell old = panel.get(j);
-                BlockState written = old.after(opening, swing);
+                BlockState written = next.apply(old);
                 if (old.before != written && world.loaded(old.pos) && world.state(old.pos) == written) {
                     world.set(old.pos, old.before);
                 }

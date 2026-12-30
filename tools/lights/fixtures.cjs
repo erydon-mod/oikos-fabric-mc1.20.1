@@ -6,6 +6,7 @@ const georgian = require('./georgian.cjs');
 const gothic = require('./gothic.cjs');
 const tableLamp = require('./table.cjs');
 const drawSwitch = require('./switches.cjs');
+const spotlight = require('./spotlight.cjs');
 
 // 0..4 are reserved for standard FurnitureMeshes materials. Order matches LightFixtureModel.
 const materials = [
@@ -33,6 +34,7 @@ const materials = [
   'binding_lit',
   'silk_ivory', 'silk_ivory_lit', 'silk_duck_egg', 'silk_duck_egg_lit', 'silk_warm_grey', 'silk_warm_grey_lit',
   'flame1', 'heart1', 'flame2', 'heart2', 'flame3', 'heart3',
+  'silver', 'black_gloss', 'white_gloss',
 ];
 const diffusers = new Set(['glass', 'bulb', 'selenephos', 'porcelain', 'oyster', 'binding', 'silk_ivory', 'silk_duck_egg', 'silk_warm_grey']);
 const names = {
@@ -41,6 +43,7 @@ const names = {
   table: 'table_lamp',
   wall: 'wall_sconce',
   flush: 'flush_ceiling_light',
+  spot: 'spotlight',
   pendant: 'pendant_light',
 };
 const groups = new Map();
@@ -48,17 +51,11 @@ const groups = new Map();
 const rise = 12;
 const lift = ([x, y, z]) => [x, y + rise, z];
 
-function fitting(style, build, type) {
-  const plate = type === 'switch';
-  const id = style + '_' + (plate ? 'light_switch' : names[type]);
-  const wall = plate || type === 'picture' || type === 'wall';
-  const y0 = plate ? 32 : wall ? (type === 'wall' && style !== 'modern' ? 42 : 46) : type === 'desk' || type === 'table' ? 0 : 64;
-  const z0 = wall ? 64 : 32;
-
-  function group(suffix, faces, lit = false, transform = (p) => p) {
+function addGroup(id, y0, z0) {
+  return function group(suffix, faces, lit = false, transform = (p) => p) {
     groups.set(
       id + suffix,
-      faces.map(({ kind, pts }) => {
+      faces.map(({ kind, pts, pose = 3 }) => {
         // +Z in the study points into the room. Reflect it for a north-facing
         // Minecraft block and restore winding before encoding the triangles.
         const vertices = pts.map(([x, y, z]) => [32 + x, y0 + y, z0 - z]).reverse();
@@ -73,6 +70,14 @@ function fitting(style, build, type) {
                 [15, 15],
                 [1, 15],
               ];
+        // Pose 3 is the always-visible inventory silhouette. Keep UVs
+        // several texels away from neighbouring cutouts in every frame.
+        if (kind.startsWith('flame')) {
+          for (const point of uv) {
+            point[0] = (pose % 2) * 8 + (point[0] < 8 ? 3 : 5);
+            point[1] = (pose >> 1) * 8 + (point[1] < 8 ? 3 : 5);
+          }
+        }
         const index = materials.indexOf(
           kind + (lit && diffusers.has(kind) ? '_lit' : '')
         );
@@ -80,7 +85,16 @@ function fitting(style, build, type) {
         return { pts: vertices.map(transform), kind: index + 5, uv };
       })
     );
-  }
+  };
+}
+
+function fitting(style, build, type) {
+  const plate = type === 'switch';
+  const id = style + '_' + (plate ? 'light_switch' : names[type]);
+  const wall = plate || type === 'picture' || type === 'wall';
+  const y0 = plate ? 32 : wall ? (type === 'wall' && style !== 'modern' ? 42 : 46) : type === 'desk' || type === 'table' ? 0 : 64;
+  const z0 = wall ? 64 : 32;
+  const group = addGroup(id, y0, z0);
 
   // A metal spigot seats the plate in the carved field. Its rear ring is
   // moved to the timber at render time; the face of the lamp stays put.
@@ -110,7 +124,7 @@ function fitting(style, build, type) {
   if (plate) return drawSwitch(style, id, group);
 
   // Share fittings between lit/unlit states and, for the urn, all silk colours.
-  const profiles = type === 'table' && style === 'modern'
+  const profiles = type === 'spot' ? [''] : type === 'table' && style === 'modern'
     ? ['', '/round', '/large', '/large/round'] : ['', '/large'];
   for (const prefix of profiles) {
     const large = prefix.startsWith('/large');
@@ -131,8 +145,8 @@ function fitting(style, build, type) {
       // wheel, and choose the starting phase from the placed block position.
       group(prefix + '/off', []);
       for (let i = 0; i < 4; ++i) {
-        group(prefix + '/on' + (i || ''), flames.map(({pts, kind, phase}) => ({
-          pts, kind: kind + (((phase+i) & 3) || '')
+        group(prefix + '/on' + (i || ''), flames.map(({pts, kind, phase, pose}) => ({
+          pts, pose, kind: kind + (((phase+i) & 3) || '')
         })));
       }
     } else {
@@ -213,6 +227,10 @@ for (const style of ['georgian', 'modern']) {
   fitting(style, (_, part, icon, large, {round} = {}) => tableLamp(style, icon, round, large), 'table');
 }
 for (const style of ['georgian', 'gothic', 'modern']) fitting(style, null, 'switch');
+addGroup('spotlight', 64, 32)('/back', spotlight.back());
+for (const rim of ['brass', 'silver', 'black', 'white']) {
+  fitting(rim, (_, part, icon) => spotlight(rim, icon), 'spot');
+}
 
 // The sixteen-light wheel and its drip trays span just over two blocks.
 write(path.join(__dirname, '../../src/main/resources/assets/oikos/fixtures'), groups, (quad) => quad, 36);

@@ -10,6 +10,17 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BronzeMaterialsTest {
     @Test
+    void spotlightRimsUseTheCoverProfilesAndKeepTheBrassTint() {
+        assertEquals("block/oikos_metal", BronzeMaterials.classification("oikos", "block/lights/brass"));
+        for (var finish : List.of("silver", "black", "white")) {
+            String path = "block/lights/" + finish + (finish.equals("silver") ? "" : "_gloss");
+            assertEquals("block/cover_" + finish + "_gloss", BronzeMaterials.classification("oikos", path));
+            assertNull(BronzeMaterials.classification("oikos", path + "_s"));
+            assertNull(BronzeMaterials.classification("erydon", path));
+        }
+    }
+
+    @Test
     void onlyTheHardwareAndTheLeafCanSelectTheBronzeProfile() throws IOException {
         for (String name : List.of("chair/gilt", "cabinet/brass", "door_pull")) {
             assertEquals("block/cover_bronze_gloss", BronzeMaterials.classification("oikos", "block/" + name));

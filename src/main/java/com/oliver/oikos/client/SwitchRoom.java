@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.oliver.oikos.PictureLightBlock;
 import com.oliver.oikos.SwitchLights;
 import com.oliver.oikos.SwitchSurvey;
+import com.oliver.oikos.WineRackBlock;
 
 import net.minecraft.block.BlockRenderType;
 import net.minecraft.block.BlockState;
@@ -18,6 +19,7 @@ import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.render.model.BakedQuad;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.screen.PlayerScreenHandler;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
@@ -27,8 +29,10 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -36,6 +40,7 @@ import java.util.Set;
  */
 final class SwitchRoom implements AutoCloseable {
     private static final int MAX_QUADS = 125_000;
+    private static final Identifier BULB = new Identifier("oikos", "block/lights/bulb_lit");
     private final MinecraftClient client = MinecraftClient.getInstance();
     private final ClientWorld world;
     private final SwitchSurvey.Room room;
@@ -44,10 +49,11 @@ final class SwitchRoom implements AutoCloseable {
     private final Matrix4f projection = new Matrix4f();
     private final List<Vector3f> bounds = new ArrayList<>();
     private final List<BlockPos> sources;
-    private final Set<BlockPos> available = new HashSet<>();
-    private final Set<BlockPos> illuminated = new HashSet<>();
+    private final Set<BlockPos> pins;
+    private final List<BlockPos> drawOrder;
+    private final Map<BlockPos, SwitchLights.Power> devices = new HashMap<>();
     private VertexBuffer mesh;
-    private int lastRadius = -1, lastSides, count;
+    private int lastRadius = -1, lastSides, lastBrightness, count;
     private Object atlas;
     private final BlockPos origin;
 
@@ -56,29 +62,39 @@ final class SwitchRoom implements AutoCloseable {
         this.origin = origin;
         this.room = SwitchSurvey.room(world, origin);
         this.sources = sources;
+        // Previously linked fixtures remain editable in the list, even if
+        // the current room no longer contains their models.
+        this.pins = mapPins(room.blocks(), sources);
+        // Keep selectable bodies ahead of scenery even in a very dense build.
+        drawOrder = new ArrayList<>(room.blocks());
+        drawOrder.sort(java.util.Comparator.comparing(p -> !pins.contains(p)));
         refresh();
     }
 
+    static Set<BlockPos> mapPins(List<BlockPos> blocks, List<BlockPos> sources) {
+        var pins = new HashSet<>(sources);
+        pins.retainAll(new HashSet<>(blocks));
+        return pins;
+    }
+
     boolean available(BlockPos body) {
-        return available.contains(body);
+        return pins.contains(body) && power(body) != SwitchLights.Power.MISSING;
     }
 
     boolean lit(BlockPos body) {
-        return illuminated.contains(body);
+        return power(body) == SwitchLights.Power.ON;
+    }
+
+    SwitchLights.Power power(BlockPos body) {
+        return devices.getOrDefault(body, SwitchLights.Power.MISSING);
     }
 
     // State changes can come from testing, another switch, or another player.
     void refresh() {
         for (var pos : sources) {
             var state = SwitchLights.power(world, pos);
-            boolean changed =
-                    state == SwitchLights.Power.MISSING
-                            ? available.remove(pos)
-                            : available.add(pos);
-            if ((state == SwitchLights.Power.ON ? illuminated.add(pos) : illuminated.remove(pos))
-                    || changed) {
-                lastRadius = -1;
-            }
+            // Lowered-open and lowered-closed have different geometry.
+            if (devices.put(pos, state) != state) lastRadius = -1;
         }
     }
 
@@ -88,6 +104,7 @@ final class SwitchRoom implements AutoCloseable {
             if (state.getBlock() instanceof PictureLightBlock)
                 return PictureLightBlock.source(world, body, state);
             var outline = state.getOutlineShape(world, body);
+            if (SwitchLantern.supports(state)) return SwitchLantern.form(state, outline).centre(body);
             if (!outline.isEmpty()) return outline.getBoundingBox().getCenter().add(Vec3d.of(body));
         }
         return Vec3d.ofCenter(body);
@@ -101,58 +118,60 @@ final class SwitchRoom implements AutoCloseable {
                         (float) (point.z - origin.getZ())));
     }
 
-    private boolean cut(BlockPos pos, BlockState state, int sides) {
-        if (pos.getY() <= room.floor() || SwitchLights.candidate(state)) return false;
-        int dx = pos.getX() - origin.getX(), dz = pos.getZ() - origin.getZ();
-        if (dx == 0 && dz == 0) return false;
-        boolean edge =
-                Math.abs(dx) > Math.abs(dz)
-                        ? (sides & (dx > 0 ? 1 : 2)) != 0
-                        : (sides & (dz > 0 ? 4 : 8)) != 0;
-        if (!edge) return false;
-        // Only remove the near wall. A low table or desk remains visible.
-        if (pos.getY() <= origin.getY() + 1) {
-            var above = pos.withY(origin.getY() + 2);
-            if (world.getBlockState(above).getCollisionShape(world, above).isEmpty()) return false;
-        }
-        return !state.getCollisionShape(world, pos).isEmpty();
+    // Vertex colours saturate at 1. Leave headroom above the default 100%.
+    static float previewLight(boolean on, int percent) {
+        return on ? .66f + .56f * percent / LightingControl.MAX : .66f;
     }
 
     private void bake(int radius, int sides) {
+        lastBrightness = PictureLighting.intensity;
         lastSides = sides;
         lastRadius = radius;
         count = 0;
         bounds.clear();
-        var points = new ArrayList<Vec3d>();
-        for (var pos : illuminated) {
-            if (!(world.getBlockState(pos).getBlock() instanceof com.oliver.oikos.BlindBlock))
-                points.add(centre(world, pos));
+        record Point(Vec3d centre, double power) {}
+        var points = new ArrayList<Point>();
+        for (var pos : pins) {
+            int dx = pos.getX() - origin.getX(), dz = pos.getZ() - origin.getZ();
+            if (dx*dx + dz*dz > radius*radius || !lit(pos) || !world.isChunkLoaded(pos)) continue;
+            var block = world.getBlockState(pos).getBlock();
+            // A rack lights its own shelves. Its shared switch pin is not a room light.
+            if (block instanceof WineRackBlock) continue;
+            double power = block instanceof PictureLightBlock ? .44 * lastBrightness / 100 : .44;
+            points.add(new Point(centre(world, pos), power));
         }
+        var bulb = client.getBakedModelManager().getAtlas(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE).getSprite(BULB);
         var buf = Tessellator.getInstance().getBuffer();
         buf.begin(VertexFormat.DrawMode.QUADS, VertexFormats.POSITION_TEXTURE_COLOR);
         try {
-            for (var pos : room.blocks()) {
+            for (var pos : drawOrder) {
                 int x = pos.getX() - origin.getX(),
                         y = pos.getY() - origin.getY(),
                         z = pos.getZ() - origin.getZ();
-                if (Math.abs(x) > radius || Math.abs(z) > radius || !world.isChunkLoaded(pos))
+                if (x * x + z * z > radius * radius || !world.isChunkLoaded(pos))
                     continue;
                 var state = world.getBlockState(pos);
-                if (state.getRenderType() != BlockRenderType.MODEL || cut(pos, state, sides))
+                boolean fitting = SwitchLights.candidate(state);
+                if (state.getRenderType() != BlockRenderType.MODEL || !fitting && room.cut(pos, sides))
                     continue;
                 var model = client.getBlockRenderManager().getModel(state);
                 bounds.add(new Vector3f(x, y, z));
+                if (fitting && SwitchLantern.supports(state)) {
+                    var lantern = SwitchLantern.form(state, state.getOutlineShape(world, pos));
+                    if (count + lantern.quads() > MAX_QUADS) continue;
+                    lantern.draw(buf, pos.subtract(origin), model.getParticleSprite(), bulb);
+                    count += lantern.quads();
+                    continue;
+                }
                 double warmth = 0;
                 for (var point : points)
-                    warmth +=
-                            .44
-                                    / (1
-                                            + point.squaredDistanceTo(
-                                                    x + origin.getX() + .5,
-                                                    y + origin.getY() + .5,
-                                                    z + origin.getZ() + .5));
+                    warmth += point.power() / (1 + point.centre().squaredDistanceTo(
+                            pos.getX() + .5, pos.getY() + .5, pos.getZ() + .5));
                 float light = (float) Math.min(1.15, .64 + warmth);
-                if (SwitchLights.candidate(state)) light = lit(pos) ? 1.22f : .66f;
+                // A wall of wine racks shares one pin, but every strip lights its own case.
+                if (state.getBlock() instanceof WineRackBlock) light = previewLight(state.get(WineRackBlock.LIT), lastBrightness);
+                else if (state.getBlock() instanceof PictureLightBlock) light = previewLight(lit(pos), lastBrightness);
+                else if (fitting) light = lit(pos) ? 1.22f : .66f;
                 float brightness = light;
                 if (count >= MAX_QUADS) break;
                 if (SodiumTerrain.furniture(model)) {
@@ -253,13 +272,16 @@ final class SwitchRoom implements AutoCloseable {
             int height,
             float angle,
             boolean plan,
-            int radius) {
+            int radius,
+            boolean dimming) {
         float yaw = plan ? 0 : (float) Math.toRadians(angle);
         float pitch = (float) Math.toRadians(plan ? 90 : 30);
-        int sides = plan ? 0 : (Math.sin(yaw) > 0 ? 1 : 2) | (Math.cos(yaw) > 0 ? 4 : 8);
+        int sides = plan ? 0 : cameraSides(yaw);
         ctx.draw();
         var current = client.getBakedModelManager().getMissingModel();
-        if (atlas != current || lastRadius != radius || sides != lastSides) {
+        // Update once on release, never rebuild a dense room on every slider step.
+        if (atlas != current || lastRadius != radius || sides != lastSides
+                || !dimming && lastBrightness != PictureLighting.intensity) {
             atlas = current;
             bake(radius, sides);
         }
@@ -307,6 +329,12 @@ final class SwitchRoom implements AutoCloseable {
             RenderSystem.disableBlend();
             ctx.disableScissor();
         }
+    }
+
+    static int cameraSides(float yaw) {
+        double x = Math.sin(yaw), z = Math.cos(yaw);
+        return (Math.abs(x) < .001 ? 0 : x > 0 ? SwitchSurvey.EAST : SwitchSurvey.WEST)
+                | (Math.abs(z) < .001 ? 0 : z > 0 ? SwitchSurvey.SOUTH : SwitchSurvey.NORTH);
     }
 
     @Override

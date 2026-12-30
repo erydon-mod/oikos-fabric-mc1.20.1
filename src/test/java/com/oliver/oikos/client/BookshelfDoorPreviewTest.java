@@ -41,7 +41,7 @@ class BookshelfDoorPreviewTest {
         this.binding = binding;
         withAtlas(sprites -> {
             var banks = banks(binding, sprites);
-            for (var wood : List.of("walnut", "oak")) {
+            for (var wood : List.of("walnut", "oak", "ebony")) {
                 for (var front : List.of(Direction.NORTH, Direction.EAST)) {
                     checkPanel(wood, front, banks, sprites);
                 }

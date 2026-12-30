@@ -17,8 +17,18 @@
     "oikos:modern_table_lamp",
     "oikos:georgian_table_lamp",
     "oikos:gothic_table_lamp",
+    "oikos:brass_spotlight",
+    "oikos:silver_spotlight",
+    "oikos:black_spotlight",
+    "oikos:white_spotlight",
     "oikos:modern_light_switch",
     "oikos:gothic_light_switch",
-    "oikos:georgian_light_switch"
+    "oikos:georgian_light_switch",
+    "oikos:bronze_modern_railing",
+    "oikos:iron_modern_railing",
+    "oikos:bronze_gothic_railing",
+    "oikos:iron_gothic_railing",
+    "oikos:bronze_georgian_railing",
+    "oikos:iron_georgian_railing"
   ]
 }

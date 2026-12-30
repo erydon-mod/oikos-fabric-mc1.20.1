@@ -15,6 +15,12 @@
     "oikos:oak_floorboards_stairs",
     "oikos:walnut_floorboards_block",
     "oikos:walnut_floorboards_layer",
-    "oikos:walnut_floorboards_stairs"
+    "oikos:walnut_floorboards_stairs",
+    "oikos:ebony_herringbone_block",
+    "oikos:ebony_herringbone_layer",
+    "oikos:ebony_herringbone_stairs",
+    "oikos:ebony_floorboards_block",
+    "oikos:ebony_floorboards_layer",
+    "oikos:ebony_floorboards_stairs"
   ]
 }

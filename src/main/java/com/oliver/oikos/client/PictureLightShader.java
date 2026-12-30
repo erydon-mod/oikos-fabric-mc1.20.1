@@ -98,9 +98,10 @@ public final class PictureLightShader {
             var vector = api.getMethod("uniform4f", frequency, String.class, Supplier.class);
             Supplier<Vector4f> view = PictureLighting::view;
             vector.invoke(holder, frame, NAME, view);
+            vector.invoke(holder, frame, "oikosCandleChange", (Supplier<Vector4f>) PictureLighting::flicker);
             vector.invoke(holder, frame, WAX, (Supplier<Vector4f>) () -> waxBounds);
             vector.invoke(holder, frame, MirrorShader.UNIFORM, (Supplier<Vector4f>) MirrorShader::bounds);
-            vector.invoke(holder, frame, "oikosMirrorPlane", (Supplier<Vector4f>) MirrorScene::plane);
+            vector.invoke(holder, frame, MirrorShader.GLASS_UNIFORM, (Supplier<Vector4f>) MirrorShader::glassBounds);
             api.getMethod("uniform1f", frequency, String.class, DoubleSupplier.class)
                     .invoke(holder, frame, "oikosIntensity",
                             (DoubleSupplier) () -> PictureLighting.intensity * .01f);

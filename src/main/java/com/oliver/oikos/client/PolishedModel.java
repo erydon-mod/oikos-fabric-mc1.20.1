@@ -32,19 +32,34 @@ final class PolishedModel extends ForwardingBakedModel {
         private final RenderMaterial material;
         private final Map<Face, Surface> surfaces = new HashMap<>();
         private final Map<List<Face>, Shape> shapes = new HashMap<>();
+        private final Map<List<Face>, Shape> herringboneTops = new HashMap<>();
 
         Library(Renderer renderer, Sprite[] grain) {
             this.grain = grain;
             material = renderer.materialFinder().blendMode(BlendMode.SOLID).find();
         }
 
-        synchronized PolishedModel wrap(BakedModel base, BlockState state, boolean item, FloorInlay border) {
-            Shape shape = shapes.computeIfAbsent(PolishedGeometry.of(state), faces -> {
-                var parts = new ArrayList<Surface>();
-                for (Face face : faces) parts.add(surfaces.computeIfAbsent(face, this::bake));
+        PolishedModel wrap(BakedModel base, BlockState state, boolean item, FloorInlay border, Library field) {
+            var faces = PolishedGeometry.of(state);
+            var shape = shape(faces);
+            var matching = field == null ? null : withHerringbone(faces, shape, field.shape(faces));
+            return new PolishedModel(base, material, shape, matching, item, border);
+        }
+
+        private synchronized Shape shape(List<Face> faces) {
+            return shapes.computeIfAbsent(faces, key -> new Shape(key.stream()
+                    .map(face -> surfaces.computeIfAbsent(face, this::bake)).toList()));
+        }
+
+        // Share the actual baked parquet treads, retaining polished edges and risers.
+        private synchronized Shape withHerringbone(List<Face> faces, Shape timber, Shape parquet) {
+            return herringboneTops.computeIfAbsent(faces, key -> {
+                var parts = new ArrayList<Surface>(key.size());
+                for (int i = 0; i < key.size(); i++) {
+                    parts.add(key.get(i).side() == Direction.UP ? parquet.parts[i] : timber.parts[i]);
+                }
                 return new Shape(parts);
             });
-            return new PolishedModel(base, material, shape, item, border);
         }
 
         private Surface bake(Face face) {
@@ -134,14 +149,16 @@ final class PolishedModel extends ForwardingBakedModel {
     }
 
     private final RenderMaterial material;
-    private final Shape shape;
+    private final Shape shape, matching;
     private final boolean item;
     private final FloorInlay border;
 
-    private PolishedModel(BakedModel base, RenderMaterial material, Shape shape, boolean item, FloorInlay border) {
+    private PolishedModel(BakedModel base, RenderMaterial material, Shape shape, Shape matching,
+                          boolean item, FloorInlay border) {
         wrapped = base;
         this.material = material;
         this.shape = shape;
+        this.matching = matching;
         this.item = item;
         this.border = border;
     }
@@ -154,10 +171,15 @@ final class PolishedModel extends ForwardingBakedModel {
     @Override
     public List<BakedQuad> getQuads(BlockState state, Direction side, Random random) {
         var terrain = item ? null : SodiumTerrain.current();
-        var base = shape.quads(side, terrain == null ? null : terrain.pos);
-        if (border == null || side != border.cull) return base;
-        var trim = terrain == null ? border.icon : border.select(terrain.world, terrain.pos);
-        if (trim.isEmpty()) return base;
+        var pos = terrain == null ? null : terrain.pos;
+        // A stair has its high tread in UP and the remaining faces in the general bucket.
+        if (border == null || (side != border.cull && (matching == null || side != Direction.UP))) {
+            return shape.quads(side, pos);
+        }
+        var selection = terrain == null ? border.icon : border.select(terrain.world, pos);
+        var base = (matching != null && selection.carryHerringbone() ? matching : shape).quads(side, pos);
+        var trim = selection.trim();
+        if (side != border.cull || trim.isEmpty()) return base;
         var result = new ArrayList<BakedQuad>(base.size() + trim.size());
         result.addAll(base);
         result.addAll(trim);
@@ -168,13 +190,16 @@ final class PolishedModel extends ForwardingBakedModel {
     public void emitBlockQuads(BlockRenderView world, BlockState state, BlockPos pos, Supplier<Random> random,
                                RenderContext context) {
         var out = context.getEmitter();
-        for (var surface : shape.parts) {
+        var selection = border == null || border.cull != null && context.isFaceCulled(border.cull)
+                ? null : border.select(world, pos);
+        var finish = matching != null && selection != null && selection.carryHerringbone() ? matching : shape;
+        for (var surface : finish.parts) {
             if (surface.cull == null || !context.isFaceCulled(surface.cull)) {
                 out.fromVanilla(surface.at(pos), material, surface.cull).emit();
             }
         }
-        if (border != null && (border.cull == null || !context.isFaceCulled(border.cull))) {
-            for (var q : border.select(world, pos)) out.fromVanilla(q, border.material(), border.cull).emit();
+        if (selection != null) {
+            for (var q : selection.trim()) out.fromVanilla(q, border.material(), border.cull).emit();
         }
     }
 
@@ -182,6 +207,6 @@ final class PolishedModel extends ForwardingBakedModel {
     public void emitItemQuads(ItemStack stack, Supplier<Random> random, RenderContext context) {
         var out = context.getEmitter();
         for (var surface : shape.parts) out.fromVanilla(surface.tiles[0], material, null).emit();
-        if (border != null) for (var q : border.icon) out.fromVanilla(q, border.material(), null).emit();
+        if (border != null) for (var q : border.icon.trim()) out.fromVanilla(q, border.material(), null).emit();
     }
 }

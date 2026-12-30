@@ -3,12 +3,15 @@ package com.oliver.oikos.client;
 import com.oliver.oikos.BookshelfDoorBlock;
 import com.oliver.oikos.CabinetBlock;
 import com.oliver.oikos.HingeMotion;
+import com.oliver.oikos.PanelDoorBlock;
+import com.oliver.oikos.WineRackBlock;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.fabricmc.fabric.api.renderer.v1.Renderer;
 import net.fabricmc.fabric.api.renderer.v1.RendererAccess;
 import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
+import net.fabricmc.fabric.api.renderer.v1.model.WrapperBakedModel;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.MinecraftClient;
@@ -22,16 +25,17 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
 
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 
 import static com.oliver.oikos.BookshelfDoorBlock.*;
 
 /**
- * Cabinets and hidden bookshelves share a single transient draw list.
+ * Cabinets, wine racks, panel doors and hidden bookshelves share a single transient draw list.
  * Chunk workers read the target and frame only. Meshes, animation and cleanup
  * are owned by the client thread. No block entities or extra door packets.
  */
 public final class DoorAnimations {
-    private static final int RANGE = 64;
+    static final int RANGE = 64;
     private static final ConcurrentHashMap<BlockPos, Motion> MOVING = new ConcurrentHashMap<>();
     private static ClientWorld owner;
 
@@ -52,12 +56,12 @@ public final class DoorAnimations {
         return motion != null && motion.target == state ? motion.model : null;
     }
 
-    private static final class Motion {
+    static final class Motion {
         final BlockState target, modelState;
         final BakedModel model;
         final HingeMotion swing;
         final Box bounds;
-        int mask = -1;
+        int mask = -1, distance, rim, depth, retractRows;
         Mesh leaf;
 
         Motion(BlockPos pos, BlockState target, BlockState modelState, BakedModel model, HingeMotion swing) {
@@ -86,10 +90,14 @@ public final class DoorAnimations {
             owner = null;
         }
         MinecraftClient client = MinecraftClient.getInstance();
-        boolean cabinet = before.getBlock() instanceof CabinetBlock;
+        boolean cabinet = before.getBlock() instanceof CabinetBlock || before.getBlock() instanceof WineRackBlock;
         Motion next = null;
         if (world == client.world && pos.isWithinDistance(client.gameRenderer.getCamera().getPos(), RANGE)) {
-            next = motion(client, pos, before, after, cabinet);
+            if (RendererAccess.INSTANCE.getRenderer() != null || SodiumTerrain.supported()) {
+                Motion last = MOVING.get(pos);
+                HingeMotion previous = last != null && last.target == before ? last.swing : null;
+                next = motion(pos, before, after, previous, HingeMotion.now(), client.getBlockRenderManager()::getModel);
+            }
         }
         if (next == null) {
             MOVING.remove(pos);
@@ -102,34 +110,60 @@ public final class DoorAnimations {
         if (next != null && pos.isWithinDistance(client.gameRenderer.getCamera().getPos(), 16)) {
             HingeMotion.requestRedraw(pos);
             world.updateListeners(pos, before, after, Block.REDRAW_ON_MAIN_THREAD);
-        } else if (cabinet && after.isOf(before.getBlock())) {
-            // Only facing selects the JSON model. Vanilla may otherwise skip
-            // display, inlay, stack and distant open/closed changes.
+        } else if ((cabinet || before.getBlock() instanceof PanelDoorBlock) && after.isOf(before.getBlock())) {
+            // Shared JSON models can hide changes to inlays, stacks, offsets
+            // and distant open/closed poses from vanilla's redraw check.
             world.updateListeners(pos, before, after, Block.NOTIFY_LISTENERS);
         }
     }
 
-    private static Motion motion(MinecraftClient client, BlockPos pos, BlockState before, BlockState after,
-                                 boolean cabinet) {
-        if (RendererAccess.INSTANCE.getRenderer() == null && !SodiumTerrain.supported()) return null;
-        Motion last = MOVING.get(pos);
-        HingeMotion previous = last != null && last.target == before ? last.swing : null;
-        if (cabinet) {
-            var swing = CabinetRenderer.transition(before, after, previous, HingeMotion.now());
+    // Continuity can add both connected-texture and emissive wrappers after
+    // our bake. Stop at the hinge model, which itself wraps the JSON fallback.
+    static BakedModel hingeModel(BakedModel model) {
+        for (int i = 0; i < 16 && model instanceof WrapperBakedModel wrapper; i++) {
+            if (model instanceof PanelDoorModel || model instanceof CabinetModel
+                    || model instanceof WineRackModel || model instanceof OpenDoorModel) break;
+            model = wrapper.getWrappedModel();
+        }
+        return model;
+    }
+
+    static Motion motion(BlockPos pos, BlockState before, BlockState after, HingeMotion previous,
+                         long tick, Function<BlockState, BakedModel> lookup) {
+        if (before.getBlock() instanceof CabinetBlock) {
+            var swing = CabinetRenderer.transition(before, after, previous, tick);
             if (swing == null) return null;
-            var model = client.getBlockRenderManager().getModel(after);
+            var model = hingeModel(lookup.apply(after));
             return model instanceof CabinetModel ? new Motion(pos, after, after, model, swing) : null;
         }
-
-        if (!samePanel(before, after) || before.get(OPEN).equals(after.get(OPEN))
-                || (before.get(FACING) != after.get(FACING) && openingSide(before) != after.get(FACING))) {
+        if (before.getBlock() instanceof WineRackBlock) {
+            if (!WineRackBlock.matches(before, after)) return null;
+            boolean open = after.get(WineRackBlock.OPEN);
+            // A linked switch can change the light halfway through a swing.
+            var swing = before.get(WineRackBlock.OPEN) == open ? previous : HingeMotion.begin(tick, open, previous);
+            if (swing == null) return null;
+            var model = hingeModel(lookup.apply(after));
+            return model instanceof WineRackModel ? new Motion(pos, after, after, model, swing) : null;
+        }
+        if (!samePanel(before, after)) return null;
+        boolean opening = after.get(OPEN);
+        boolean toggled = before.get(OPEN) != opening;
+        if (before.getBlock() instanceof PanelDoorBlock) {
+            // A connected run can send a second carving update in the same tick.
+            // Retarget the leaf without restarting or cancelling its swing.
+            var swing = toggled ? HingeMotion.begin(tick, opening, previous) : previous;
+            if (swing == null) return null;
+            var model = hingeModel(lookup.apply(after));
+            return model instanceof PanelDoorModel ? new Motion(pos, after, after, model, swing) : null;
+        }
+        if (!toggled || (before.get(FACING) != after.get(FACING) && openingSide(before) != after.get(FACING))) {
             return null;
         }
         // Hidden leaves are baked with their open frame, including during closing.
-        BlockState modelState = after.get(OPEN) ? after : before;
-        var model = client.getBlockRenderManager().getModel(modelState);
+        BlockState modelState = opening ? after : before;
+        var model = hingeModel(lookup.apply(modelState));
         if (!(model instanceof OpenDoorModel door) || door.isVanillaAdapter()) return null;
-        return new Motion(pos, after, modelState, model, HingeMotion.begin(HingeMotion.now(), after.get(OPEN), previous));
+        return new Motion(pos, after, modelState, model, HingeMotion.begin(tick, opening, previous));
     }
 
     private static void finish(MinecraftClient client) {
@@ -143,7 +177,7 @@ public final class DoorAnimations {
                 if (!world.isChunkLoaded(pos) || world.getBlockState(pos) != motion.target) {
                     MOVING.remove(pos);
                 } else if (motion.swing.done(tick)
-                        || client.getBlockRenderManager().getModel(motion.modelState) != motion.model) {
+                        || hingeModel(client.getBlockRenderManager().getModel(motion.modelState)) != motion.model) {
                     MOVING.remove(pos);
                     if (pos.isWithinDistance(client.gameRenderer.getCamera().getPos(), 16)) {
                         HingeMotion.requestRedraw(pos);
@@ -168,32 +202,52 @@ public final class DoorAnimations {
         MOVING.forEach((pos, motion) -> {
             if (!world.isChunkLoaded(pos) || world.getBlockState(pos) != motion.target
                     || context.frustum() != null && !context.frustum().isVisible(motion.bounds)) return;
-            var outside = pos.offset(motion.model instanceof CabinetModel cabinet
-                    ? cabinet.front : openingSide(motion.modelState));
+            var outside = motion.model instanceof WineRackModel ? pos : pos.offset(
+                    motion.model instanceof CabinetModel cabinet ? cabinet.front : openingSide(motion.modelState));
             int light = WorldRenderer.getLightmapCoordinates(world, world.isChunkLoaded(outside) ? outside : pos);
             matrices.push();
             matrices.translate(pos.getX() - camera.x, pos.getY() - camera.y, pos.getZ() - camera.z);
             float progress = motion.swing.progress(HingeMotion.now(), context.tickDelta());
             if (motion.model instanceof CabinetModel cabinet) {
                 CabinetRenderer.draw(cabinet, pos, motion.target, progress, matrices, context.consumers(), light);
+            } else if (motion.model instanceof WineRackModel rack) {
+                rack.draw(world, pos, motion.target, progress, matrices, context.consumers(), light);
             } else {
-                drawBookcase(context, renderer, pos, motion, progress, light);
+                drawDoor(context, renderer, pos, motion, progress, light);
             }
             matrices.pop();
         });
     }
 
-    private static void drawBookcase(WorldRenderContext context, Renderer renderer, BlockPos pos, Motion motion,
+    private static void drawDoor(WorldRenderContext context, Renderer renderer, BlockPos pos, Motion motion,
                                      float progress, int light) {
         int mask = BookshelfDoorBlock.frameMask(motion.target, context.world(), pos);
-        if ((mask & (LEFT | RIGHT)) == 0) return;
+        boolean panel = motion.model instanceof PanelDoorModel;
+        if (!panel && (mask & (LEFT | RIGHT)) == 0) return;
         // A reversed legacy cell realigns on closing. Its moving mesh still
         // uses the original open state, so keep the same physical hinge.
         if (motion.target.get(FACING) != motion.modelState.get(FACING)) mask = reversed(mask);
-        Mesh leaf = motion.leaf((OpenDoorModel) motion.model, renderer, pos, mask);
+        Mesh leaf;
+        if (motion.model instanceof PanelDoorModel door) {
+            if (motion.mask != mask) {
+                motion.mask = mask;
+                motion.distance = (mask & (LEFT | RIGHT)) == 0 ?
+                        PanelDoorModel.distance(context.world(), pos, motion.target) : 0;
+                var hinge = pos.offset(motion.target.get(FACING).rotateYClockwise(), motion.distance);
+                motion.rim = PanelDoorBlock.rim(context.world(), hinge, motion.target,
+                        motion.distance == 0 ? mask : motion.distance > 0 ? LEFT : RIGHT);
+                motion.depth = PanelDoorBlock.depth(context.world(), pos, motion.target);
+                motion.retractRows = motion.distance == 0 ? 0 :
+                        PanelDoorModel.retractRows(context.world(), hinge, motion.modelState, mask);
+                motion.leaf = door.movingLeaf(context.world(), motion.modelState, pos, mask, motion.rim, motion.depth);
+            }
+            leaf = motion.leaf;
+        } else leaf = motion.leaf((OpenDoorModel) motion.model, renderer, pos, mask);
         var vertices = context.consumers().getBuffer(RenderLayer.getEntitySolid(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE));
         var matrices = context.matrixStack();
-        DoorLeaves.pose(matrices, motion.modelState, mask, progress);
+        if (panel) PanelDoorModel.pose(matrices, motion.modelState, mask, progress, motion.distance,
+                motion.rim, motion.depth, motion.retractRows);
+        else DoorLeaves.pose(matrices, motion.modelState, mask, progress);
         var entry = matrices.peek();
         leaf.forEach(q -> {
             for (int i = 0; i < 4; i++) {

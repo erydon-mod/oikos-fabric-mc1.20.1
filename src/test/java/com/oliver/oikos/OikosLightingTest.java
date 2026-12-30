@@ -29,6 +29,9 @@ class OikosLightingTest {
             BlockView view = new NoChunkReads(state);
             assertEquals(0, state.getOpacity(view, CHUNK_CORNER), state::toString);
             assertTrue(state.isTransparent(view, CHUNK_CORNER), state::toString);
+            for (Direction side : Direction.values()) {
+                assertTrue(state.getCullingFace(view, CHUNK_CORNER, side).isEmpty(), state::toString);
+            }
         }
     }
 
@@ -65,9 +68,11 @@ class OikosLightingTest {
                 assertTrue(opacity >= 0 && opacity <= view.getMaxLightLevel(), state::toString);
                 state.isTransparent(view, CHUNK_CORNER);
 
-                // Use the lighting engine's own sided-transparency check. Connected
-                // rendering and selection outlines may legitimately need neighbours.
+                // Starlight checks faces directly at chunk edges. Vanilla skips
+                // non-opaque blocks before reaching this path, so exercise both.
+                assertNotNull(state.getCullingShape(view, CHUNK_CORNER), state::toString);
                 for (Direction side : Direction.values()) {
+                    assertNotNull(state.getCullingFace(view, CHUNK_CORNER, side), state::toString);
                     assertNotNull(ChunkLightProvider.getOpaqueShape(view, CHUNK_CORNER, state, side),
                             state::toString);
                 }

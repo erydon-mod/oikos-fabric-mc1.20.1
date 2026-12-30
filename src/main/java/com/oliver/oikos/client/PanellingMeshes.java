@@ -1,7 +1,10 @@
 package com.oliver.oikos.client;
 
 import com.oliver.oikos.PanellingBlock;
+import com.oliver.oikos.PanellingBlock.Part;
 import net.fabricmc.fabric.api.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.renderer.v1.material.BlendMode;
+import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
 import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
 import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
 import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
@@ -10,7 +13,7 @@ import net.minecraft.util.math.Direction;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Bake the visible faces once per profile, sharing the result across both woods. */
+/** Bake the visible faces once per profile, sharing the result across all woods. */
 final class PanellingMeshes extends FurnitureMeshes {
     // Shorten the field on the fitted side only. The fixed ranges protect
     // the skirting, central star and circular Gothic tracery from distortion.
@@ -39,9 +42,40 @@ final class PanellingMeshes extends FurnitureMeshes {
 
     private record Profile(Mesh source, Direction growth, int layers, Head front, Head back) {}
     private final Map<Profile, Mesh> profiles = new ConcurrentHashMap<>();
+    final RenderMaterial timber;
+
+    // Multiface cells can use a different course on each wall. Index the
+    // existing carvings once, independently of occupancy, thickness and wood.
+    record Bay(Mesh body, Mesh left, Mesh right, Mesh joinLeft, Mesh joinRight, Head fitted) {}
+    private final Map<String, Bay[][]> courses = new ConcurrentHashMap<>();
+
+    Bay[][] courses(String style) {
+        return courses.computeIfAbsent(style, key -> {
+            var bays = new Bay[Part.values().length][4];
+            for (var part : Part.values()) {
+                var fitted = switch (part) {
+                    case SINGLE -> key.equals("georgian") ? Head.SINGLE_GEORGIAN : Head.SINGLE;
+                    case TOP, CROWN -> switch (key) {
+                        case "georgian" -> Head.GEORGIAN;
+                        case "gothic" -> Head.GOTHIC;
+                        default -> Head.MODERN;
+                    };
+                    default -> Head.NORMAL;
+                };
+                String prefix = key + "/" + part.asString() + "/";
+                for (int i = 0; i < 4; i++) {
+                    bays[part.ordinal()][i] = new Bay(group(prefix + "body")[i],
+                            group(prefix + "left")[i], group(prefix + "right")[i],
+                            group(prefix + "join_left")[i], group(prefix + "join_right")[i], fitted);
+                }
+            }
+            return bays;
+        });
+    }
 
     PanellingMeshes(Renderer renderer) {
         super(renderer, "/assets/oikos/panelling/meshes.bin.gz", null);
+        timber = renderer.materialFinder().blendMode(BlendMode.SOLID).find();
     }
 
     Mesh sized(Mesh shape, Direction growth, int layers, Head front, Head back) {

@@ -14,8 +14,11 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.world.World;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 import static net.minecraft.state.property.Properties.HORIZONTAL_FACING;
 import static net.minecraft.state.property.Properties.LIT;
@@ -28,12 +31,13 @@ public final class SwitchLights {
 
     private SwitchLights() {}
 
-    private enum Kind { BLIND, SINGLE, PENDANT, ERYDON_PENDANT, WALL, MODERN, LANTERN }
+    private enum Kind { BLIND, WINE_RACK, SINGLE, PENDANT, ERYDON_PENDANT, WALL, MODERN, LANTERN }
 
     // Match the families' registry conventions, never arbitrary blocks with a lit property
     // (furnaces, campfires, invisible light_pendant_halo helper cells, etc.).
     private static @Nullable Kind kind(BlockState state) {
         if (state.getBlock() instanceof BlindBlock) return Kind.BLIND;
+        if (state.getBlock() instanceof WineRackBlock) return Kind.WINE_RACK;
         if (!state.contains(LIT)) return null;
         if (state.getBlock() instanceof CeilingLightBlock) return Kind.PENDANT;
         if (state.getBlock() instanceof PictureLightBlock) return Kind.SINGLE;
@@ -45,6 +49,34 @@ public final class SwitchLights {
         }
         if (id.getNamespace().equals("daedalon") && id.getPath().endsWith("_lantern")) return Kind.LANTERN;
         return null;
+    }
+
+    /** The room selector groups devices by use, across finishes and mods. */
+    public enum Family {
+        ALL, LIGHTS, LANTERNS, PENDANTS, CEILING, SPOTLIGHTS, WALL, TABLE, WINE, BLINDS;
+
+        public boolean includes(Family type) {
+            return this == ALL || this == type
+                    || this == LIGHTS && type != WINE && type != BLINDS && type != ALL;
+        }
+    }
+
+    public static Family family(BlockState state) {
+        if (state.getBlock() instanceof PictureLightBlock block && block.fixture().spotlight()) return Family.SPOTLIGHTS;
+        var kind = kind(state);
+        if (kind == null) return Family.ALL; // An unavailable saved link has no known type.
+        return switch (kind) {
+            case BLIND -> Family.BLINDS;
+            case WINE_RACK -> Family.WINE;
+            case LANTERN -> Family.LANTERNS;
+            case PENDANT, ERYDON_PENDANT -> Family.PENDANTS;
+            case WALL, MODERN -> Family.WALL;
+            case SINGLE -> switch (((PictureLightBlock) state.getBlock()).fixture().mount) {
+                case WALL -> Family.WALL;
+                case CEILING -> Family.CEILING;
+                case DESK -> Family.TABLE;
+            };
+        };
     }
 
     private static Identifier id(BlockState state) {
@@ -60,28 +92,44 @@ public final class SwitchLights {
 
     /** A link remains stable as a pendant grows downwards. Lanterns can move into the next cell. */
     public static @Nullable BlockPos anchor(World world, BlockPos pos) {
-        var fixture = resolve(new Live(world, null), pos);
+        var fixture = resolve(world, pos);
         return fixture == null ? null : fixture.anchor();
     }
 
     public static @Nullable BlockPos body(World world, BlockPos pos) {
-        var fixture = resolve(new Live(world, null), pos);
+        var fixture = resolve(world, pos);
         return fixture == null ? null : fixture.bottom;
     }
 
-    public enum Power { MISSING, OFF, ON }
+    public enum Power {
+        MISSING, OFF, ON, RAISED, TILTED, CLOSED;
+
+        public boolean blind() { return this == RAISED || this == TILTED || this == CLOSED; }
+        public boolean on() { return this == ON || this == RAISED; }
+    }
 
     public static boolean lit(World world, BlockPos pos) {
-        return power(world, pos) == Power.ON;
+        return power(world, pos).on();
     }
 
     /** Distinguish a missing link from a dark lamp, just as the server does on a press. */
     public static Power power(World world, BlockPos pos) {
         var view = new Live(world, null);
+        // All linked sections are changed atomically. The preview only needs
+        // its representative cell, not another flood fill every five ticks.
+        var state = view.state(pos);
+        if (state.getBlock() instanceof WineRackBlock) return state.get(LIT) ? Power.ON : Power.OFF;
+        if (state.getBlock() instanceof BlindBlock) {
+            return switch (state.get(BlindBlock.POSITION)) {
+                case CLOSED -> Power.CLOSED;
+                case TILTED -> Power.TILTED;
+                case RAISED -> Power.RAISED;
+            };
+        }
         var fixture = resolve(view, pos);
         if (fixture == null) return Power.MISSING;
         for (int y = fixture.bottom.getY(); y <= fixture.top.getY(); y++) {
-            if (!active(view.state(fixture.bottom.withY(y)))) return Power.OFF;
+            if (!view.state(fixture.bottom.withY(y)).get(LIT)) return Power.OFF;
         }
         return Power.ON;
     }
@@ -100,6 +148,7 @@ public final class SwitchLights {
     }
 
     interface Access {
+        default boolean inBounds(BlockPos pos) { return true; }
         boolean loaded(BlockPos pos);
         BlockState state(BlockPos pos);
         boolean permitted(BlockPos pos);
@@ -107,6 +156,7 @@ public final class SwitchLights {
     }
 
     private record Live(World world, @Nullable ServerPlayerEntity player) implements Access {
+        public boolean inBounds(BlockPos pos) { return world.isInBuildLimit(pos); }
         public boolean loaded(BlockPos pos) { return world.isInBuildLimit(pos) && world.isChunkLoaded(pos); }
         public BlockState state(BlockPos pos) {
             return loaded(pos) ? world.getBlockState(pos) : Blocks.VOID_AIR.getDefaultState();
@@ -119,8 +169,39 @@ public final class SwitchLights {
         }
     }
 
-    record Fixture(BlockPos bottom, BlockPos top, Kind kind) {
+    record Fixture(BlockPos bottom, BlockPos top, Kind kind, List<BlockPos> panel) {
+        Fixture(BlockPos bottom, BlockPos top, Kind kind) { this(bottom, top, kind, List.of()); }
         BlockPos anchor() { return kind == Kind.BLIND || kind == Kind.PENDANT || kind == Kind.ERYDON_PENDANT ? top : bottom; }
+    }
+
+    static @Nullable Fixture resolve(World world, BlockPos pos) {
+        return resolve(new Live(world, null), pos);
+    }
+
+    // Every section leads to the same blind headrail or wine rack base, even
+    // after extending the run. Never guess where a panel ends at an unloaded edge.
+    private static @Nullable Fixture panel(Access view, BlockPos pos, BlockState state, Kind kind) {
+        var side = state.get(HORIZONTAL_FACING).rotateYClockwise();
+        Direction[] plane = {Direction.UP, Direction.DOWN, side, side.getOpposite()};
+        var seen = new HashSet<BlockPos>();
+        var cells = new ArrayList<BlockPos>();
+        BlockPos bottom = pos.toImmutable(), top = bottom;
+        cells.add(bottom);
+        seen.add(bottom);
+        for (int i = 0; i < cells.size(); i++) {
+            var cell = cells.get(i);
+            if (cell.compareTo(bottom) < 0) bottom = cell;
+            if (cell.getY() > top.getY() || cell.getY() == top.getY() && cell.compareTo(top) < 0) top = cell;
+            for (var direction : plane) {
+                var next = cell.offset(direction);
+                if (!seen.add(next) || !view.inBounds(next)) continue;
+                if (!view.loaded(next)) return null;
+                var neighbour = view.state(next);
+                if (neighbour.isOf(state.getBlock()) && state.get(HORIZONTAL_FACING) == neighbour.get(HORIZONTAL_FACING))
+                    cells.add(next);
+            }
+        }
+        return new Fixture(bottom, top, kind, cells);
     }
 
     static @Nullable Fixture resolve(Access view, BlockPos pos) {
@@ -147,6 +228,7 @@ public final class SwitchLights {
         }
         var kind = kind(state);
         if (kind == null) return null;
+        if (kind == Kind.BLIND || kind == Kind.WINE_RACK) return panel(view, pos, state, kind);
         BlockPos bottom = pos.toImmutable(), top = bottom;
         if (kind != Kind.SINGLE && kind != Kind.LANTERN) {
             int mount = kind == Kind.MODERN ? mount(view, pos, state) : 0;
@@ -178,7 +260,7 @@ public final class SwitchLights {
         if (kind == Kind.PENDANT || kind == Kind.ERYDON_PENDANT) return true;
         if (source.get(HORIZONTAL_FACING) != next.get(HORIZONTAL_FACING)
                 || value(source, "frame") != value(next, "frame")) return false;
-        return kind == Kind.BLIND || kind == Kind.WALL || mount(view, pos, next) == mount;
+        return kind == Kind.WALL || mount(view, pos, next) == mount;
     }
 
     // Erydon modern wall lights also have to share a mounting plane. FACING points
@@ -227,14 +309,29 @@ public final class SwitchLights {
         return true;
     }
 
-    static boolean adjustBlind(ServerPlayerEntity player, BlockPos pos, BlindBlock.Position position) {
+    public static boolean adjustBlind(ServerPlayerEntity player, BlockPos pos, BlindBlock.Position position) {
         return !player.isSpectator() && player.canModifyBlocks()
                 && apply(new Live(player.getServerWorld(), player), List.of(pos), false, position);
     }
 
-    private static boolean active(BlockState state) {
-        return state.getBlock() instanceof BlindBlock
-                ? state.get(BlindBlock.POSITION) == BlindBlock.Position.RAISED : state.get(LIT);
+    public static boolean rotateBlind(ServerPlayerEntity player, BlockPos pos, Direction next) {
+        return !player.isSpectator() && player.canModifyBlocks()
+                && rotateBlind(new Live(player.getServerWorld(), player), pos, next);
+    }
+
+    static boolean rotateBlind(Access view, BlockPos pos, Direction next) {
+        var fixture = resolve(view, pos);
+        if (fixture == null || fixture.kind != Kind.BLIND || !next.getAxis().isHorizontal()) return false;
+        var before = new LinkedHashMap<BlockPos, BlockState>();
+        boolean wide = false;
+        for (var cell : fixture.panel) {
+            if (!view.permitted(cell)) return false;
+            wide |= cell.getX() != pos.getX() || cell.getZ() != pos.getZ();
+            before.put(cell, view.state(cell));
+        }
+        // A quarter-turn would split a wide blind into independent columns.
+        var facing = wide ? before.get(pos).get(HORIZONTAL_FACING).getOpposite() : next;
+        return write(view, before, state -> state.with(HORIZONTAL_FACING, facing));
     }
 
     private static BlockState target(BlockState state, boolean on, @Nullable BlindBlock.Position manual) {
@@ -252,32 +349,64 @@ public final class SwitchLights {
                          @Nullable BlindBlock.Position manual) {
         if (anchors.isEmpty() || anchors.size() > SwitchData.MAX_LIGHTS) return false;
         var before = new LinkedHashMap<BlockPos, BlockState>();
-        boolean allOn = true;
+        boolean lights = false, allOn = true, allRaised = true, allTilted = true;
         for (var link : anchors) {
             if (before.containsKey(link)) continue;
             var fixture = resolve(view, link);
-            if (fixture == null || before.containsKey(fixture.bottom)) continue;
+            if (fixture == null) {
+                // An existing rack with an unloaded edge cannot be switched
+                // safely. Leave the other lights on this circuit untouched too.
+                if (view.state(link).getBlock() instanceof WineRackBlock) return false;
+                continue;
+            }
+            if (before.containsKey(fixture.bottom)) continue;
             if (manual != null && fixture.kind != Kind.BLIND) return false;
             if (!auxiliariesAllowed(view, fixture)) return false;
+            if (!fixture.panel.isEmpty()) {
+                for (var pos : fixture.panel) {
+                    if (!view.permitted(pos)) return false;
+                    var state = view.state(pos);
+                    if (fixture.kind == Kind.BLIND) {
+                        allRaised &= state.get(BlindBlock.POSITION) == BlindBlock.Position.RAISED;
+                        allTilted &= state.get(BlindBlock.POSITION) == BlindBlock.Position.TILTED;
+                    } else {
+                        lights = true;
+                        allOn &= state.get(LIT);
+                    }
+                    before.put(pos, state);
+                }
+                continue;
+            }
+            lights = true;
             for (int y = fixture.bottom.getY(); y <= fixture.top.getY(); y++) {
                 var pos = fixture.bottom.withY(y);
                 if (!view.permitted(pos)) return false;
                 var state = view.state(pos);
-                allOn &= active(state);
+                allOn &= state.get(LIT);
                 before.put(pos, state);
             }
         }
         boolean on = desired == null ? !allOn : desired;
+        // Lamps drive a mixed group even if a blind was moved independently.
+        // Blinds alone synchronise at raised when their positions disagree.
+        var position = desired != null || lights || manual != null ? manual
+                : allRaised ? BlindBlock.Position.TILTED
+                : allTilted ? BlindBlock.Position.CLOSED : BlindBlock.Position.RAISED;
+        return write(view, before, state -> target(state, on, position));
+    }
+
+    private static boolean write(Access view, LinkedHashMap<BlockPos, BlockState> before,
+                                 UnaryOperator<BlockState> change) {
         for (var entry : before.entrySet()) {
             var pos = entry.getKey();
             var state = entry.getValue();
-            var next = target(state, on, manual);
+            var next = change.apply(state);
             // Oikos and Erydon pendants normally propagate after one write. Erydon
             // wall lights require writing each section. Preserve Daedalon brightness.
             var now = view.state(pos);
             if (now == next || now == state && view.set(pos, next)) continue;
             before.forEach((p, old) -> {
-                if (view.state(p) != old && view.state(p) == target(old, on, manual)) view.set(p, old);
+                if (view.state(p) != old && view.state(p) == change.apply(old)) view.set(p, old);
             });
             return false;
         }

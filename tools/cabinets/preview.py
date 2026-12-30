@@ -7,7 +7,7 @@ import struct
 import sys
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageColor, ImageDraw
 
 # Share the existing shelf proof's palette, typography and paths.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -132,7 +132,8 @@ def render(wood, style, display=0, angle=0, yaw=12, pitch=8, size=500, height=1)
     return render_mesh(wood, model(style, display, angle, segments), yaw, pitch, size)
 
 
-def render_mesh(wood, geometry, yaw, pitch, size, palette_name='cabinet/palette'):
+def render_mesh(wood, geometry, yaw, pitch, size, palette_name='cabinet/palette', *,
+                materials=None, wood_tiles=None, background=None, emissive=()):
     kinds, v, tiles = geometry
     pts, uv = v[:, :, :3], v[:, :, 3:]
     normals = np.cross(pts[:, 2]-pts[:, 0], pts[:, 3]-pts[:, 1])
@@ -146,8 +147,12 @@ def render_mesh(wood, geometry, yaw, pitch, size, palette_name='cabinet/palette'
             depth[y, x] = np.maximum(z, depth[y, x])
     screen, bounds = project(pts, camera_space, size*1.5)
     pixels = np.zeros((int(bounds[1]), int(bounds[0]), 4))
+    if background is not None:
+        # Open-backed glazing transmits the page behind it. Leave untouched
+        # pixels transparent so the study can still be placed on the page.
+        pixels[:, :, :3] = np.asarray(ImageColor.getrgb(background))/255
     front = np.full(pixels.shape[:2], -np.inf)
-    timber = (wood, 'oak' if wood == 'walnut' else 'walnut')
+    timber = (wood, 'walnut' if wood == 'oak' else 'oak')
     palette = swatch(palette_name) if np.any(kinds >= 2) else None
     eye = camera_space[2]
     # Sort transparent facets back-to-front after the opaque pass.
@@ -158,7 +163,11 @@ def render_mesh(wood, geometry, yaw, pitch, size, palette_name='cabinet/palette'
         reflected = 2*(n @ eye)*n-eye
         specular = (.10 + .47*max(0., reflected @ light[2])**7
                     + .88*max(0., reflected @ camera(43, 11)[2])**38)
-        if k == 4:
+        if materials and k in materials:
+            tex = swatch(materials[k])
+        elif k == 0 and wood_tiles is not None:
+            tex = wood_tiles[tiles[i]]
+        elif k == 4:
             tex = swatch('cabinet/brass')
         else:
             tex = palette if k >= 2 else swatch(f'{timber[k]}/{tiles[i]}')
@@ -175,6 +184,8 @@ def render_mesh(wood, geometry, yaw, pitch, size, palette_name='cabinet/palette'
             sun = sz >= depth[np.rint(sy).astype(int), np.rint(sx).astype(int)] - 1.5
             lit = .52 + .17*max(0, n @ eye) + .17*max(0, n[1]) + .44*max(0, n @ light[2])*sun
             rgb = base*lit[:, None] + (.04 + .65*metal[:, None])*gloss[:, None]*specular
+            if k in emissive:
+                rgb = base
             if k == 3:
                 # The palette stores tint and opacity. Studio lights are evaluated
                 # per view, including grazing reflections on the cut stemware.

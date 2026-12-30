@@ -45,14 +45,21 @@ class FurnitureMeshes {
         try (var file = FurnitureMeshes.class.getResourceAsStream(asset)) {
             if (file == null) throw new IOException("Missing " + asset);
             try (var input = new DataInputStream(new BufferedInputStream(new GZIPInputStream(file)))) {
-                if (input.readInt() != 0x4f494b31) throw new IOException("Unknown furniture mesh version");
+                int magic = input.readInt();
+                // OIK2 keeps the authors' floating point positions for wood-only
+                // components. World-aligned grain replaces all stored UVs.
+                boolean floatBoards = magic == 0x4f494b32;
+                if (!floatBoards && magic != 0x4f494b31) throw new IOException("Unknown furniture mesh version");
                 int count = input.readUnsignedShort();
                 for (int group = 0; group < count; group++) {
                     String name = input.readUTF();
                     int faces = input.readUnsignedShort();
-                    // Item icons use only the unrotated mesh. Keep legacy furniture
-                    // orientation rules untouched for groups outside the finish table.
-                    boolean icon = finishes.length != 0 && name.endsWith("/icon");
+                    // The window bank contains UV-mapped glass and lead as well
+                    // as timber sills that cross the boundaries of their cell.
+                    boolean window = name.startsWith("window/");
+                    // Round downlights and inventory icons never need the other three orientations.
+                    boolean fixed = (floatBoards || window || finishes.length != 0) && name.endsWith("/icon")
+                            || name.contains("_spotlight") || name.equals("spotlight/back");
                     var emitters = new QuadEmitter[4];
                     for (int i = 0; i < 4; i++) emitters[i] = builders[i].getEmitter();
                     for (int j = 0; j < faces; j++) {
@@ -70,26 +77,28 @@ class FurnitureMeshes {
                         }
                         for (int i = 3; i >= 0; i--) {
                             // Left to right on the north face is decreasing X.
-                            float x = 1 - input.readShort() / 16384f;
-                            float y = input.readShort() / 16384f;
-                            float z = input.readShort() / 16384f;
-                            float u = input.readUnsignedShort() / 1024f;
-                            float v = input.readUnsignedShort() / 1024f;
+                            float x = 1 - (floatBoards ? input.readFloat() : input.readShort() / 16384f);
+                            float y = floatBoards ? input.readFloat() : input.readShort() / 16384f;
+                            float z = floatBoards ? input.readFloat() : input.readShort() / 16384f;
+                            float u = floatBoards ? 0 : input.readUnsignedShort() / 1024f;
+                            float v = floatBoards ? 0 : input.readUnsignedShort() / 1024f;
                             if (kind >= PALETTE) {
                                 u = material.getFrameU(u);
                                 v = material.getFrameV(v);
                             }
                             emitters[Direction.NORTH.getHorizontal()].pos(i, x, y, z).uv(i, u, v);
-                            if (icon) continue;
+                            if (fixed) continue;
                             emitters[Direction.EAST.getHorizontal()].pos(i, 1-z, y, x).uv(i, u, v);
                             emitters[Direction.SOUTH.getHorizontal()].pos(i, 1-x, y, 1-z).uv(i, u, v);
                             emitters[Direction.WEST.getHorizontal()].pos(i, z, y, 1-x).uv(i, u, v);
                         }
                         for (QuadEmitter out : emitters) {
-                            if (icon && out != emitters[Direction.NORTH.getHorizontal()]) continue;
-                            finishFace(out, kind < PALETTE);
+                            if (fixed && out != emitters[Direction.NORTH.getHorizontal()]) continue;
+                            int tag = kind;
+                            if (floatBoards || window && kind == WOOD) tag |= projectBoard(out);
+                            else finishFace(out, kind < PALETTE);
                             if (surface.emissive()) out.lightmap(0xf000f0, 0xf000f0, 0xf000f0, 0xf000f0);
-                            out.color(-1, -1, -1, -1).colorIndex(-1).tag(kind).material(surface).emit();
+                            out.color(-1, -1, -1, -1).colorIndex(-1).tag(tag).material(surface).emit();
                         }
                     }
                     Mesh[] baked = new Mesh[4];
@@ -101,6 +110,26 @@ class FurnitureMeshes {
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
+    }
+
+    // Projecting crests and mouldings have already been cut at tile seams.
+    // Keep each piece in its own atlas tile without moving the geometry.
+    private static int projectBoard(QuadEmitter out) {
+        Direction face = out.lightFace();
+        int dx = face.getAxis() == Direction.Axis.X ? 0 : cell(out.x(0),out.x(1),out.x(2),out.x(3));
+        int dy = face.getAxis() == Direction.Axis.Y ? 0 : cell(out.y(0),out.y(1),out.y(2),out.y(3));
+        int dz = face.getAxis() == Direction.Axis.Z ? 0 : cell(out.z(0),out.z(1),out.z(2),out.z(3));
+        var n = out.faceNormal();
+        for (int i = 0; i < 4; i++) {
+            out.uv(i, Synapheia.u(face, out.x(i)-dx, out.z(i)-dz) * 16,
+                    Synapheia.v(face, out.y(i)-dy, out.z(i)-dz) * 16);
+            out.normal(i, n.x(), n.y(), n.z());
+        }
+        return ((dx & 255) << 8) | ((dy & 255) << 16) | (dz << 24);
+    }
+
+    private static int cell(float a, float b, float c, float d) {
+        return (int)Math.floor((a + b + c + d) * .25);
     }
 
     // Orient and size a board first. Its light face determines which world

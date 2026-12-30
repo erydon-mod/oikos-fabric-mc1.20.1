@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.ModifyArgs;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 /**
- * Ask ERYDON's alloy classifier for its bronze profiles. Only the classifier
+ * Ask ERYDON's material classifier for its metal and gloss profiles. Only the classifier
  * sees these names. Its lookup builder still reads the actual Oikos sprite,
  * bounds, colour and specular coverage. No whole-block shader ID is assigned.
  */

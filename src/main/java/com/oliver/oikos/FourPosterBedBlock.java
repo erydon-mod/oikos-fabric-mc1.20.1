@@ -25,6 +25,7 @@ import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.util.shape.VoxelShapes;
 import net.minecraft.world.BlockView;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldAccess;
@@ -127,6 +128,11 @@ public final class FourPosterBedBlock extends BedBlock implements BedroomFurnitu
     }
 
     @Override
+    public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
+        return VoxelShapes.empty();
+    }
+
+    @Override
     public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
         return state.getFluidState().isEmpty();
     }
@@ -183,29 +189,48 @@ public final class FourPosterBedBlock extends BedBlock implements BedroomFurnitu
         // assumes the clicked end was the foot and would add a spurious head.
     }
 
-    @Override
-    public void onBlockAdded(BlockState state, World world, BlockPos pos, BlockState oldState, boolean notify) {
-        super.onBlockAdded(state, world, pos, oldState, notify);
-        if (!world.isClient && oldState.isOf(this) && oldState.get(BEDDING) != state.get(BEDDING)) {
-            dress(world, pos, state);
-        }
-    }
-
-    // Debug stick edits suppress neighbour updates. Only edit the other five
-    // cells in this sleeping place and preserve any occupied mattress.
-    static void dress(WorldAccess world, BlockPos pos, BlockState state) {
+    // All six cells per sleeping place share the linen. Occupancy remains local.
+    // Preflight the entire mattress before touching a single cell, including
+    // both ends of each neighbouring bed and its canopy.
+    static boolean dress(WorldAccess world, BlockPos pos, BlockState state,
+                         java.util.function.Predicate<BlockPos> allowed) {
         var base = pos.down(state.get(SECTION));
         var root = state.with(SECTION, 0);
-        BiPredicate<BlockPos, BlockState> apply = (at, piece) -> {
+        var side = root.get(FACING).rotateYClockwise();
+        var changes = new java.util.LinkedHashMap<BlockPos, BlockState>();
+        BiPredicate<BlockPos, BlockState> check = (at, piece) -> {
+            if (!allowed.test(at)) return false;
             var current = world.getBlockState(at);
-            if (matches(piece, current) && current.get(BEDDING) != piece.get(BEDDING)) {
-                world.setBlockState(at, current.with(BEDDING, piece.get(BEDDING)),
-                        Block.NOTIFY_LISTENERS | Block.FORCE_STATE);
-            }
+            if (!matches(piece, current)) return false;
+            if (current.get(BEDDING) != piece.get(BEDDING)) changes.put(at, current);
             return true;
         };
-        apply.test(base, root);
-        extensions(base, root, apply);
+        if (!check.test(base, root) || !extensions(base, root, check)) return false;
+        for (var dir : new Direction[]{side, side.getOpposite()}) {
+            for (var at = base.offset(dir); ; at = at.offset(dir)) {
+                if (world instanceof World level && !level.isChunkLoaded(at)) return false;
+                if (!matches(root, world.getBlockState(at))) break;
+                if (!check.test(at, root) || !extensions(at, root, check)) return false;
+            }
+        }
+        final int flags = Block.NOTIFY_LISTENERS | Block.FORCE_STATE;
+        var changed = new java.util.ArrayList<BlockPos>();
+        for (var entry : changes.entrySet()) {
+            var at = entry.getKey();
+            var previous = entry.getValue();
+            if (world.getBlockState(at) != previous
+                    || !world.setBlockState(at, previous.with(BEDDING, root.get(BEDDING)), flags)) {
+                for (var revert : changed) {
+                    var old = changes.get(revert);
+                    if (world.getBlockState(revert) == old.with(BEDDING, root.get(BEDDING))) {
+                        world.setBlockState(revert, old, flags);
+                    }
+                }
+                return false;
+            }
+            changed.add(at);
+        }
+        return true;
     }
 
     @Override

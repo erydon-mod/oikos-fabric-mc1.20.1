@@ -6,6 +6,7 @@ import com.oliver.oikos.Oikos;
 import com.oliver.oikos.SwitchData;
 import com.oliver.oikos.SwitchItem;
 import com.oliver.oikos.SwitchLights;
+import com.oliver.oikos.SwitchLights.Family;
 import com.oliver.oikos.SwitchNetwork;
 import com.oliver.oikos.SwitchRack;
 import com.oliver.oikos.SwitchSlots;
@@ -39,6 +40,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static com.oliver.oikos.client.LightingControl.radius;
+
 /** Only a full inventory prompts for a slot. The server owns both stacks and the light links. */
 public final class SwitchScreen extends Screen {
     private static final int GOLD = 0xffefc685,
@@ -67,6 +70,11 @@ public final class SwitchScreen extends Screen {
     private final int id, slot;
     private final BlockPos origin;
     private final List<Lamp> lamps;
+    private final Map<BlockPos, Family> families = new HashMap<>();
+    private final List<Family> filters = new ArrayList<>();
+    private Family filter = Family.ALL;
+    private boolean filtering;
+    private int choice;
     private final Map<BlockPos, Lamp> byKey = new HashMap<>();
     private final Set<BlockPos> linked = new LinkedHashSet<>();
     private final List<Hit> hits = new ArrayList<>();
@@ -74,7 +82,7 @@ public final class SwitchScreen extends Screen {
     private final SwitchRoom room;
     private TextFieldWidget name;
     private String input;
-    private int style, radius = 6, scroll, clock, noticeUntil, refreshAt;
+    private int style, scroll, clock, noticeUntil, refreshAt;
     private float angle;
     private boolean plan, inventory, waiting, dragging, rotating;
     private boolean choosing, dimming;
@@ -199,7 +207,13 @@ public final class SwitchScreen extends Screen {
         this.lamps = lamps;
         for (var lamp : lamps) {
             byKey.put(lamp.key, lamp);
+            if (world.isChunkLoaded(lamp.body))
+                families.put(lamp.key, SwitchLights.family(world.getBlockState(lamp.body)));
             if (lamp.linked) linked.add(lamp.key);
+        }
+        for (var type : Family.values()) {
+            if (type == Family.ALL || families.values().stream().anyMatch(type::includes))
+                filters.add(type);
         }
         this.room = new SwitchRoom(world, origin, lamps.stream().map(Lamp::body).toList());
         this.angle = 213 - 90 * Math.round(mc.player.getYaw() / 90);
@@ -414,8 +428,8 @@ public final class SwitchScreen extends Screen {
         fill(star, titleY - 2, 1, 11, GOLD);
         fill(star - 5, titleY + 3, 11, 1, GOLD);
         fill(star, titleY + 3, 1, 1, INK);
-        text("MELIA", star + 10, titleY, GOLD);
-        int tx = star + 10 + textRenderer.getWidth("MELIA") + gap;
+        text("OIKOS", star + 10, titleY, GOLD);
+        int tx = star + 10 + textRenderer.getWidth("OIKOS") + gap;
         fill(tx, titleY - 2, 1, 13, EDGE);
         int bw = Math.min(96, textRenderer.getWidth(label("inventory")) + 13);
         int bx = right - gap - 21 - bw;
@@ -547,12 +561,13 @@ public final class SwitchScreen extends Screen {
                 var lamp = byKey.get(key);
                 if (lamp == null) continue;
                 int oy = listStart + index * rowHeight;
-                boolean onScreen = inRange(lamp);
+                boolean onScreen = inRange(lamp) && matches(lamp);
                 String title = title(lamp.body);
                 if (over(x, oy, w, rowHeight)) {
                     fill(x, oy + 1, w, rowHeight - 1, ACTIVE);
                     hover = key;
-                    tip = label("unlink", title) + (onScreen ? "" : " · " + label("out"));
+                    tip = label("unlink", title) + (onScreen ? "" :
+                            " · " + label(inRange(lamp) ? "filtered" : "out"));
                 }
                 int ty = oy + (rowHeight - 8) / 2;
                 text(onScreen ? "◆" : "○", x + 1, ty, onScreen ? GOLD : DIM);
@@ -562,22 +577,27 @@ public final class SwitchScreen extends Screen {
                 fill(x, oy + rowHeight, w, 1, MUTED);
             }
         }
-        boolean on = false;
+        SwitchLights.Power lights = null, blinds = null;
         for (var key : linked) {
-            var body = byKey.get(key).body;
-            if (!room.available(body)) continue;
-            on = room.lit(body);
-            if (!on) break;
+            var state = room.power(byKey.get(key).body);
+            if (state == SwitchLights.Power.MISSING) continue;
+            if (state.blind()) {
+                blinds = blinds == null || blinds == state ? state : SwitchLights.Power.CLOSED;
+            } else if (lights == null || !state.on()) lights = state;
         }
-        text(fit(label("test"), w - 49), x, testY + (bh - 8) / 2, linked.isEmpty() ? MUTED : INK);
+        var status = lights != null ? lights : blinds != null ? blinds : SwitchLights.Power.OFF;
+        var caption = label(status.name().toLowerCase(java.util.Locale.ROOT));
+        text(fit(label("test"), w - 30 - textRenderer.getWidth(caption)), x,
+                testY + (bh - 8) / 2, linked.isEmpty() ? MUTED : INK);
         rightText(
-                label(on ? "on" : "off"),
+                caption,
                 x + w - 24,
                 testY + (bh - 8) / 2,
                 linked.isEmpty() ? MUTED : GOLD);
         int toggleY = testY + (bh - 10) / 2;
-        fill(x + w - 20, toggleY, 20, 10, on ? 0xffbf8f4d : MUTED);
-        fill(x + w - (on ? 9 : 18), toggleY + 2, 7, 6, on ? INK : DIM);
+        fill(x + w - 20, toggleY, 20, 10, status.on() ? 0xffbf8f4d : MUTED);
+        int thumb = status == SwitchLights.Power.TILTED ? 14 : status.on() ? 9 : 18;
+        fill(x + w - thumb, toggleY + 2, 7, 6, status.on() ? INK : DIM);
         if (over(x, testY, w, bh)) tip = label("test_hint");
         hit(x, testY, w, bh, () -> submit(false));
         boolean create =
@@ -863,30 +883,75 @@ public final class SwitchScreen extends Screen {
         button("↺", x + width - 16, y, 16, 16, false, () -> PictureLighting.intensity = 100);
     }
 
+    private boolean matches(Lamp lamp) {
+        return filter.includes(families.getOrDefault(lamp.key, Family.ALL));
+    }
+
+    private static String caption(Family type) {
+        return label("filter." + type.name().toLowerCase(java.util.Locale.ROOT));
+    }
+
+    private void selectFilter(int index) {
+        filter = filters.get(index);
+        filtering = false;
+    }
+
+    private void drawFilters(int x, int y, int width) {
+        // Eat the click which dismisses the menu, even over a pin or the name field.
+        tip = null;
+        hits.clear();
+        hit(0, 0, this.width, height, () -> filtering = false);
+        int step = Math.min(17, (bottom - y - 2) / filters.size());
+        int w = Math.max(width, Math.min(split - gap - x,
+                filters.stream().mapToInt(f -> textRenderer.getWidth(caption(f))).max().orElse(0) + 24));
+        int h = step * filters.size() + 2;
+        fill(x + 2, y + 2, w, h, 0x77000000);
+        fill(x, y, w, h, WELL);
+        border(x, y, w, h, GOLD);
+        for (int i = 0; i < filters.size(); i++) {
+            int top = y + i * step + 1, index = i;
+            var type = filters.get(i);
+            boolean active = over(x, top, w, step) || choice == i;
+            if (active) fill(x + 1, top, w - 2, step, ACTIVE);
+            if (type == filter) diamond(x + 7, top + step/2, 2, GOLD);
+            text(fit(caption(type), w - 18), x + 13, top + (step - 8)/2, active || type == filter ? GOLD : INK);
+            hit(x, top, w, step, () -> selectFilter(index));
+        }
+    }
+
     private void drawMap() {
         int x = left + gap + 1, w = split - x - gap, topY = mid + gap;
         int tab = MathHelper.clamp(w / 5, 34, 56);
         int end = split - gap;
         button(label("room"), end - 2 * tab, topY, tab, 16, !plan, () -> plan = false);
         button(label("plan"), end - tab, topY, tab, 16, plan, () -> plan = true);
-        var visible = lamps.stream().filter(this::inRange).toList();
-        String caption = label("count", visible.size(), lamps.size());
-        int tw = w - tab * 2 - 3;
-        if (bar - mid > 210) {
-            text(fit(label("nearby"), tw), x, topY, INK);
-            text(fit(caption, tw), x, topY + 11, DIM);
-        } else text(fit(caption, tw), x, topY + 4, DIM);
+        var visible = lamps.stream().filter(this::inRange).filter(this::matches).toList();
+        String count = label("count", visible.size(), lamps.stream().filter(this::matches).count());
+        int tw = w - tab * 2 - 3, fw = Math.min(tw, 106);
+        boolean hot = over(x, topY, fw, 16);
+        fill(x, topY, fw, 16, filtering || hot ? ACTIVE : WELL);
+        border(x, topY, fw, 16, filtering || hot || filter != Family.ALL ? GOLD : EDGE);
+        text(fit(caption(filter), fw - 18), x + 5, topY + 4, filter == Family.ALL ? INK : GOLD);
+        for (int i = 0; i < 3; i++)
+            fill(x + fw - 10 + i, topY + (filtering ? 9 - i : 7 + i), 5 - 2*i, 1, GOLD);
+        hit(x, topY, fw, 16, () -> {
+            choice = filters.indexOf(filter);
+            filtering = true;
+        });
+        if (tw >= fw + 8 + textRenderer.getWidth(count)) text(count, x + fw + 7, topY + 4, DIM);
+        else if (hot) tip = count;
         int y = bar - gap - 17;
         fill(left + 1, y - 4, split - left - 1, 1, MUTED);
         int rw = w < 215 ? 0 : Math.min(54, textRenderer.getWidth(label("range")) + 9);
         if (rw > 0) text(fit(label("range"), rw - 5), x, y + 4, INK);
+        String action = label(filter == Family.ALL ? "all" : "link_shown");
         int linkWidth =
                 inventory
                         ? 0
-                        : Math.min(w / 4, Math.max(36, textRenderer.getWidth(label("all")) + 10));
+                        : Math.min(w / 3, Math.max(36, textRenderer.getWidth(action) + 10));
         if (!inventory)
             button(
-                    label("all"),
+                    action,
                     end - linkWidth,
                     y,
                     linkWidth,
@@ -917,7 +982,7 @@ public final class SwitchScreen extends Screen {
         y -= 18;
         drawBrightness(x, y, w);
         int sceneY = topY + (bar - mid > 210 ? 21 : 17), h = y - 5 - sceneY;
-        room.draw(dc, x, sceneY, w, h, angle, plan, radius);
+        room.draw(dc, x, sceneY, w, h, angle, plan, radius, dimming);
         var matrices = dc.getMatrices();
         matrices.push();
         matrices.translate(0, 0, 180);
@@ -928,6 +993,10 @@ public final class SwitchScreen extends Screen {
         }
         // Submit leader lines, pins and check marks together, even with hundreds of fittings.
         dc.draw(() -> drawPins(visible, x, w, end, sceneY, sceneY + h + 5));
+        if (filtering) {
+            matrices.translate(0, 0, 40);
+            drawFilters(x, topY + 15, fw);
+        }
         matrices.pop();
     }
 
@@ -1051,9 +1120,13 @@ public final class SwitchScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double x, double y, int button) {
+        if (filtering && button != 0) {
+            filtering = false;
+            return true;
+        }
         if (choosing && button != 0) return true;
         if (button != 0) return super.mouseClicked(x, y, button);
-        if (!choosing && !inventory && name.isMouseOver(x, y))
+        if (!filtering && !choosing && !inventory && name.isMouseOver(x, y))
             return super.mouseClicked(x, y, button);
         setFocused(null);
         name.setFocused(false);
@@ -1100,7 +1173,7 @@ public final class SwitchScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double x, double y, double amount) {
-        if (choosing) return true;
+        if (choosing || filtering) return true;
         if (x > split) {
             scroll = Math.max(0, scroll - (int) Math.signum(amount));
             return true;
@@ -1111,6 +1184,15 @@ public final class SwitchScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
+        if (filtering) {
+            switch (key) {
+                case GLFW.GLFW_KEY_ESCAPE -> filtering = false;
+                case GLFW.GLFW_KEY_UP -> choice = Math.floorMod(choice - 1, filters.size());
+                case GLFW.GLFW_KEY_DOWN -> choice = (choice + 1) % filters.size();
+                case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> selectFilter(choice);
+            }
+            return true;
+        }
         if (choosing) {
             if (key == GLFW.GLFW_KEY_ESCAPE) cancelChoice();
             return true;

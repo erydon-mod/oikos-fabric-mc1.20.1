@@ -24,10 +24,17 @@ import java.util.Map;
 
 public final class Oikos implements ModInitializer {
     public static final String MOD_ID = "oikos";
-    public static final List<String> WOODS = List.of("walnut", "oak");
+    public static final List<String> WOODS = List.of("walnut", "oak", "ebony");
+
+    public static String inlayWood(String wood) {
+        return wood.equals("oak") ? "walnut" : "oak";
+    }
 
     public static List<CabinetBlock> CABINETS = List.of();
     public static List<PanellingBlock> PANELLING = List.of();
+    public static Map<String, WineRackBlock> WINE_RACKS = Map.of();
+    public static List<RailingBlock> RAILINGS = List.of();
+    public static List<PanelDoorBlock> PANEL_DOORS = List.of();
     public static List<TableBlock> TABLES = List.of();
     public static List<BedroomFurniture> BEDROOM = List.of();
     public static List<ChairBlock> CHAIRS = List.of();
@@ -36,6 +43,8 @@ public final class Oikos implements ModInitializer {
     public static PictureLightBlock GEORGIAN_PICTURE_LIGHT;
     public static List<CofferedCeilingBlock> COFFERS = List.of();
     public static Map<String, Block> JOINERY = Map.of();
+    public static Map<String, WindowBlock> WINDOWS = Map.of();
+    public static Map<String, SpiralStairBlock> SPIRALS = Map.of();
     public static List<CorniceBlock> CORNICES = List.of();
     public static Map<String, Block> PARQUET = Map.of();
     public record InlaidFloor(Block block, String pattern, String trim) {}
@@ -48,7 +57,7 @@ public final class Oikos implements ModInitializer {
         FamilyCompatibility.check();
         var furniture = new ArrayList<Item>();
         for (BookBinding binding : BookBinding.values()) {
-            // Preserve the original shelf, shelf, door, door registry and creative ordering.
+            // Keep each binding together, shelves first, then their matching doors.
             var cases = new LinkedHashMap<String, BookshelfBlock>();
             for (String wood : WOODS) {
                 String id = binding.shelfId(wood);
@@ -59,6 +68,14 @@ public final class Oikos implements ModInitializer {
             cases.forEach((id, shelf) -> furniture.add(registerItem(id + "_door",
                     new BookshelfDoorBlock(AbstractBlock.Settings.copy(Blocks.BOOKSHELF), shelf))));
         }
+        var racks = new LinkedHashMap<String, WineRackBlock>();
+        for (String wood : WOODS) {
+            String id = wood + "_wine_rack";
+            var rack = new WineRackBlock(woodSettings());
+            racks.put(id, rack);
+            furniture.add(registerItem(id, rack));
+        }
+        WINE_RACKS = Map.copyOf(racks);
         var cabinets = new ArrayList<CabinetBlock>();
         for (String wood : WOODS) {
             for (String style : List.of("modern", "georgian", "gothic", "glazed")) {
@@ -77,6 +94,13 @@ public final class Oikos implements ModInitializer {
             }
         }
         PANELLING = List.copyOf(panels);
+        var doors = new ArrayList<PanelDoorBlock>();
+        for (var panel : PANELLING) {
+            var door = new PanelDoorBlock(woodSettings(), panel.wood(), panel.style());
+            doors.add(door);
+            furniture.add(registerItem(door.path(), door));
+        }
+        PANEL_DOORS = List.copyOf(doors);
         var chairs = new ArrayList<ChairBlock>();
         for (var design : ChairBlock.Design.values()) {
             for (String wood : WOODS) {
@@ -126,6 +150,7 @@ public final class Oikos implements ModInitializer {
         SWITCH_ENTITY = Registry.register(Registries.BLOCK_ENTITY_TYPE, new Identifier(MOD_ID, "light_switch"),
                 FabricBlockEntityTypeBuilder.create(SwitchBlockEntity::new, switches.toArray(Block[]::new)).build());
         SwitchNetwork.register();
+        ArchDoorEvents.register();
         var polished = new LinkedHashMap<String, Block>();
         for (var wood : WOODS) {
             var prefix = wood + "_polished_";
@@ -159,13 +184,13 @@ public final class Oikos implements ModInitializer {
         CORNICES = List.copyOf(cornices);
         var parquet = new LinkedHashMap<String, Block>();
         for (var pattern : List.of("oak_herringbone", "walnut_herringbone", "basketweave",
-                "oak_floorboards", "walnut_floorboards")) {
+                "oak_floorboards", "walnut_floorboards", "ebony_herringbone", "ebony_floorboards")) {
             floorShapes((shape, block) -> parquet.put(pattern + "_" + shape, block));
         }
         parquet.forEach((id, block) -> building.add(registerItem(id, block)));
         PARQUET = Map.copyOf(parquet);
 
-        // Both border woods fit the same two-wood basketweave field.
+        // Every border fits the original two-wood basketweave field.
         var inlaid = new LinkedHashMap<String, InlaidFloor>();
         for (String wood : WOODS) {
             for (String finish : List.of("polished", "herringbone", "basketweave", "floorboards")) {
@@ -189,12 +214,38 @@ public final class Oikos implements ModInitializer {
             joinery.put(wood + "_blinds", new BlindBlock(woodSettings(), wood));
             for (String style : List.of("modern", "georgian", "gothic")) {
                 for (String form : List.of("arch", "alcove", "surround")) {
-                    joinery.put(wood + "_" + style + "_" + form, new JoineryBlock(woodSettings(), wood, style, form));
+                    joinery.put(wood + "_" + style + "_" + form, JoineryBlock.create(woodSettings(), wood, style, form));
                 }
             }
         }
         joinery.forEach((name, block) -> building.add(registerItem(name, block)));
         JOINERY = Map.copyOf(joinery);
+        var windows = new LinkedHashMap<String, WindowBlock>();
+        var spirals = new LinkedHashMap<String, SpiralStairBlock>();
+        for (String wood : WOODS) {
+            windows.put(wood + "_window_french_georgian", new WindowFrenchGeorgianBlock(woodSettings(), wood));
+            windows.put(wood + "_window_gothic", new WindowGothicBlock(woodSettings(), wood));
+            var spiral = new SpiralStairBlock(woodSettings(), wood);
+            spirals.put(spiral.path(), spiral);
+        }
+        windows.forEach((name, block) -> building.add(registerItem(name, block)));
+        spirals.forEach((name, block) -> building.add(registerItem(name, block)));
+        WINDOWS = Map.copyOf(windows);
+        SPIRALS = Map.copyOf(spirals);
+        var railings = new ArrayList<RailingBlock>();
+        for (String style : List.of("modern", "georgian", "gothic")) {
+            for (String metal : List.of("bronze", "iron")) {
+                var rail = new RailingBlock(AbstractBlock.Settings.copy(Blocks.IRON_BARS), metal, style);
+                railings.add(rail);
+                building.add(registerItem(rail.path(), rail));
+            }
+        }
+        for (String wood : WOODS) {
+            var wall = new RailingBlock(woodSettings(), wood, "wall");
+            railings.add(wall);
+            building.add(registerItem(wall.path(), wall));
+        }
+        RAILINGS = List.copyOf(railings);
         furniture.addAll(building);
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.BUILDING_BLOCKS)
                 .register(entries -> building.forEach(entries::add));
@@ -222,8 +273,9 @@ public final class Oikos implements ModInitializer {
     private static Item registerItem(String path, Block furniture) {
         Identifier id = new Identifier(MOD_ID, path);
         Block block = Registry.register(Registries.BLOCK, id, furniture);
-        var item = block instanceof FourPosterBedBlock
-                ? new BedroomItem(block, new Item.Settings()) : new BlockItem(block, new Item.Settings());
+        var settings = new Item.Settings();
+        var item = block instanceof FourPosterBedBlock ? new BedroomItem(block, settings)
+                : block instanceof PanelDoorBlock ? new PanelDoorItem(block, settings) : new BlockItem(block, settings);
         return Registry.register(Registries.ITEM, id, item);
     }
 }

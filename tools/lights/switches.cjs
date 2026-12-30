@@ -9,6 +9,7 @@ module.exports = function drawSwitch(style, id, group) {
   const frame = gothic ? 'antique' : rocker ? 'dark' : 'bronze';
   const gold = gothic ? 'bronze' : 'brass';
   const face = (kind, ...pts) => output.push({ kind, pts });
+  const label = -12.5;
   const plate = [], toggle = [], down = [];
   let output = plate;
   const circle = n => Array.from({ length:n }, (_, i) => {
@@ -28,7 +29,7 @@ module.exports = function drawSwitch(style, id, group) {
       ]);
       // Close the plate where its rim bridges Gothic tracery. The reverse
       // can be seen from the side. Leave the internal parts open.
-      if (output === plate && plate.length === 0) {
+      if (!last && output === plate && (plate.length === 0 || origin[1] === label && origin[2] === 0)) {
         for (let i=0; i<ring.length/2-1; i++)
           face(frame,ring.at(-1-i),ring.at(-2-i),ring[i+1],ring[i]);
       }
@@ -103,13 +104,41 @@ module.exports = function drawSwitch(style, id, group) {
       }
     }
   }
-  group('',plate);
+  // Include the cast nameplate in terrain only. Preserve the item silhouette.
   group('/idle',toggle);
   group('/pressed',down);
   const zoom = gothic ? 3.78 : rocker ? 4.45 : 4.66;
   group('/icon', [...plate,...toggle], false, ([x,y,z]) => [
     32+(x-32)*zoom, 32+(y-32)*zoom, 32+(z-(rocker ? 62.25 : 60.5))*zoom,
   ]);
+  // The inscription fits in a clear 18 by 5 texel field, set in bronze.
+  // Profiles follow the top edge from right to left and return below it.
+  output = plate;
+  const top = gothic ? [[12.94,.22],[11.60,2.25],[10.20,2.54],[9.58,3.57],[2.5,3.57],[.28,3.98]]
+            : rocker ? [[12.46,3.31],[-12.46,3.31]]
+            : [[12.76,.30],[12.30,1.60],[11.57,2.16],[10.19,2.49],[9.64,3.50],[9.06,3.85]];
+  const crown = rocker ? top : top.concat(top.slice().reverse().map(([x,y])=>[-x,y]));
+  const cartouche = crown.concat(crown.slice().reverse().map(([x,y])=>[x,-y]));
+  // The face must bridge a 1.69 texel raised rib on Gothic dado panels.
+  profile(cartouche, [[0,1],[1.38,1,'antique'],[1.68,.972,'bronze'],
+    [1.68,.93,rocker?'dark':'brass'],[1.83,.90,'dark'],[2,.884,'bronze']], 'antique', [0,label,0]);
+  for (const side of [-1,1]) {
+    const x = side * (rocker ? 10.26 : 10.05);
+    if (gothic) {
+      const diamond = [[.85,0],[0,1.36],[-.85,0],[0,-1.36]];
+      profile(diamond,[[1.98,1],[2.11,.87,'dark'],[2.33,.17,'brass']], 'antique', [x,label,0]);
+    } else if (rocker) {
+      profile(rectangle(.23,2.27),[[1.98,1],[2.07,1]],'antique',[x,label,0]);
+    } else {
+      screw(x,label,1.99);
+    }
+  }
+  group('',plate);
+  // Short mounting feet bridge the panel recess under multi-switch rows.
+  output = [];
+  profile(rectangle(3.15,3.5),[[-1,1],[0,1]],'dark');
+  profile(rectangle(8.7,1.87),[[-1,1],[0,1]],'antique',[0,label,0]);
+  group('/feet',output);
   saveModels(id,frame,rocker);
 };
 
@@ -133,6 +162,7 @@ function saveModels(id,metal,rocker) {
       parent:'minecraft:block/block', textures:{particle:'oikos:block/lights/'+metal},
       elements:[
         {from:[6.5,6.5,15.5],to:[9.5,9.5,16],faces},
+        {from:[4.75,3.875,15.5],to:[11.25,5.875,16],faces},
         rocker ? {from:[7,7,15.16],to:[9,9,15.5],faces}
           : {from:[7.63,7.62+dy,14.25],to:[8.37,8.38+dy,15.5],faces}
       ],

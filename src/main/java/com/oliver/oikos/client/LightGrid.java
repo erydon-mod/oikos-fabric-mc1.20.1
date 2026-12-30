@@ -47,7 +47,7 @@ final class LightGrid {
 
         int lists = CELLS;
         for (var lamp : lamps) {
-            if (assign(lamp.bounds(), corner, 0)) lists += lamp.texels();
+            if (assign(lamp, corner, 0)) lists += lamp.texels();
         }
         int end = lists;
         for (int i = 0; i < used; i++) end += (cursor[touched[i]] + 3) / 4;
@@ -71,7 +71,7 @@ final class LightGrid {
 
         int address = CELLS;
         for (var lamp : lamps) {
-            if (!assign(lamp.bounds(), corner, address)) continue;
+            if (!assign(lamp, corner, address)) continue;
             var origin = lamp.origin();
             int p = address * 4;
             // Subtract before narrowing to float, even near the world border.
@@ -79,6 +79,11 @@ final class LightGrid {
                     .put(p + 1, (float) (origin.y - corner.getY()))
                     .put(p + 2, (float) (origin.z - corner.getZ()))
                     .put(p + 3, lamp.data().m03() + 16 * (lamp.extra().length / 12));
+            // A rack's one texel gives the strip position and its facing.
+            if (lamp.strip()) {
+                address++;
+                continue;
+            }
             // JOML writes column-major. Replace column zero with the cone,
             // leaving the three packed occlusion columns in their own texels.
             lamp.data().get(p + 4, pixels);
@@ -91,24 +96,49 @@ final class LightGrid {
 
     // The two passes use identical clipped ranges. A zero address counts
     // references; a real lamp address fills the space reserved for them.
-    private boolean assign(Box bounds, BlockPos corner, int address) {
+    private boolean assign(PictureLighting.Lamp lamp, BlockPos corner, int address) {
+        Box bounds = lamp.bounds();
         int x0 = low(bounds.minX - corner.getX()), x1 = high(bounds.maxX - corner.getX());
         int y0 = low(bounds.minY - corner.getY()), y1 = high(bounds.maxY - corner.getY());
         int z0 = low(bounds.minZ - corner.getZ()), z1 = high(bounds.maxZ - corner.getZ());
         if (x0 > x1 || y0 > y1 || z0 > z1) return false;
+        // A candle's eight-block sphere can touch hundreds of cells. Find
+        // its X interval once per row so empty corners cost no shader reads.
+        boolean radial = lamp.cone().w < 0 && lamp.cone().y > 0;
+        double radius = lamp.cone().y + MARGIN;
+        double ox = lamp.origin().x - corner.getX();
+        double oy = lamp.origin().y - corner.getY();
+        double oz = lamp.origin().z - corner.getZ();
+        boolean assigned = false;
         for (int z = z0; z <= z1; z++) {
+            double dz = radial ? cellDistance(oz, z) : 0;
             for (int y = y0; y <= y1; y++) {
                 int row = SIDE * (y + SIDE * z);
+                int first = x0, last = x1;
+                if (radial) {
+                    double dy = cellDistance(oy, y);
+                    double width2 = radius * radius - dz * dz - dy * dy;
+                    if (width2 <= 0) continue;
+                    double width = Math.sqrt(width2);
+                    first = Math.max(first, low(ox - width));
+                    last = Math.min(last, high(ox + width));
+                    if (first > last) continue;
+                }
+                assigned = true;
                 if (address == 0) {
-                    for (int c = row + x0; c <= row + x1; c++) {
+                    for (int c = row + first; c <= row + last; c++) {
                         if (cursor[c]++ == 0) touched[used++] = c;
                     }
                 } else {
-                    for (int c = row + x0; c <= row + x1; c++) pixels.put(cursor[c]++, address);
+                    for (int c = row + first; c <= row + last; c++) pixels.put(cursor[c]++, address);
                 }
             }
         }
-        return true;
+        return assigned;
+    }
+
+    private static double cellDistance(double origin, int cell) {
+        return Math.max(0, Math.abs(origin - (cell + .5) * SIZE) - .5 * SIZE);
     }
 
     private static int low(double coordinate) {

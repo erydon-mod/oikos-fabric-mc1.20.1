@@ -13,7 +13,7 @@ class CabinetAnimationTest {
     @Test
     void decorEditsDoNotStartOrInterruptASwingAndReversalsStayInSync() {
         BookshelfPreviewTest.withAtlas(sprites -> {
-            assertEquals(8, Oikos.CABINETS.size());
+            assertEquals(12, Oikos.CABINETS.size());
             for (var cabinet : Oikos.CABINETS) {
                 for (Part part : Part.values()) {
                     var closed = cabinet.getDefaultState().with(PART, part);

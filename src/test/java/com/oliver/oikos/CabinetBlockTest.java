@@ -44,9 +44,9 @@ class CabinetBlockTest {
 
     @Test
     void allEightFinishesAreOrdinaryBlocksAndOnlyCarvedDesignsCarryInlay() {
-        assertEquals(8, Oikos.CABINETS.size());
+        assertEquals(12, Oikos.CABINETS.size());
         assertFalse(Registries.BLOCK_ENTITY_TYPE.containsId(new Identifier("oikos", "cabinet")));
-        for (String wood : List.of("walnut", "oak")) {
+        for (String wood : List.of("walnut", "oak", "ebony")) {
             for (String style : List.of("modern", "georgian", "gothic", "glazed")) {
                 var cabinet = cabinet(wood, style);
                 boolean carved = style.equals("georgian") || style.equals("gothic");

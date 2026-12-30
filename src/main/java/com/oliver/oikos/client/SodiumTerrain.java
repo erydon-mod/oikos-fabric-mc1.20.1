@@ -111,10 +111,12 @@ public final class SodiumTerrain {
     }
 
     public static boolean furniture(BakedModel model) {
-        return model instanceof TableModel || model instanceof ChairModel || model instanceof CabinetModel || model instanceof PanellingModel
+        return model instanceof TableModel || model instanceof ChairModel || model instanceof CabinetModel || model instanceof PanellingModel || model instanceof PanelDoorModel
                 || model instanceof BookshelfModel || model instanceof OpenDoorModel || model instanceof PictureLightModel
                 || model instanceof LightFixtureModel || model instanceof PolishedModel || model instanceof CofferModel
-                || model instanceof JoineryModel || model instanceof CorniceModel || model instanceof BedroomModel;
+                || model instanceof JoineryModel || model instanceof CorniceModel || model instanceof BedroomModel
+                || model instanceof RailingModel || model instanceof WineRackModel
+                || model instanceof WindowModel || model instanceof SpiralStairModel;
     }
 
     // A room preview needs the same world-aware quads but does not install

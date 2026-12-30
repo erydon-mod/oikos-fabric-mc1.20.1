@@ -12,17 +12,23 @@ import com.oliver.oikos.FourPosterBedBlock;
 import com.oliver.oikos.LightFixture;
 import com.oliver.oikos.JoineryBlock;
 import com.oliver.oikos.OikosMixinPlugin;
+import com.oliver.oikos.PanelDoorBlock;
 import com.oliver.oikos.PanellingBlock;
+import com.oliver.oikos.WindowBlock;
 import com.oliver.oikos.PictureLightBlock;
+import com.oliver.oikos.SpotlightMount;
+import com.oliver.oikos.WineRackBlock;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.block.AbstractGlassBlock;
+import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.PaneBlock;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.registry.Registries;
+import net.minecraft.state.property.Properties;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
@@ -46,8 +52,13 @@ public final class PictureLighting {
     /** Per-client shader output in percent. Changing it never rebuilds the light grid. */
     public static int intensity = 100;
 
-    // A four-block margin keeps the 32-block draw distance covered as the camera moves.
-    private static final int RANGE = 36;
+    // A visible surface can be lit from beyond the shader's 32-block draw
+    // distance. Allow for the three-block camera drift between grid updates,
+    // diagonal beam edges and emitters mounted outside their owner's cell.
+    private static final int RECEIVER_RANGE = 32 + 3;
+    private static final int RANGE = RECEIVER_RANGE + LightFixture.REACH + 3;
+    private static final int EDIT_RADIUS = LightFixture.REACH + 1;
+    private static final int UPDATE_RANGE = RANGE + EDIT_RADIUS + 2;
     private static final Long2ObjectOpenHashMap<Set<BlockPos>> CHUNKS = new Long2ObjectOpenHashMap<>();
     private static final List<Lamp> ACTIVE = new ArrayList<>();
     private static final Map<BlockPos, Lamp> CACHE = new HashMap<>();
@@ -56,12 +67,14 @@ public final class PictureLighting {
     private static ClientWorld owner;
     private static BlockPos centre;
     private static boolean dirty;
+    private static boolean hasCandles;
+    private static volatile long animationTick;
+    private static Vector4f flicker = OFF;
 
     private PictureLighting() {}
 
     static void register() {
         if (!OikosMixinPlugin.supportsPictureLights()) return;
-        MirrorScene.register();
         ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
             use(world);
             remove(chunk.getPos());
@@ -71,6 +84,21 @@ public final class PictureLighting {
             if (owner == world) remove(chunk.getPos());
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> use(client.world));
+        // Vanilla ticks the texture atlas while a world exists, even in the pause menu.
+        ClientTickEvents.START_CLIENT_TICK.register(client -> {
+            if (client.world != null) {
+                animationTick++;
+                if (hasCandles) flicker = CandleFlicker.at(animationTick);
+            }
+        });
+    }
+
+    static void atlasReloaded() {
+        animationTick = 0;
+    }
+
+    static Vector4f flicker() {
+        return flicker;
     }
 
     private static void use(ClientWorld world) {
@@ -78,12 +106,14 @@ public final class PictureLighting {
         CHUNKS.clear();
         CACHE.clear();
         ACTIVE.clear();
+        hasCandles = false;
         centre = null;
         owner = world;
         dirty = false;
     }
 
     static boolean lit(BlockState state) {
+        if (state.getBlock() instanceof WineRackBlock) return state.get(WineRackBlock.LIT);
         if (!(state.getBlock() instanceof PictureLightBlock) || !state.get(PictureLightBlock.LIT)) return false;
         if (!state.contains(CeilingLightBlock.PART)) return true;
         return switch (state.get(CeilingLightBlock.PART)) {
@@ -104,12 +134,35 @@ public final class PictureLighting {
     private static void remove(ChunkPos chunk) {
         CHUNKS.remove(chunk.toLong());
         // Invalidate nearby cached blockers too, including panels in an adjacent chunk.
-        if (CACHE.keySet().removeIf(p -> p.getX() >= chunk.getStartX() - 4 && p.getX() <= chunk.getEndX() + 4
-                && p.getZ() >= chunk.getStartZ() - 4 && p.getZ() <= chunk.getEndZ() + 4)) dirty = true;
+        if (CACHE.keySet().removeIf(p -> p.getX() >= chunk.getStartX() - EDIT_RADIUS && p.getX() <= chunk.getEndX() + EDIT_RADIUS
+                && p.getZ() >= chunk.getStartZ() - EDIT_RADIUS && p.getZ() <= chunk.getEndZ() + EDIT_RADIUS)) dirty = true;
     }
 
     public static void changed(ClientWorld world, BlockPos pos, BlockState before, BlockState after) {
         if (before == after) return;
+        // A coffer or layer may change depth while keeping its JSON model.
+        // Include unlit spotlights and owners below a chunk section boundary.
+        if (before.isOf(after.getBlock()) && (after.contains(Properties.LAYERS)
+                || after.getBlock().getStateManager().getProperty("unused") != null)) {
+            var below = pos.down();
+            if (world.isChunkLoaded(below) && world.getBlockState(below).getBlock() instanceof PictureLightBlock lamp
+                    && lamp.fixture().spotlight() && SpotlightMount.rise(before) != SpotlightMount.rise(after)) {
+                MinecraftClient.getInstance().worldRenderer.scheduleBlockRender(
+                        below.getX() >> 4, below.getY() >> 4, below.getZ() >> 4);
+            }
+        }
+        // Vanilla groups states with one JSON fallback. A half-step or
+        // resize changes the baked mesh even if that fallback is identical.
+        if (before.getBlock() instanceof PictureLightBlock && after.isOf(before.getBlock())
+                && PictureLightBlock.facing(before) == PictureLightBlock.facing(after)
+                && before.get(PictureLightBlock.LIT) == after.get(PictureLightBlock.LIT)) {
+            world.updateListeners(pos, before, after, Block.NOTIFY_LISTENERS);
+        }
+        // The glass never changes the collision volume. Toggling a whole
+        // run must not invalidate the same nearby shadow records per shelf.
+        boolean sameCase = before.getBlock() instanceof WineRackBlock && after.isOf(before.getBlock())
+                && before.get(WineRackBlock.FACING) == after.get(WineRackBlock.FACING);
+        if (sameCase && before.get(WineRackBlock.LIT) == after.get(WineRackBlock.LIT)) return;
         if (lit(after)) {
             use(world);
             add(pos);
@@ -121,15 +174,24 @@ public final class PictureLighting {
             if (lamps != null && lamps.remove(pos) && lamps.isEmpty()) CHUNKS.remove(key);
             if (near(pos)) dirty = true;
         }
-        if (CACHE.isEmpty() || centre == null || centre.getSquaredDistance(pos) > 43 * 43) return;
+        if (sameCase) {
+            CACHE.remove(pos);
+            return;
+        }
+        if (CACHE.isEmpty() || centre == null || centre.getSquaredDistance(pos) > UPDATE_RANGE * UPDATE_RANGE) return;
         // Visit the neighbouring source chunks only. A chain has no emitters to invalidate.
-        for (int x = (pos.getX() - 4) >> 4; x <= (pos.getX() + 4) >> 4; x++) {
-            for (int z = (pos.getZ() - 4) >> 4; z <= (pos.getZ() + 4) >> 4; z++) {
+        for (int x = (pos.getX() - EDIT_RADIUS) >> 4; x <= (pos.getX() + EDIT_RADIUS) >> 4; x++) {
+            for (int z = (pos.getZ() - EDIT_RADIUS) >> 4; z <= (pos.getZ() + EDIT_RADIUS) >> 4; z++) {
                 var nearby = CHUNKS.get(ChunkPos.toLong(x, z));
                 if (nearby == null) continue;
                 for (var p : nearby) {
-                    if (Math.abs(p.getX() - pos.getX()) <= 4 && Math.abs(p.getZ() - pos.getZ()) <= 4
-                            && Math.abs(p.getY() - pos.getY()) <= 5 && CACHE.remove(p) != null) dirty = true;
+                    if (Math.abs(p.getX() - pos.getX()) > EDIT_RADIUS || Math.abs(p.getZ() - pos.getZ()) > EDIT_RADIUS
+                            || Math.abs(p.getY() - pos.getY()) > EDIT_RADIUS) continue;
+                    var lamp = CACHE.get(p);
+                    if (lamp != null && lamp.affectedBy(pos)) {
+                        CACHE.remove(p);
+                        dirty = true;
+                    }
                 }
             }
         }
@@ -139,9 +201,21 @@ public final class PictureLighting {
     // The first four boxes fit inline. Crowded rooms append groups of four
     // to the same record, so a fifth nearby obstacle cannot erase a wall.
     private static final float[] EMPTY = new float[0];
-    record Shadows(Matrix4f data, float[] extra) {}
+    record Shadows(Matrix4f data, float[] extra, Box receivers) {}
     record Lamp(BlockPos pos, Vec3d origin, Matrix4f data, Vector4f cone, Box bounds, Vector4f optics, float[] extra) {
-        int texels() { return 6 + extra.length / 4; }
+        // A negative facing tag is a self-contained wine strip, with no shadow records.
+        boolean strip() { return data.m03() < 0; }
+        int texels() { return strip() ? 1 : 6 + extra.length / 4; }
+
+        boolean affectedBy(BlockPos edit) {
+            if (strip()) return pos.equals(edit);
+            // Nearby mounting and door changes can shift the aperture or
+            // expose more of a wall. Farther away, only consider lit cells.
+            int x = edit.getX(), y = edit.getY(), z = edit.getZ();
+            if (Math.abs(x - pos.getX()) <= 4 && Math.abs(z - pos.getZ()) <= 4 && Math.abs(y - pos.getY()) <= 5)
+                return true;
+            return bounds.intersects(x, y, z, x + 1, y + 1, z + 1);
+        }
     }
 
     // Only called by Iris when the pack uses this uniform. The large texture stays
@@ -151,6 +225,7 @@ public final class PictureLighting {
             if (!ACTIVE.isEmpty()) {
                 ACTIVE.clear();
                 CACHE.clear();
+                hasCandles = false;
             }
             return OFF;
         }
@@ -168,7 +243,9 @@ public final class PictureLighting {
     private static void select() {
         dirty = false;
         ACTIVE.clear();
+        hasCandles = false;
         CACHE.keySet().removeIf(p -> !near(p));
+        var viewCentre = Vec3d.of(centre);
         int cx = centre.getX() >> 4, cz = centre.getZ() >> 4;
         for (int x = cx - 3; x <= cx + 3; x++) for (int z = cz - 3; z <= cz + 3; z++) {
             var lamps = CHUNKS.get(ChunkPos.toLong(x, z));
@@ -182,7 +259,9 @@ public final class PictureLighting {
                     lamp = describe(owner, pos, state);
                     CACHE.put(pos, lamp);
                 }
+                if (lamp.bounds.squaredMagnitude(viewCentre) > RECEIVER_RANGE * RECEIVER_RANGE) continue;
                 ACTIVE.add(lamp);
+                hasCandles |= lamp.cone.w < 0;
             }
         }
         if (ACTIVE.isEmpty()) return;
@@ -191,9 +270,18 @@ public final class PictureLighting {
     }
 
     static Lamp describe(BlockView world, BlockPos pos, BlockState state) {
+        if (state.getBlock() instanceof WineRackBlock) {
+            // The lens in tools/wine/generate.cjs sits at y=60, 2.5 units behind
+            // the glass. Each case receives only its own strip, including in a stack.
+            var front = state.get(WineRackBlock.FACING);
+            var strip = Vec3d.ofBottomCenter(pos).add(0, 60d / 64, 0).offset(front, -2.5 / 64);
+            var caseBounds = recess(new Box(pos), front, .5);
+            var tag = new Matrix4f().zero().m03(-1 - front.getHorizontal());
+            return new Lamp(pos, strip, tag, OFF, caseBounds, OFF, EMPTY);
+        }
         var origin = PictureLightBlock.source(world, pos, state);
         var fixture = ((PictureLightBlock) state.getBlock()).fixture();
-        Direction front = state.get(PictureLightBlock.FACING);
+        Direction front = PictureLightBlock.facing(state);
         boolean large = PictureLightBlock.large(state);
         var optics = optics(fixture);
         if (large) {
@@ -225,11 +313,11 @@ public final class PictureLighting {
         }
         var bounds = bounds(origin, front, fixture, optics, cone, depth);
         var shadows = shadows(world, origin, front, fixture, bounds, depth);
-        if (fixture.mount == LightFixture.Mount.WALL) {
-            // Include the carved field behind the panel's bounding plane.
-            bounds = bounds.stretch(-front.getOffsetX() * .14, 0, -front.getOffsetZ() * .14);
-        }
-        return new Lamp(pos, origin, shadows.data, cone, bounds, optics, shadows.extra);
+        // Only wall fittings use the fractional tag for depth. For desk
+        // lamps it carries a half-step, with no wider grid record.
+        if (PictureLightBlock.diagonal(state)) shadows.data.m03(shadows.data.m03() + .5f);
+        if (fixture.flames != null) CandleFlicker.weights(optics, fixture, large, pos);
+        return new Lamp(pos, origin, shadows.data, cone, shadows.receivers, optics, shadows.extra);
     }
 
     static Vector4f profile(LightFixture fixture) {
@@ -240,32 +328,38 @@ public final class PictureLighting {
         if (large && fixture.flames != null) return switch (fixture) {
             // One radial calculation per fitting. The desk tripod uses the
             // effective radius of its central flame and two outboard tapers.
-            case GOTHIC_DESK -> new Vector4f(11.5f/64, 2.25f, .21f, -5.2f);
-            case GOTHIC_WALL -> new Vector4f(22f/64, 2.75f, .21f, -4.8f);
-            case GOTHIC_PENDANT -> new Vector4f(63.84f/64, 3.875f, .71f, -7.8f);
+            case GOTHIC_DESK -> candleProfile(11.5f/64, .21f, 5.2f);
+            case GOTHIC_WALL -> candleProfile(22f/64, .21f, 4.8f);
+            case GOTHIC_PENDANT -> candleProfile(63.84f/64, .71f, 7.8f);
             default -> throw new IllegalArgumentException(fixture.id);
         };
         // A negative W distinguishes a radial candle from the two cone axes.
         var flames = fixture.flames;
-        if (flames != null) return new Vector4f((float) flames.halfSpan() / 64, fixture.reach, flames.softness(), -flames.power());
-        float reach = fixture.reach;
+        if (flames != null) return candleProfile((float) flames.halfSpan() / 64, flames.softness(), flames.power());
         float span = fixture.spread * fixture.aspect;
         float spread = fixture.spread;
-        if (large) {
-            // Keep receiver tests inside the shadow grid's four-block wall
-            // and five-block vertical invalidation margins.
-            float limit = fixture.mount == LightFixture.Mount.WALL ? 3.95f : 5f;
-            reach = Math.copySign(Math.min(limit, Math.abs(reach) * 1.25f), reach);
+        if (large && !fixture.spotlight()) {
+            // The fixed 20° spotlight uses the same circular cutoff at all
+            // depths. Only adjustable fittings widen when enlarged.
             span *= 1.1f;
             spread *= fixture == LightFixture.MODERN_PENDANT ? 1.45f : 1.1f;
         }
-        return new Vector4f(fixture.slope, reach, 1 / span, 1 / spread);
+        return new Vector4f(fixture.slope, fixture.reach, 1 / span, 1 / spread);
+    }
+
+    private static Vector4f candleProfile(float span, float softness, float power) {
+        // Use the group's former on-axis output at one metre for its whole
+        // bright region. This keeps individual tapers softer than a chandelier.
+        float output = power * softness / (1 + span * span + softness);
+        return new Vector4f(span, LightFixture.REACH, softness, -output);
     }
 
     // Half-length of the opening, diffuser radius, output and height relative
     // to the main aperture. With no diffuser W is available for twin-aperture
     // centres, positive along depth (pendant) or negative across (sconce).
     static Vector4f optics(LightFixture fixture) {
+        // With zero diffuser radius, Z gives the focused beam's gain.
+        if (fixture.spotlight()) return new Vector4f(0, 0, 1.7f, 0);
         return switch (fixture) {
             // Use one source at the bulb, with soft spill centred on the fabric or glass.
             case GEORGIAN_TABLE -> new Vector4f(0, 1.8f, 1.4f, .02f);
@@ -311,13 +405,79 @@ public final class PictureLighting {
         return shadows(world, origin, facing, fixture, bounds(origin, facing, fixture), fixture.sourceDepth / 64).data;
     }
 
-    static Shadows shadows(BlockView world, Vec3d origin, Direction facing, LightFixture fixture, Box bounds, double depth) {
+    static Shadows shadows(BlockView world, Vec3d origin, Direction facing, LightFixture fixture, Box beam, double depth) {
         boolean wall = fixture.mount == LightFixture.Mount.WALL;
-        double back = -depth;
+        boolean spot = fixture.spotlight();
+        // Normally the wash ends inside the carved support. A door alongside
+        // that support can sit farther back, in the next block's arch.
+        double recess = 0;
+        boolean recessedDoor = false;
+        if (wall) {
+            var plate = origin.offset(facing, -depth);
+            var pos = BlockPos.ofFloored(plate.offset(facing, -1.0 / 64));
+            var support = world.getBlockState(pos);
+            if (PanellingBlock.panelFace(support, facing) != null) {
+                recess = Math.min(8.5, 4 * support.get(PanellingBlock.LAYERS)) / 64;
+                double behind = adjacentDoorRecess(world, pos, plate, facing);
+                if (behind > recess) {
+                    // The fractional part of the facing tag encodes less than two blocks.
+                    recess = Math.min(behind, 2 - 1.0 / 64 - depth);
+                    recessedDoor = true;
+                }
+            }
+        }
+        Box receivers = recess == 0 ? beam :
+                beam.stretch(-facing.getOffsetX() * recess, 0, -facing.getOffsetZ() * recess);
+        // When the wash passes the panel midpoint its timber must now cast
+        // a real shadow. This still lets rays travel around its exposed edge.
+        Box bounds = recessedDoor ? receivers : beam;
         var boxes = new ArrayList<Box>();
+        var slatted = new ArrayList<Box>();
         BlockPos.stream(bounds).forEach(pos -> {
+            if (fixture.flames != null) {
+                // Skip the corners of the 16-block cube before reading the world.
+                double dx = Math.max(0, Math.abs(pos.getX() + .5 - origin.x) - .5);
+                double dy = Math.max(0, Math.abs(pos.getY() + .5 - origin.y) - .5);
+                double dz = Math.max(0, Math.abs(pos.getZ() + .5 - origin.z) - .5);
+                if (dx * dx + dy * dy + dz * dz >= fixture.reach * fixture.reach) return;
+            }
+            if (spot) {
+                // The lens can share a cell with a carved coffer or cover
+                // whose collision box would black out the light. Even at the
+                // lowest edge of that cell the cone fits within the mount.
+                double drop = origin.y - pos.getY();
+                if (drop < 1) return;
+                // Cull whole cells outside the cone before querying the world.
+                double dx = Math.max(0, Math.abs(pos.getX() + .5 - origin.x) - .5);
+                double dz = Math.max(0, Math.abs(pos.getZ() + .5 - origin.z) - .5);
+                double radius = drop * fixture.spread;
+                if (dx * dx + dz * dz > radius * radius) return;
+            }
+            if (world instanceof ClientWorld level && !level.isChunkLoaded(pos)) return;
             BlockState state = world.getBlockState(pos);
-            if (state.isAir() || state.getBlock() instanceof AbstractGlassBlock || state.getBlock() instanceof PaneBlock) return;
+            if (state.isAir() || state.getBlock() instanceof AbstractGlassBlock || state.getBlock() instanceof PaneBlock
+                    || state.getBlock() instanceof WindowBlock) return;
+            if (state.getBlock() instanceof BlindBlock) {
+                var position = state.get(BlindBlock.POSITION);
+                if (position == BlindBlock.Position.RAISED) return;
+                // One continuous envelope even across vertical joins. The shader
+                // resolves the eight open pitches only if a ray crosses it.
+                var volume = BlindBlock.shadow(state.with(BlindBlock.POSITION, BlindBlock.Position.CLOSED));
+                addBox(position == BlindBlock.Position.TILTED ? slatted : boxes, bounds, origin,
+                        volume.getBoundingBox().offset(pos));
+                return;
+            }
+            if (state.getBlock() instanceof PanelDoorBlock && !BookshelfDoorBlock.isOpen(state)) {
+                addBox(boxes, receivers, origin, closedDoorCore(world, pos, state));
+                return;
+            }
+            if (state.getBlock() instanceof PanellingBlock) {
+                int mask = PanellingBlock.faceMask(state);
+                for (var core : PanelCores.BOXES[mask][state.get(PanellingBlock.LAYERS) - 1]) {
+                    addBox(boxes, bounds, origin, core.offset(pos));
+                }
+                return;
+            }
             var id = Registries.BLOCK.getId(state.getBlock());
             if (isAlcove(id) && state.contains(PictureLightBlock.FACING)) {
                 alcoveShadows(state, pos, boxes, bounds, origin);
@@ -333,7 +493,7 @@ public final class PictureLighting {
                 addBox(boxes, bounds, origin, new Box(x-r, foot+.57/64, z-r, x+r, foot+top, z+r));
                 return;
             }
-            var shape = state.getBlock() instanceof BlindBlock ? BlindBlock.shadow(state)
+            var shape = state.getBlock() instanceof JoineryBlock ? JoineryBlock.shadow(state, world, pos)
                     : state.getCollisionShape(world, pos);
             if (shape.isEmpty()) return;
             if (state.getBlock() instanceof BedroomFurniture) {
@@ -351,10 +511,10 @@ public final class PictureLighting {
                 });
                 return;
             }
-            // The gaps in a doorway, arch or tilted blind must stay open
+            // The gaps in a doorway or arch must stay open
             // to light. A bounding box would cast one solid rectangular shadow.
             if (BookshelfDoorBlock.isOpen(state) || state.getBlock() instanceof CorniceBlock
-                    || state.getBlock() instanceof BlindBlock || state.getBlock() instanceof JoineryBlock) {
+                    || state.getBlock() instanceof JoineryBlock) {
                 shape.forEachBox((x0, y0, z0, x1, y1, z1) -> addBox(boxes, bounds, origin,
                         new Box(x0, y0, z0, x1, y1, z1).offset(pos)));
                 return;
@@ -386,12 +546,6 @@ public final class PictureLighting {
                 // Stop an uplighter at the deck, leaving the carved recess visible.
                 // A whole run still merges to one shadow box.
                 box = recess(box, Direction.DOWN, 3.0/16);
-            } else if (state.getBlock() instanceof PanellingBlock) {
-                // Recessed wood inside the collision plane can receive light. Leave
-                // the solid core as a blocker, even on an eighth-depth panel.
-                double inset = Math.min(.14, .058 * state.get(PanellingBlock.LAYERS));
-                box = state.get(PanellingBlock.FACING).getAxis() == Direction.Axis.X
-                        ? box.contract(inset, 0, 0) : box.contract(0, 0, inset);
             }
             addBox(boxes, bounds, origin, box);
         });
@@ -400,27 +554,25 @@ public final class PictureLighting {
             for (var axis : Direction.Axis.values()) merge(boxes, axis);
         }
         boxes.sort(Comparator.comparingDouble(box -> box.squaredMagnitude(Vec3d.ZERO)));
-        // The panel's bounding plane touches the moulding. Illuminate the
-        // recessed field too, stopping at the panel midplane on thin walls.
+        int solidCount = boxes.size();
+        if (slatted.size() > 1) for (var axis : Direction.Axis.values()) merge(slatted, axis);
+        boxes.addAll(slatted);
         float tag = facing.getHorizontal() + 1;
         if (wall) {
-            var support = world.getBlockState(BlockPos.ofFloored(origin.offset(facing, back - 1.0 / 64)));
-            if (support.getBlock() instanceof PanellingBlock) {
-                depth += Math.min(8.5, 4 * support.get(PanellingBlock.LAYERS)) / 64;
-            }
             // Pack two blocks of depth into the fractional part. An extended
             // arm over an alcove must never carry into the next facing.
             if (fixture != LightFixture.GEORGIAN_PICTURE) tag += 4;
-            tag += (float) (depth * .5);
+            tag += (float) ((depth + recess) * .5);
         } else {
             tag += 8;
         }
         Matrix4f data = new Matrix4f().zero().m03(tag);
         float[] extra = boxes.size() <= 4 ? EMPTY : new float[((boxes.size() - 1) / 4) * 12];
-        double scale = wall ? 1 : .5;
         for (int i = 0; i < boxes.size(); i++) {
             Box b = boxes.get(i);
-            float x = pack(b.minX, b.maxX), y = pack(b.minY * scale, b.maxY * scale), z = pack(b.minZ, b.maxZ);
+            float x = pack(b.minX, b.maxX), y = pack(b.minY, b.maxY), z = pack(b.minZ, b.maxZ);
+            // The packed intervals are positive. A negative X marks a slatted volume.
+            if (i >= solidCount) x = -x;
             if (i < 4) {
                 data.set(1, i, x).set(2, i, y).set(3, i, z);
             } else {
@@ -430,7 +582,79 @@ public final class PictureLighting {
                 extra[at + 8] = z;
             }
         }
-        return new Shadows(data, extra);
+        return new Shadows(data, extra, receivers);
+    }
+
+    // Preserve the empty space inside a corner. At a shared edge clip both
+    // cores behind the carving, so one board cannot black out its neighbour.
+    private static final class PanelCores {
+        private static final Box[][][] BOXES = new Box[64][8][];
+        static {
+            var faces = Direction.values();
+            for (int mask = 1; mask < 64; mask++) for (int layers = 1; layers <= 8; layers++) {
+                double inset = Math.min(.14, .058 * layers);
+                var shell = new Box(BlockPos.ORIGIN);
+                boolean solid = layers == 8;
+                for (var face : faces) {
+                    if ((mask & PanellingBlock.bit(face)) == 0) continue;
+                    shell = recess(shell, face, inset);
+                    if (layers >= 4 && (mask & PanellingBlock.bit(face.getOpposite())) != 0) solid = true;
+                }
+                var boxes = new Box[solid ? 1 : Integer.bitCount(mask)];
+                int i = 0;
+                for (var face : faces) {
+                    if ((mask & PanellingBlock.bit(face)) == 0) continue;
+                    var back = face.getOpposite();
+                    // At full depth both broad faces lie on the cell boundary.
+                    double cut = (mask & PanellingBlock.bit(back)) == 0 ? inset : 0;
+                    if (layers == 8) shell = recess(shell, back, cut);
+                    if (!solid) boxes[i++] = recess(shell, back, 1 - layers / 8d + cut);
+                }
+                if (solid) boxes[0] = shell;
+                BOXES[mask][layers-1] = boxes;
+            }
+        }
+    }
+
+    private static double adjacentDoorRecess(BlockView world, BlockPos support, Vec3d plate, Direction front) {
+        var across = front.rotateYClockwise();
+        int seat = 0;
+        for (int side = -1; side <= 1; side += 2) {
+            var at = support.offset(across, side);
+            if (world instanceof ClientWorld level && !level.isChunkLoaded(at)) continue;
+            var state = world.getBlockState(at);
+            if (state.getBlock() instanceof PanelDoorBlock && state.get(PanelDoorBlock.FACING) == front
+                    && PanelDoorBlock.mount(state).recessed()) {
+                seat = Math.max(seat, PanelDoorBlock.depth(world, at, state));
+            }
+        }
+        if (seat == 0) return 0;
+        // Seat is measured from the front of the owner's cell. The plate
+        // follows the layer count and optional manual offset. Stop inside
+        // the timber core so the arch behind it adds no extra shadow boxes.
+        double toCentre = plate.subtract(Vec3d.ofCenter(support)).dotProduct(Vec3d.of(front.getVector()));
+        return toCentre + doorCoreDepth(seat);
+    }
+
+    // Inward distance from the centre of the owning block. The projecting
+    // Georgian arch face extends 0.36/64 behind the wall plane.
+    private static double doorCoreDepth(int seat) {
+        return (seat - 32 + (seat == PanelDoorBlock.GEORGIAN_DEPTH ? .625 : 0)) / 64.0;
+    }
+
+    private static Box closedDoorCore(BlockView world, BlockPos pos, BlockState state) {
+        // The 8/64 picking slab covers the carving. Both faces are cut up to
+        // 3.2/64 into it. Only the uninterrupted timber between them casts a
+        // shadow. Keep full width and height so neighbouring pieces still seal.
+        var front = state.get(PanelDoorBlock.FACING);
+        int seat = PanelDoorBlock.depth(world, pos, state);
+        boolean projecting = seat == PanelDoorBlock.GEORGIAN_DEPTH;
+        // Put one packed depth unit (1/256) just behind that face, still
+        // inside the back rail. Other leaves have a centred 1/64 core.
+        double offset = -doorCoreDepth(seat);
+        double inset = .5 - (projecting ? .125 : .5) / 64;
+        var box = new Box(pos).offset(front.getOffsetX() * offset, 0, front.getOffsetZ() * offset);
+        return front.getAxis() == Direction.Axis.X ? box.contract(inset, 0, 0) : box.contract(0, 0, inset);
     }
 
     static boolean isSculpture(Identifier id) {
@@ -455,8 +679,8 @@ public final class PictureLighting {
 
     private static double alcoveDepth(BlockState state, Direction front) {
         if (!state.contains(PictureLightBlock.FACING) || state.get(PictureLightBlock.FACING) != front) return 0;
-        // The timber lining sits four model units from the rear.
-        if (state.getBlock() instanceof JoineryBlock frame && frame.form.equals("alcove")) return 60 / 64.;
+        // Both ERYDON and Oikos use a two-sixteenth rear lining.
+        if (state.getBlock() instanceof JoineryBlock frame && frame.form.equals("alcove")) return 14 / 16.;
         return isAlcove(Registries.BLOCK.getId(state.getBlock())) ? ALCOVE_DEPTH : 0;
     }
 
@@ -518,8 +742,11 @@ public final class PictureLighting {
         boxes.subList(out, boxes.size()).clear();
     }
 
-    // Two 11-bit coordinates in one exactly representable float, decoded by picture_light.glsl.
+    // One float holds two 12-bit endpoints at 1/256 block precision. The
+    // interval is nonempty and clipped to [-8,8], so the low endpoint is
+    // 0..4095 and the high one is 1..4096. Codes 1..2^24 are exact and
+    // zero stays available as the end marker. See picture_light.glsl.
     static float pack(double min, double max) {
-        return (float) (Math.floor((min + 4) * 256) * 2048 + Math.ceil((max + 4) * 256));
+        return (float) (Math.floor((min + 8) * 256) * 4096 + Math.ceil((max + 8) * 256));
     }
 }

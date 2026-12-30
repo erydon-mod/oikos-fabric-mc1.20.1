@@ -5,6 +5,8 @@ import com.oliver.oikos.WoodLayerBlock;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.StairsBlock;
+import net.minecraft.block.enums.StairShape;
 import net.minecraft.client.render.block.BlockModels;
 import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.render.model.BakedQuad;
@@ -18,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 
 import static com.oliver.oikos.client.BookshelfDoorPreviewTest.render;
@@ -60,7 +63,7 @@ class FloorInlayTest {
             var ring = new BlockPos[]{POS.west(), POS.south().west(), POS.south(), POS.south().east(),
                     POS.east(), POS.east().north(), POS.north(), POS.north().west()};
             for (int mask = 0; mask < 256; mask++) {
-                int tile = FloorInlay.tile(mask);
+                int tile = Synapheia.connectedTileIndex(mask);
                 seen.add(tile);
                 for (var neighbour : new BlockState[]{plain, self}) {
                     map.clear();
@@ -84,17 +87,17 @@ class FloorInlayTest {
                 }
             }
             assertEquals(47, seen.size());
-            assertEquals(0, FloorInlay.tile(170)); // diagonals alone
-            assertEquals(13, FloorInlay.tile(28)); // north-west outside corner
-            assertEquals(26, FloorInlay.tile(255));
-            assertEquals(45, FloorInlay.tile(127)); // missing north-west diagonal
+            assertEquals(0, Synapheia.connectedTileIndex(170)); // diagonals alone
+            assertEquals(13, Synapheia.connectedTileIndex(28)); // north-west outside corner
+            assertEquals(26, Synapheia.connectedTileIndex(255));
+            assertEquals(45, Synapheia.connectedTileIndex(127)); // missing north-west diagonal
             var centre = model(models, atlas, BlockModels.getModelId(plain));
             terrain.render(() -> assertEquals(1, centre.getQuads(plain, Direction.UP, null).size()));
         });
     }
 
     @Test
-    void fullBlocksAndLayersRespectElevationWoodPatternAndBorder() {
+    void compatibleFloorsCanChangePatternWithoutAddingAnInsideBorder() {
         withAtlas(atlas -> {
             var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
             var self = Oikos.INLAID.get(FLOOR + "_block").block().getDefaultState();
@@ -105,18 +108,140 @@ class FloorInlayTest {
             var terrain = new SodiumTerrain(view(map), POS);
             terrain.render(() -> {
                 for (var neighbour : new BlockState[]{layer, Oikos.PARQUET.get("oak_herringbone_block").getDefaultState(),
-                        Oikos.PARQUET.get("walnut_floorboards_block").getDefaultState(),
                         Oikos.INLAID.get("walnut_herringbone_gothic_block").block().getDefaultState()}) {
                     map.put(POS.east(), neighbour);
                     assertSame(atlas[TRIM], model.getQuads(self, Direction.UP, null).get(1).getSprite());
                 }
                 for (var neighbour : new BlockState[]{layer.with(WoodLayerBlock.TOP, true),
-                        layer.with(WoodLayerBlock.LAYERS, 8)}) {
+                        layer.with(WoodLayerBlock.LAYERS, 8),
+                        Oikos.PARQUET.get("walnut_floorboards_block").getDefaultState(),
+                        Oikos.PARQUET.get("basketweave_block").getDefaultState(),
+                        Oikos.POLISHED.get("walnut_polished_block").getDefaultState(),
+                        Oikos.INLAID.get("walnut_polished_georgian_block").block().getDefaultState()}) {
                     map.put(POS.east(), neighbour);
                     assertSame(atlas[TRIM+1], model.getQuads(self, Direction.UP, null).get(1).getSprite());
                 }
             });
         });
+    }
+
+    @Test
+    void onlyPolishedBordersFollowAnUnambiguousMatchingHerringboneField() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var base = bake("oak_polished_block", Direction.NORTH, atlas[0]);
+            for (var wood : Oikos.WOODS) for (var style : List.of("modern", "georgian", "gothic")) {
+                var plain = Oikos.PARQUET.get(wood + "_herringbone_block").getDefaultState();
+                var other = Oikos.PARQUET.get(Oikos.inlayWood(wood) + "_herringbone_block").getDefaultState();
+                for (String shape : List.of("block","layer","stairs")) {
+                    var border = Oikos.INLAID.get(wood + "_polished_" + style + "_" + shape).block().getDefaultState();
+                    if (shape.equals("layer")) border = border.with(WoodLayerBlock.LAYERS,8);
+                    var model = models.wrap(base, BlockModels.getModelId(border), null, id -> {
+                        String path = id.getTextureId().getPath();
+                        int tile = Integer.parseInt(path.substring(path.lastIndexOf('/')+1));
+                        return atlas[(path.contains("herringbone") ? 96 : path.startsWith("block/inlay/") ? TRIM : 0)+tile];
+                    });
+                    var map = new HashMap<BlockPos,BlockState>();
+                    map.put(POS,border);
+                    map.put(POS.east(),plain);
+                    checkTreads(atlas,model,map,96);
+                    map.put(POS.west(),Oikos.PARQUET.get(wood + "_floorboards_block").getDefaultState());
+                    checkTreads(atlas,model,map,0);
+                    map.remove(POS.west());
+                    map.put(POS.east(),other);
+                    checkTreads(atlas,model,map,0);
+                    map.remove(POS.east());
+                    map.put(POS.east().north(),plain);
+                    checkTreads(atlas,model,map,0);
+                }
+            }
+        });
+    }
+
+    private static void checkTreads(Sprite[] atlas, BakedModel model, Map<BlockPos,BlockState> map, int offset) {
+        var state = map.get(POS);
+        var top = atlas[offset + Synapheia.repeatTileIndex(POS.getX(),POS.getY(),POS.getZ(),Direction.UP)];
+        int[] hits = {0};
+        new SodiumTerrain(view(map),POS).render(() -> {
+            for (Direction side : new Direction[]{Direction.UP,null}) {
+                for (var q : model.getQuads(state,side,null)) {
+                    if (q.getFace() != Direction.UP || Float.intBitsToFloat(q.getVertexData()[1])*8 % 1 != 0) continue;
+                    assertSame(top,q.getSprite());
+                    hits[0]++;
+                }
+            }
+        });
+        assertEquals(state.getBlock() instanceof StairsBlock ? 2 : 1,hits[0]);
+        render(map,POS,model).forEach(q -> {
+            if (q.lightFace() != Direction.UP || q.y(0)*8 % 1 != 0) return;
+            assertEquals(top.getFrameU(16*q.x(0)),q.u(0));
+            hits[0]--;
+        });
+        assertEquals(0,hits[0]);
+    }
+
+    @Test
+    void fullLandingAndEveryStairTurnUseOneContinuousBorderOnBothRenderers() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var landing = Oikos.INLAID.get("oak_polished_gothic_block").block().getDefaultState();
+            var stairs = Oikos.INLAID.get("oak_polished_gothic_stairs").block().getDefaultState();
+            var map = new HashMap<BlockPos, BlockState>();
+            // The seam crosses a chunk boundary. Both ends of the stair side
+            // must keep the scale of the landing even if just one end rises.
+            var start = new BlockPos(-1,66,-1);
+            map.put(start, landing);
+            for (var facing : Direction.Type.HORIZONTAL) for (var turn : StairShape.values()) {
+                var step = stairs.with(StairsBlock.FACING,facing).with(StairsBlock.SHAPE,turn);
+                map.put(start.east(),step);
+                assertOverlay(models,atlas,map,start,1);
+                assertOverlay(models,atlas,map,start.east(),3);
+            }
+            // A thin, top-hung layer does not fill the riser at the low end.
+            map.put(start.east(),stairs.with(StairsBlock.FACING,Direction.EAST));
+            var lip = Oikos.INLAID.get("oak_polished_gothic_layer").block().getDefaultState()
+                    .with(WoodLayerBlock.TOP,true);
+            map.put(start,lip);
+            assertOverlay(models,atlas,map,start,0);
+            assertOverlay(models,atlas,map,start.east(),0);
+            map.put(start,lip.with(WoodLayerBlock.LAYERS,8));
+            assertOverlay(models,atlas,map,start,1);
+            assertOverlay(models,atlas,map,start.east(),3);
+        });
+    }
+
+    private static void assertOverlay(OikosClient.Models models, Sprite[] atlas,
+                                      Map<BlockPos, BlockState> map, BlockPos pos, int tile) {
+        var state = map.get(pos);
+        var model = model(models,atlas,BlockModels.getModelId(state));
+        var sprite = atlas[TRIM+tile];
+        var terrain = new SodiumTerrain(view(map),pos);
+        int[] count = {0};
+        terrain.render(() -> {
+            for (Direction side : new Direction[]{Direction.UP, null}) {
+                for (var quad : model.getQuads(state,side,null)) {
+                    if (quad.getFace() != Direction.UP) continue;
+                    var data = quad.getVertexData();
+                    if (Float.intBitsToFloat(data[1])*8 % 1 == 0) continue;
+                    assertSame(sprite,quad.getSprite());
+                    for (int i = 0; i < 32; i += 8) {
+                        assertEquals(sprite.getFrameU(16*Float.intBitsToFloat(data[i])),Float.intBitsToFloat(data[i+4]));
+                        assertEquals(sprite.getFrameV(16*Float.intBitsToFloat(data[i+2])),Float.intBitsToFloat(data[i+5]));
+                    }
+                    count[0]++;
+                }
+            }
+        });
+        assertTrue(count[0] >= 1 && count[0] <= 3);
+        render(map,pos,model).forEach(q -> {
+            if (q.lightFace() != Direction.UP || q.y(0)*8 % 1 == 0) return;
+            for (int i = 0; i < 4; i++) {
+                assertEquals(sprite.getFrameU(16*q.x(i)),q.u(i));
+                assertEquals(sprite.getFrameV(16*q.z(i)),q.v(i));
+            }
+            count[0]--;
+        });
+        assertEquals(0,count[0]);
     }
 
     @Test
@@ -144,7 +269,17 @@ class FloorInlayTest {
                 if (q.getFace() != Direction.UP) continue;
                 float y = Float.intBitsToFloat(q.getVertexData()[1]);
                 if (q.getSprite() == atlas[0]) at.add(y);
-                else trim.add(y - 1/1024f);
+                else {
+                    trim.add(y - 1/1024f);
+                    assertSame(atlas[TRIM], q.getSprite());
+                    int[] data = q.getVertexData();
+                    for (int i = 0; i < 32; i += 8) {
+                        assertEquals(atlas[TRIM].getFrameU(16*Float.intBitsToFloat(data[i])),
+                                Float.intBitsToFloat(data[i+4]), "Tread U must use the whole block");
+                        assertEquals(atlas[TRIM].getFrameV(16*Float.intBitsToFloat(data[i+2])),
+                                Float.intBitsToFloat(data[i+5]), "Tread V must use the whole block");
+                    }
+                }
             }
         }
         assertEquals(at, trim);

@@ -6,10 +6,12 @@ from pathlib import Path
 FORMS = {
     'bookshelf': 'bookcase library shelves',
     'bookshelf_door': 'secret hidden passage bookcase library door',
+    'wine_rack': 'cellar bottles vintner rack winerack',
     'cabinet': 'cupboard wardrobe display kitchen',
     'chair': 'seat seating dining',
     'table': 'dining coffee low desk',
-    'light_switch': 'controller circuit link blinds',
+    'light_switch': 'controller circuit link blinds bronze name plaque gang',
+    'spotlight': 'ceiling spot light downlight recessed flush lamp 12cm 20 degree beam',
     'picture_light': 'art gallery painting wall spotlight',
     'table_lamp': 'light bedside shade',
     'desk_lamp': 'light study reading office',
@@ -20,10 +22,16 @@ FORMS = {
     'bedside_table': 'nightstand bedroom night stand',
     'dressing_table': 'vanity dresser console bedroom',
     'mirror': 'silver reflective looking glass frame',
+    'panel_door': 'doorway entrance hinged double leaf archway panelled paneled',
     'panelling': 'paneling wainscot wainscoting dado wall panel',
     'coffered_ceiling': 'coffer soffit ceiling',
     'cornice': 'crown moulding molding trim',
+    'wall': 'wall baluster balustrade gallery balusters pier coping stair rail',
+    'railing': 'railings balustrade banister bannister railing handrail',
     'blinds': 'shutters slats window venetian shade',
+    'window_gothic': 'window pointed lancet tracery leaded light glass casement sill two way mirror',
+    'window_french_georgian': 'window French Georgian fanlight sash casement glass sill two way mirror',
+    'stairs_spiral_large': 'spiral stairs staircase winding stairwell steps helical large',
     'arch': 'archway opening doorway',
     'alcove': 'niche recess display',
     'surround': 'fireplace mantel mantle jamb hearth',
@@ -33,41 +41,62 @@ FORMS = {
     'stairs_shallow_top': 'stair steps shallow upper',
 }
 LABELS = {'layer_vertical':'Vertical Layer', 'slice_vertical':'Vertical Slice',
+          'window_gothic':'Window', 'window_french_georgian':'French Window', 'stairs_spiral_large':'Spiral Stairs',
           'stairs_shallow_bottom':'Shallow Stairs', 'stairs_shallow_top':'Shallow Stairs',
           'four_poster_bed':'Four Poster Bed', 'bookshelf_door':'Hidden Bookshelf Door'}
 STYLES = ('georgian', 'modern', 'gothic')
 FLOORS = {'polished':'Polished', 'floorboards':'Floorboards', 'basketweave':'Basketweave',
           'herringbone':'Herringbone'}
-LIGHTS = {'picture_light','desk_lamp','table_lamp','wall_sconce','pendant_light','flush_ceiling_light'}
+LIGHTS = {'picture_light','desk_lamp','table_lamp','wall_sconce','pendant_light','flush_ceiling_light','spotlight'}
 
 
 def entry(name):
     form = max((suffix for suffix in FORMS if name.endswith('_'+suffix)), key=len)
     tokens = name.split('_')
     style = next((s.title() for s in STYLES if s in tokens), None)
-    wood = tokens[0] if tokens[0] in ('oak','walnut') else None
+    wood = tokens[0] if tokens[0] in ('oak','walnut','ebony') else None
     material = wood.title() if wood else 'Oak and Walnut' if 'basketweave' in tokens else 'Bronze'
     finish = 'Polished'
-    words = ['melia', 'erydon', 'oikos', FORMS[form]]
+    words = ['erydon', 'oikos', FORMS[form]]
     floor = next((label for token,label in FLOORS.items() if token in tokens), None)
-    if material == 'Bronze':
+    if form == 'spotlight':
+        style = 'Modern'
+        material = tokens[0].title()
+        if tokens[0] in ('black', 'white'):
+            finish, material = 'Gloss ' + material, 'Metal'
+        words.append('lighting down lighter rim ' + tokens[0])
+    elif form == 'railing':
+        words.append('fence bars balcony stair rail baluster')
+        material = tokens[0].title()
+        if material == 'Iron':
+            words += ['wrought forged blacksmith']
+            finish = 'Forged'
+    elif material == 'Bronze':
         if form != 'light_switch':
             words.append('lighting lamp small large')
+            if form in ('table_lamp', 'desk_lamp', 'wall_sconce'): words.append('brass')
+            if form == 'table_lamp' and style == 'Modern': words.append('square round')
+            if form == 'pendant_light': words.append('suspension pendant chain')
+            if form == 'wall_sconce': words.append('bracket wall mounted')
             if style == 'Gothic':
                 if form == 'table_lamp':
                     finish = 'Silk'
                     words.append('warm grey duck egg ivory')
                 else:
                     finish = 'Candle'
-                    words.append('candleholder candelabra chandelier taper')
+                    words.append('candleholder candelabra taper wick flame')
+                    if form == 'pendant_light': words.append('wheel chandelier')
             elif style == 'Georgian' and form in ('pendant_light','flush_ceiling_light','table_lamp'):
                 finish = 'Alabaster'
                 words.append('selenephos')
     else:
         words.append('wood timber')
+        if wood == 'ebony': words.append('macassar ebony dark black striped')
+        if form == 'wall': finish = 'Turned'
+        if form.startswith('window_'): finish = 'Glazed'
         if floor:
             finish = ('Inlaid ' if style else '') + floor
-            if style: words.append('inlay border trim')
+            if style: words.append('inlay border trim marquetry')
             if floor == 'Basketweave': words.append('oak walnut weave')
             if floor == 'Floorboards': words.append('boards planks')
             if floor != 'Polished' or style: words.append('parquet floor flooring')
@@ -79,6 +108,9 @@ def entry(name):
         elif 'glazed' in tokens:
             style, finish = 'Cabinetry', 'Glazed'
             words.append('glass vitrine')
+        elif form == 'wine_rack':
+            style = 'Cellar'
+            words.insert(3, 'glazed glass bronze hinged doors angled presentation shelf light strip switch')
         elif form == 'blinds':
             style, finish = 'Window Treatments', 'Slatted'
         elif form == 'chair':
@@ -95,9 +127,13 @@ def entry(name):
             finish = 'Silver Gloss'
         elif form == 'four_poster_bed':
             finish = 'Linen'
-        elif form in ('arch','surround','alcove','cornice','panelling','coffered_ceiling') and style != 'Modern':
+            words += ['sage blue wine ivory duck egg charcoal blush ochre', 'double bed canopy duvet']
+        elif form in ('arch','surround','alcove','cornice','panelling','panel_door','coffered_ceiling') and style != 'Modern':
             finish = 'Carved'
     if not style: raise ValueError(name)
+    # Lithotheca rejects the whole profile if any entry exceeds either limit.
+    if len(words) > 16 or any(not word.strip() or len(word.encode('utf-16-le')) > 160 for word in words):
+        raise ValueError(f'Invalid Lithotheca search terms for {name}: {words}')
     return dict(id='oikos:'+name, category=style, material=material, finish=finish,
                 form=LABELS.get(form, form.replace('_',' ').title()), searchTerms=words)
 
@@ -112,19 +148,26 @@ def generate(root, write, ids):
     tags = defaultdict(list)
     for row in entries:
         key = row['id']
-        metal = row['material'] == 'Bronze'
+        metal = row['material'] in ('Bronze', 'Iron', 'Brass', 'Silver', 'Metal')
         tags['material/metal' if metal else 'material/wood'].append(key)
         if metal:
-            tags['color/bronze'].append(key)
-            tags['oikos/switches' if key.endswith('_switch') else 'oikos/lights'].append(key)
+            colour = key.split(':')[1].split('_')[0] if key.endswith('_spotlight') else row['material'].lower()
+            tags['color/' + colour].append(key)
+            if key.endswith('_spotlight'):
+                tags['oikos/spotlights'].append(key)
+            if key.endswith('_railing'):
+                tags['oikos/railings'].append(key)
+            else:
+                tags['oikos/switches' if key.endswith('_switch') else 'oikos/lights'].append(key)
         else:
-            for wood in ('oak', 'walnut'):
-                if key.startswith('oikos:'+wood+'_') or key.startswith('oikos:basketweave_'):
+            for wood in ('oak', 'walnut', 'ebony'):
+                if key.startswith('oikos:'+wood+'_') or (wood != 'ebony' and key.startswith('oikos:basketweave_')):
                     tags['oikos/'+wood].append(key)
         for suffix,tag in [('blinds','blinds'), ('arch','arches'), ('alcove','alcoves'), ('surround','surrounds'),
+                           ('window_gothic','windows'), ('window_french_georgian','windows'), ('stairs_spiral_large','spiral_stairs'),
                            ('four_poster_bed','four_poster_beds'), ('bedside_table','bedside_tables'),
                            ('dressing_table','dressing_tables'), ('mirror','mirrors'),
-                           ('bookshelf_door','hidden_doors'), ('wall_sconce','sconces')]:
+                           ('wall','georgian_walls'), ('wine_rack','wine_racks'), ('panel_door','panel_doors'), ('bookshelf_door','hidden_doors'), ('wall_sconce','sconces')]:
             if key.endswith('_'+suffix): tags['oikos/'+tag].append(key)
     for label,values in tags.items():
         namespace, tag = label.split('/')

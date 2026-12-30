@@ -38,9 +38,11 @@
     "oikos:walnut_georgian_dressing_table",
     "oikos:walnut_georgian_four_poster_bed",
     "oikos:walnut_georgian_mirror",
+    "oikos:walnut_georgian_panel_door",
     "oikos:walnut_georgian_panelling",
     "oikos:walnut_georgian_surround",
     "oikos:walnut_georgian_table",
+    "oikos:walnut_georgian_wall",
     "oikos:walnut_glazed_cabinet",
     "oikos:walnut_gothic_alcove",
     "oikos:walnut_gothic_arch",
@@ -52,6 +54,7 @@
     "oikos:walnut_gothic_dressing_table",
     "oikos:walnut_gothic_four_poster_bed",
     "oikos:walnut_gothic_mirror",
+    "oikos:walnut_gothic_panel_door",
     "oikos:walnut_gothic_panelling",
     "oikos:walnut_gothic_surround",
     "oikos:walnut_gothic_table",
@@ -79,6 +82,7 @@
     "oikos:walnut_modern_dressing_table",
     "oikos:walnut_modern_four_poster_bed",
     "oikos:walnut_modern_mirror",
+    "oikos:walnut_modern_panel_door",
     "oikos:walnut_modern_panelling",
     "oikos:walnut_modern_surround",
     "oikos:walnut_modern_table",
@@ -98,7 +102,11 @@
     "oikos:walnut_polished_stairs",
     "oikos:walnut_polished_stairs_shallow_bottom",
     "oikos:walnut_polished_stairs_shallow_top",
+    "oikos:walnut_polished_stairs_spiral_large",
     "oikos:walnut_shell_chair",
-    "oikos:walnut_thronos_chair"
+    "oikos:walnut_thronos_chair",
+    "oikos:walnut_window_french_georgian",
+    "oikos:walnut_window_gothic",
+    "oikos:walnut_wine_rack"
   ]
 }

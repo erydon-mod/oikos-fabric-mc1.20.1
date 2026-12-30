@@ -19,6 +19,7 @@ import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Map;
 
+import static com.oliver.oikos.client.BookshelfPreviewTest.timberOffset;
 import static com.oliver.oikos.CorniceBlock.FACING;
 import static com.oliver.oikos.PanellingBlock.LAYERS;
 import static com.oliver.oikos.client.BookshelfDoorPreviewTest.render;
@@ -39,7 +40,7 @@ class CorniceModelTest {
     @Test
     void armsReachEachWallAndTheCornerCanBeOwnedByEitherRun() {
         withAtlas(atlas -> {
-            assertEquals(6, Oikos.CORNICES.size());
+            assertEquals(9, Oikos.CORNICES.size());
             var cells = new HashMap<BlockPos, BlockState>();
             var view = view(cells);
             var panel = Oikos.PANELLING.get(0).getDefaultState();
@@ -115,7 +116,7 @@ class CorniceModelTest {
                         null, id -> {
                             String name = id.getTextureId().getPath();
                             int i = Integer.parseInt(name.substring(name.lastIndexOf('/')+1));
-                            return atlas[i+(name.startsWith("block/oak/") ? 36 : 0)];
+                            return atlas[i+timberOffset(name.split("/")[1])];
                         }));
                 assertTrue(SodiumTerrain.furniture(model));
                 for (Turn turn : Turn.values()) {
@@ -133,8 +134,8 @@ class CorniceModelTest {
                     raw.forEach(q -> {
                         count[0]++;
                         assertTrue(q.faceNormal().isFinite());
-                        boolean oak = trim.wood().equals("oak") ^ q.tag() == FurnitureMeshes.INLAY;
-                        int slot = (oak ? 36 : 0) + Synapheia.repeatTileIndex(POS.getX(),POS.getY(),POS.getZ(),q.lightFace());
+                        String wood = q.tag() == FurnitureMeshes.INLAY ? Oikos.inlayWood(trim.wood()) : trim.wood();
+                        int slot = timberOffset(wood) + Synapheia.repeatTileIndex(POS.getX(),POS.getY(),POS.getZ(),q.lightFace());
                         for (int v = 0; v < 4; v++) {
                             assertTrue(q.y(v) >= .75 && q.y(v) <= 1, "coffer envelope");
                             float u = q.u(v)*SLOTS - slot;

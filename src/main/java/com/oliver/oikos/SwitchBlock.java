@@ -19,6 +19,7 @@ import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.state.StateManager;
 import net.minecraft.state.property.BooleanProperty;
+import net.minecraft.state.property.IntProperty;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.BlockMirror;
@@ -36,17 +37,20 @@ import net.minecraft.world.WorldAccess;
 import net.minecraft.world.WorldView;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /** A momentary action avoids a stale on/off indication when several switches share a lamp. */
 public final class SwitchBlock extends HorizontalFacingBlock implements BlockEntityProvider {
     public static final BooleanProperty PRESSED = Properties.POWERED;
+    public static final IntProperty COUNT = IntProperty.of("switches", 1, SwitchLayout.MAX);
+    public static final IntProperty KEY = IntProperty.of("button", 0, SwitchLayout.MAX - 1);
 
     // Wood at the centre of the field in panelling/design.cjs and gothic.cjs.
     // A plate spans the raised tracery where it crosses the mounting point.
     private enum Seat {
         MODERN(8.2f), GEORGIAN(4.03f), GEORGIAN_BASE(4.25f),
-        LANCET(3.31f), QUATREFOIL(3.68f), RIB(3.82f), LOZENGE(5.51f);
+        LANCET(3.31f), QUATREFOIL(3.68f), RIB(3.82f), LOZENGE(5.51f), FEET(0);
 
         final float texels;
         Seat(float texels) { this.texels = texels; }
@@ -69,11 +73,13 @@ public final class SwitchBlock extends HorizontalFacingBlock implements BlockEnt
 
     private final String style;
     private final VoxelShape[][] outlines = new VoxelShape[4][INSETS.length];
+    private final VoxelShape[][][] banks = new VoxelShape[4][SwitchLayout.MAX - 1][8];
 
     public SwitchBlock(Settings settings, String style) {
         super(settings.noCollision().nonOpaque().dynamicBounds().pistonBehavior(PistonBehavior.BLOCK));
         this.style = style;
-        setDefaultState(getDefaultState().with(FACING, Direction.NORTH).with(PRESSED, false));
+        setDefaultState(getDefaultState().with(FACING, Direction.NORTH).with(PRESSED, false)
+                .with(COUNT, 1).with(KEY, 0));
         boolean gothic = style.equals("gothic"), rocker = style.equals("modern");
         double width = (gothic ? 8 : 6.25) / 64;
         double height = (rocker ? 7 : gothic ? 8 : 6.25) / 64;
@@ -81,13 +87,30 @@ public final class SwitchBlock extends HorizontalFacingBlock implements BlockEnt
         for (var front : Direction.Type.HORIZONTAL) {
             int dx = front.getOffsetX(), dz = front.getOffsetZ();
             var side = outlines[front.getHorizontal()];
+            var base = VoxelShapes.union(box(front, width, .5, height, depth),
+                    box(front, 13d/64, .5 + SwitchLayout.LABEL_Y/64, 4d/64, (SwitchLayout.LABEL_DEPTH + .35)/64));
             for (int i = 0; i < side.length; i++) {
-                double centre = (depth - 1) / 2 - INSETS[i];
-                double x = .5 + dx * centre, z = .5 + dz * centre;
-                double rx = dx == 0 ? width : depth / 2, rz = dz == 0 ? width : depth / 2;
-                side[i] = VoxelShapes.cuboid(x-rx, .5-height, z-rz, x+rx, .5+height, z+rz);
+                side[i] = base.offset(-dx * INSETS[i], 0, -dz * INSETS[i]);
+            }
+            for (int count = 2; count <= SwitchLayout.MAX; count++) {
+                var bank = VoxelShapes.empty();
+                for (int key = 0; key < count; key++) {
+                    double x = SwitchLayout.x(count, key)/64d;
+                    bank = VoxelShapes.union(bank, base.offset(dz*x, SwitchLayout.y(count, key)/64d, -dx*x));
+                }
+                for (int layer = 0; layer < 8; layer++) {
+                    banks[front.getHorizontal()][count - 2][layer] = bank.offset(-dx*layer/8d, 0, -dz*layer/8d);
+                }
             }
         }
+    }
+
+    private static VoxelShape box(Direction front, double width, double y, double height, double depth) {
+        double centre = (depth - 1) / 2;
+        double x = .5 + front.getOffsetX() * centre, z = .5 + front.getOffsetZ() * centre;
+        double rx = front.getOffsetX() == 0 ? width : depth / 2;
+        double rz = front.getOffsetZ() == 0 ? width : depth / 2;
+        return VoxelShapes.cuboid(x-rx, y-height, z-rz, x+rx, y+height, z+rz);
     }
 
     public String style() { return style; }
@@ -100,7 +123,7 @@ public final class SwitchBlock extends HorizontalFacingBlock implements BlockEnt
 
     @Override
     protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
-        builder.add(FACING, PRESSED);
+        builder.add(FACING, PRESSED, COUNT, KEY);
     }
 
     @Override
@@ -135,10 +158,15 @@ public final class SwitchBlock extends HorizontalFacingBlock implements BlockEnt
     }
 
     private int mount(BlockView world, BlockPos pos, Direction front) {
-        var wall = world.getBlockState(pos.offset(front.getOpposite()));
-        if (!(wall.getBlock() instanceof PanellingBlock panel)
-                || wall.get(FACING).getAxis() != front.getAxis()) return 0;
-        var part = wall.get(PanellingBlock.PART);
+        var support = pos.offset(front.getOpposite());
+        var wall = world.getBlockState(support);
+        var face = PanellingBlock.panelFace(wall, front);
+        if (face == null || !(wall.getBlock() instanceof PanellingBlock panel)) return 0;
+        // On the inside of a corner the carving is scaled into the opening.
+        // Its centre shifts, so bridge the relief on feet just like a bank.
+        int layers = wall.get(PanellingBlock.LAYERS);
+        if (face != front && !PanellingBlock.singleWall(wall) && layers < 8) return Seat.FEET.index(layers, true);
+        var part = PanellingBlock.profile(world, support, wall, face);
         var seat = switch (panel.style()) {
             case "georgian" -> part == PanellingBlock.Part.DADO || part == PanellingBlock.Part.EXTRA
                     ? Seat.GEORGIAN_BASE : Seat.GEORGIAN;
@@ -151,11 +179,20 @@ public final class SwitchBlock extends HorizontalFacingBlock implements BlockEnt
             };
             default -> Seat.MODERN;
         };
-        return seat.index(wall.get(PanellingBlock.LAYERS), wall.get(FACING) == front);
+        return seat.index(layers, face != front);
     }
 
-    float inset(BlockView world, BlockPos pos, Direction front) {
-        return INSETS[mount(world, pos, front)];
+    float inset(BlockView world, BlockPos pos, BlockState state) {
+        var front = state.get(FACING);
+        // A bank can straddle a raised moulding. Its feet extend through the
+        // relief, while the single centred switch still sits in the field.
+        return state.get(COUNT) == 1 ? INSETS[mount(world, pos, front)]
+                : PanellingBlock.insetEighths(world, pos, front) / 8f;
+    }
+
+    @Override
+    public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
+        return VoxelShapes.empty();
     }
 
     @Override
@@ -166,7 +203,9 @@ public final class SwitchBlock extends HorizontalFacingBlock implements BlockEnt
     @Override
     public VoxelShape getOutlineShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
         var face = state.get(FACING);
-        return outlines[face.getHorizontal()][mount(world, pos, face)];
+        int count = state.get(COUNT);
+        return count == 1 ? outlines[face.getHorizontal()][mount(world, pos, face)]
+                : banks[face.getHorizontal()][count - 2][PanellingBlock.insetEighths(world, pos, face)];
     }
 
     @Override
@@ -176,10 +215,11 @@ public final class SwitchBlock extends HorizontalFacingBlock implements BlockEnt
         if (world.isClient) return ActionResult.SUCCESS;
         if (!(player instanceof ServerPlayerEntity server) || player.isSpectator()
                 || !player.canModifyBlocks() || !world.canPlayerModifyAt(player, pos)) return ActionResult.FAIL;
+        int key = SwitchLayout.pick(state, hit);
         if (player.isSneaking()) {
-            SwitchNetwork.open(server, SwitchNetwork.PLACED, pos);
-        } else if (SwitchNetwork.toggle(server, pos)) {
-            world.setBlockState(pos, state.with(PRESSED, true), Block.NOTIFY_LISTENERS);
+            SwitchNetwork.open(server, SwitchNetwork.PLACED, pos, key);
+        } else if (SwitchNetwork.toggle(server, pos, key)) {
+            world.setBlockState(pos, state.with(KEY, key).with(PRESSED, true), Block.NOTIFY_LISTENERS);
             world.scheduleBlockTick(pos, this, 4);
             world.playSound(null, pos, SoundEvents.BLOCK_LEVER_CLICK, SoundCategory.BLOCKS, .3f, .82f);
         }
@@ -188,16 +228,30 @@ public final class SwitchBlock extends HorizontalFacingBlock implements BlockEnt
 
     @Override
     public void scheduledTick(BlockState state, ServerWorld world, BlockPos pos, Random random) {
-        world.setBlockState(pos, state.with(PRESSED, false), Block.NOTIFY_LISTENERS);
+        world.setBlockState(pos, state.with(PRESSED, false).with(KEY, 0), Block.NOTIFY_LISTENERS);
     }
 
     @Override
     public List<ItemStack> getDroppedStacks(BlockState state, LootContextParameterSet.Builder builder) {
         var drops = super.getDroppedStacks(state, builder);
-        if (builder.getOptional(LootContextParameters.BLOCK_ENTITY) instanceof SwitchBlockEntity plate
-                && plate.data() != null) {
-            for (var stack : drops) if (stack.isOf(asItem())) plate.data().write(stack);
+        if (!(builder.getOptional(LootContextParameters.BLOCK_ENTITY) instanceof SwitchBlockEntity plate)) return drops;
+        return unpack(state, plate, drops);
+    }
+
+    List<ItemStack> unpack(BlockState state, SwitchBlockEntity plate, List<ItemStack> drops) {
+        // Only expand a successful loot-table drop, preserving explosion conditions.
+        var result = new ArrayList<ItemStack>();
+        for (var stack : drops) {
+            if (!stack.isOf(asItem())) {
+                result.add(stack);
+                continue;
+            }
+            for (int i = 0; i < state.get(COUNT); i++) {
+                var item = stack.copy();
+                if (plate.data(i) != null) plate.data(i).write(item);
+                result.add(item);
+            }
         }
-        return drops;
+        return result;
     }
 }

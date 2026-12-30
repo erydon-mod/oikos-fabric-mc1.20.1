@@ -8,14 +8,19 @@ import com.oliver.oikos.TableBlock;
 import com.oliver.oikos.HingeMotion;
 import com.oliver.oikos.LightFixture;
 import com.oliver.oikos.Oikos;
+import com.oliver.oikos.PanelDoorBlock;
 import com.oliver.oikos.PanellingBlock;
+import com.oliver.oikos.RailingBlock;
 import com.oliver.oikos.ShallowStairsBlock;
 import net.fabricmc.fabric.api.blockrenderlayer.v1.BlockRenderLayerMap;
+import net.fabricmc.fabric.api.event.client.player.ClientPickBlockGatherCallback;
+import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.StairsBlock;
 import net.minecraft.client.render.block.BlockModels;
+import net.minecraft.client.render.block.entity.BlockEntityRendererFactories;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
 import net.fabricmc.api.ClientModInitializer;
@@ -29,8 +34,11 @@ import net.minecraft.client.render.model.ModelRotation;
 import net.minecraft.client.texture.Sprite;
 import net.minecraft.client.util.ModelIdentifier;
 import net.minecraft.client.util.SpriteIdentifier;
+import net.minecraft.item.ItemStack;
 import net.minecraft.screen.PlayerScreenHandler;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.Direction;
 
 import java.util.HashMap;
@@ -46,10 +54,22 @@ public final class OikosClient implements ClientModInitializer {
         // Sodium without Indium chooses the pass per block, before it sees any quads.
         Oikos.INLAID.values().forEach(floor ->
                 BlockRenderLayerMap.INSTANCE.putBlock(floor.block(), RenderLayer.getCutoutMipped()));
+        Oikos.LIGHTS.stream().filter(light -> light.fixture().flames != null).forEach(light ->
+                BlockRenderLayerMap.INSTANCE.putBlock(light, RenderLayer.getCutout()));
         ModelLoadingPlugin.register(OikosClient::registerModels);
+        ClientPickBlockGatherCallback.EVENT.register((player, hit) -> {
+            if (player.isCreative() && Screen.hasControlDown() && hit instanceof BlockHitResult target
+                    && target.getType() == HitResult.Type.BLOCK) {
+                var state = player.getWorld().getBlockState(target.getBlockPos());
+                if (state.getBlock() instanceof PanellingBlock) return PanellingBlock.copyPanel(state);
+            }
+            return ItemStack.EMPTY;
+        });
         ClientTickEvents.START_WORLD_TICK.register(world -> HingeMotion.advance());
         DoorAnimations.register();
+        RailingSections.register();
         PictureLighting.register();
+        BlockEntityRendererFactories.register(Oikos.SWITCH_ENTITY, SwitchLabelRenderer::new);
         SwitchScreen.register();
     }
 
@@ -95,10 +115,19 @@ public final class OikosClient implements ClientModInitializer {
 
         private final Map<String, ChairBlock> chairs = new HashMap<>();
         private FurnitureMeshes chairShapes;
+        private WineRackModel.Library racks;
+        private final SpiralStairModel.Library spirals;
+        private WindowModel.Library windows;
+        private final Map<String, WineRackModel> rackModels = new HashMap<>();
         private final Map<ModelIdentifier, BedroomModel.Key> bedroom = new HashMap<>();
         private BedroomModel.Library bedroomShapes;
         private FurnitureMeshes joineryShapes;
         private final Map<ModelIdentifier, BlockState> joinery = new HashMap<>();
+        private FurnitureMeshes railingShapes;
+        private GeorgianWallMeshes wallShapes;
+        private final Map<String, RailingBlock> railings = new HashMap<>();
+        private final Map<RailingBlock, RailingModel.Parts> railingParts = new HashMap<>();
+        private final Map<RailingBlock, RailingModel> railingModels = new HashMap<>();
         private final Map<String, TableBlock> tables = new HashMap<>();
         private FurnitureMeshes tableShapes;
         private FurnitureMeshes corniceShapes;
@@ -109,6 +138,9 @@ public final class OikosClient implements ClientModInitializer {
         private final Map<Panel, PanellingModel> panelModels = new ConcurrentHashMap<>();
         private final Map<String, PanellingBlock> panelling = new HashMap<>();
         private PanellingMeshes panelShapes;
+        private FurnitureMeshes doorFittings;
+        private final Map<String, PanelDoorBlock> panelDoors = new HashMap<>();
+        private final Map<PanelDoorBlock, PanelDoorModel> doorModels = new ConcurrentHashMap<>();
 
         private record Cabinet(CabinetBlock block, Direction front, CabinetBlock.Part part) {}
         private final Map<Cabinet, CabinetModel> cabinetModels = new ConcurrentHashMap<>();
@@ -135,6 +167,7 @@ public final class OikosClient implements ClientModInitializer {
         Models(Renderer renderer) {
             this.renderer = renderer != null ? renderer : IndigoRenderer.INSTANCE;
             rows = new DoorLeaves.Rows(this.renderer);
+            spirals = new SpiralStairModel.Library(this.renderer);
             Oikos.POLISHED.forEach((path, block) -> registerSurface(path, block, path.substring(0, path.indexOf('_')), null));
             Oikos.PARQUET.forEach((path, block) -> registerSurface(path, block, path.substring(0, path.lastIndexOf('_')), null));
             Oikos.INLAID.forEach((path, floor) -> registerSurface(path, floor.block(), floor.pattern(), floor.trim()));
@@ -149,9 +182,11 @@ public final class OikosClient implements ClientModInitializer {
                 bedroom.put(new ModelIdentifier(Oikos.MOD_ID, piece.path(), "inventory"), new BedroomModel.Key(piece, null));
             }
             for (var block : Oikos.TABLES) tables.put(block.path(), block);
+            for (var block : Oikos.RAILINGS) railings.put(block.path(), block);
             for (var block : Oikos.CHAIRS) {
                 chairs.put(block.path(), block);
             }
+            for (var door : Oikos.PANEL_DOORS) panelDoors.put(door.path(), door);
             for (var block : Oikos.PANELLING) {
                 panelling.put(block.wood() + "_" + block.style() + "_panelling", block);
             }
@@ -183,9 +218,18 @@ public final class OikosClient implements ClientModInitializer {
         }
 
         BakedModel wrap(BakedModel model, ModelIdentifier id, Baker baker, Function<SpriteIdentifier, Sprite> textures) {
+            var stair = Oikos.SPIRALS.get(id.getPath());
+            if (stair != null) return spirals.wrap(model, id.getVariant(),
+                    tiles.computeIfAbsent(stair.wood(), w -> loadTiles(w, textures)));
+            var window = Oikos.WINDOWS.get(id.getPath());
+            if (window != null) return windows(textures).wrap(model, window, id.getVariant().equals("inventory"),
+                    tiles.computeIfAbsent(window.wood, w -> loadTiles(w, textures)));
+            if (Oikos.WINE_RACKS.containsKey(id.getPath())) return wineRack(model, id, textures);
+            var railing = railings.get(id.getPath());
+            if (railing != null) return railing(model, railing, id.getVariant().equals("inventory"), textures);
             if (id.getPath().endsWith("_coffered_ceiling") && !id.getVariant().equals("inventory")) {
                 for (var coffer : Oikos.COFFERS) if (id.getPath().equals(coffer.path())) {
-                    String opposite = coffer.wood().equals("oak") ? "walnut" : "oak";
+                    String opposite = Oikos.inlayWood(coffer.wood());
                     var main = tiles.computeIfAbsent(coffer.wood(), wood -> loadTiles(wood, textures));
                     var veneer = tiles.computeIfAbsent(opposite, wood -> loadTiles(wood, textures));
                     return new CofferModel(model, coffer, baker, renderer, main, veneer);
@@ -193,7 +237,7 @@ public final class OikosClient implements ClientModInitializer {
             }
             if (id.getPath().endsWith("_cornice") && !id.getVariant().equals("inventory")) {
                 for (var trim : Oikos.CORNICES) if (id.getPath().equals(trim.path())) {
-                    String other = trim.wood().equals("oak") ? "walnut" : "oak";
+                    String other = Oikos.inlayWood(trim.wood());
                     return new CorniceModel(model, cornices(), trim.style(),
                             tiles.computeIfAbsent(trim.wood(), w -> loadTiles(w, textures)),
                             tiles.computeIfAbsent(other, w -> loadTiles(w, textures)));
@@ -201,20 +245,26 @@ public final class OikosClient implements ClientModInitializer {
             }
             var surface = polishedStates.get(id);
             if (surface != null) {
-                var surfaces = polished.computeIfAbsent(surface.pattern(), key -> new PolishedModel.Library(renderer,
-                        tiles.computeIfAbsent(key, w -> loadTiles(w, textures))));
+                var surfaces = floorLibrary(surface.pattern(), textures);
+                boolean item = "inventory".equals(id.getVariant());
                 FloorInlay border = null;
+                PolishedModel.Library field = null;
                 if (surface.trim() != null) {
                     var trim = inlays.computeIfAbsent(surface.trim(), key -> new FloorInlay.Library(renderer,
                             loadTiles("inlay/" + key, textures, FloorInlay.TILES)));
                     border = new FloorInlay(floors, surface.state(), trim);
+                    // Only a polished rim inherits the adjoining parquet.
+                    // Explicit inlaid patterns and inventory icons keep their own grain.
+                    if (!item && Oikos.WOODS.contains(surface.pattern())) {
+                        field = floorLibrary(surface.pattern() + "_herringbone", textures);
+                    }
                 }
-                return surfaces.wrap(model, surface.state(), "inventory".equals(id.getVariant()), border);
+                return surfaces.wrap(model, surface.state(), item, border, field);
             }
             var joineryState = joinery.get(id);
             if (joineryState != null) {
-                String wood = id.getPath().startsWith("oak_") ? "oak" : "walnut";
-                String other = wood.equals("oak") ? "walnut" : "oak";
+                String wood = id.getPath().substring(0, id.getPath().indexOf('_'));
+                String other = Oikos.inlayWood(wood);
                 return new JoineryModel(model, joineryShapes(), joineryState, "inventory".equals(id.getVariant()),
                         tiles.computeIfAbsent(wood, w -> loadTiles(w, textures)),
                         tiles.computeIfAbsent(other, w -> loadTiles(w, textures)));
@@ -225,6 +275,12 @@ public final class OikosClient implements ClientModInitializer {
             if (table != null) return table(model, table, id.getVariant(), textures);
             Style style = styles.get(id.getPath());
             CabinetBlock cabinet = cabinets.get(id.getPath());
+            var door = panelDoors.get(id.getPath());
+            if (door != null && id.getVariant().contains("facing=")) {
+                return doorModels.computeIfAbsent(door, d -> new PanelDoorModel(model, fittings(textures),
+                        d.style(), tiles.computeIfAbsent(d.wood(), w -> loadTiles(w, textures)),
+                        tiles.computeIfAbsent(Oikos.inlayWood(d.wood()), w -> loadTiles(w, textures))));
+            }
             PanellingBlock panel = panelling.get(id.getPath());
             ChairBlock chair = chairs.get(id.getPath());
             boolean plate = id.getPath().endsWith("_light_switch")
@@ -235,7 +291,7 @@ public final class OikosClient implements ClientModInitializer {
             if (plate && variant.equals("inventory")) {
                 return new LightFixtureModel(model, fixtures(textures), id.getPath(), Direction.NORTH, variant);
             }
-            if (light != null && variant.equals("inventory")) return light(model, light, Direction.NORTH, variant, textures);
+            if (light != null && (light.spotlight() || variant.equals("inventory"))) return light(model, light, Direction.NORTH, variant, textures);
             if (chair != null && variant.equals("inventory")) {
                 return chair(model, chair, Direction.NORTH, true, false, textures);
             }
@@ -248,24 +304,28 @@ public final class OikosClient implements ClientModInitializer {
             if (light != null) return light(model, light, front, variant, textures);
             if (chair != null) return chair(model, chair, front, false, variant.contains("half=upper"), textures);
             if (panel != null) {
+                var profile = PanellingBlock.Part.SINGLE;
                 for (var part : PanellingBlock.Part.values()) {
                     if (variant.contains("part=" + part.asString())) {
-                        return panelModels.computeIfAbsent(new Panel(panel, front, part), key -> {
-                            var main = tiles.computeIfAbsent(panel.wood(), w -> loadTiles(w, textures));
-                            String opposite = panel.wood().equals("oak") ? "walnut" : "oak";
-                            var veneer = tiles.computeIfAbsent(opposite, w -> loadTiles(w, textures));
-                            return new PanellingModel(model, panels(), main, veneer, panel.style(), front, part);
-                        });
+                        profile = part;
+                        break;
                     }
                 }
-                return model;
+                // Multiface states share the single-wall wrapper. Select each
+                // face's actual carving from its own neighbours at mesh time.
+                return panelModels.computeIfAbsent(new Panel(panel, front, profile), key -> {
+                    var main = tiles.computeIfAbsent(panel.wood(), w -> loadTiles(w, textures));
+                    String opposite = Oikos.inlayWood(panel.wood());
+                    var veneer = tiles.computeIfAbsent(opposite, w -> loadTiles(w, textures));
+                    return new PanellingModel(model, panels(), main, veneer, panel.style(), front, key.part());
+                });
             }
             if (cabinet != null) {
                 for (var part : CabinetBlock.Part.values()) {
                     if (variant.contains("part=" + part.asString())) {
                         return cabinetModels.computeIfAbsent(new Cabinet(cabinet, front, part), key -> {
                             var main = tiles.computeIfAbsent(cabinet.wood(), w -> loadTiles(w, textures));
-                            String opposite = cabinet.wood().equals("oak") ? "walnut" : "oak";
+                            String opposite = Oikos.inlayWood(cabinet.wood());
                             var other = tiles.computeIfAbsent(opposite, w -> loadTiles(w, textures));
                             return new CabinetModel(model, library(textures), main, other, cabinet.style(), front, part);
                         });
@@ -329,10 +389,32 @@ public final class OikosClient implements ClientModInitializer {
                     new Identifier(Oikos.MOD_ID, path)));
         }
 
+        private synchronized WindowModel.Library windows(Function<SpriteIdentifier, Sprite> textures) {
+            if (windows == null) windows = new WindowModel.Library(renderer, sprite(textures, "block/wine/glass"),
+                    sprite(textures, "block/window/lead"), sprite(textures, "block/bedroom/silver"));
+            return windows;
+        }
+
         private synchronized FurnitureMeshes joineryShapes() {
             if (joineryShapes == null) joineryShapes = new FurnitureMeshes(renderer,
                     "/assets/oikos/joinery/meshes.bin.gz", null);
             return joineryShapes;
+        }
+
+        private synchronized RailingModel railing(BakedModel model, RailingBlock block, boolean item,
+                                                  Function<SpriteIdentifier, Sprite> textures) {
+            if (block.timber()) {
+                if (wallShapes == null) wallShapes = new GeorgianWallMeshes(renderer);
+                var boards = tiles.computeIfAbsent(block.material(), wood -> loadTiles(wood, textures));
+                if (item) return new RailingModel(model, wallShapes, boards, true);
+                return railingModels.computeIfAbsent(block, key -> new RailingModel(model, wallShapes, boards, false));
+            }
+            if (railingShapes == null) railingShapes = new FurnitureMeshes(renderer,
+                    "/assets/oikos/railings/meshes.bin.gz", null);
+            var parts = railingParts.computeIfAbsent(block, key -> new RailingModel.Parts(railingShapes,
+                    key.style(), sprite(textures, key.metal().equals("iron") ? "block/lights/iron" : "block/cabinet/brass")));
+            if (item) return new RailingModel(model, parts, true);
+            return railingModels.computeIfAbsent(block, key -> new RailingModel(model, parts, false));
         }
 
         private synchronized BedroomModel bedroom(BakedModel model, BedroomModel.Key key,
@@ -341,7 +423,7 @@ public final class OikosClient implements ClientModInitializer {
                 bedroomShapes = new BedroomModel.Library(renderer, path -> sprite(textures, "block/" + path));
             }
             var main = tiles.computeIfAbsent(key.piece().wood(), wood -> loadTiles(wood, textures));
-            String other = key.piece().wood().equals("oak") ? "walnut" : "oak";
+            String other = Oikos.inlayWood(key.piece().wood());
             var veneer = tiles.computeIfAbsent(other, wood -> loadTiles(wood, textures));
             return new BedroomModel(model, bedroomShapes, main, veneer, key);
         }
@@ -352,10 +434,21 @@ public final class OikosClient implements ClientModInitializer {
                 tableShapes = new FurnitureMeshes(renderer, "/assets/oikos/tables/meshes.bin.gz", null);
             }
             var timber = tiles.computeIfAbsent(block.wood(), wood -> loadTiles(wood, textures));
-            String opposite = block.wood().equals("oak") ? "walnut" : "oak";
+            String opposite = Oikos.inlayWood(block.wood());
             var veneer = tiles.computeIfAbsent(opposite, wood -> loadTiles(wood, textures));
             return new TableModel(model, tableShapes, timber, veneer, block.style(),
                     variant.equals("height=low"), variant.equals("inventory"));
+        }
+
+        private synchronized WineRackModel wineRack(BakedModel model, ModelIdentifier id,
+                                                     Function<SpriteIdentifier, Sprite> textures) {
+            if (racks == null) racks = new WineRackModel.Library(renderer, sprite(textures, "block/wine/palette"),
+                    sprite(textures, "block/wine/glass"), library(textures), sprite(textures, "block/lights/bulb"),
+                    sprite(textures, "block/lights/bulb_lit"));
+            String wood = id.getPath().substring(0, id.getPath().indexOf('_'));
+            var boards = tiles.computeIfAbsent(wood, w -> loadTiles(w, textures));
+            if (id.getVariant().equals("inventory")) return new WineRackModel(model, racks, boards, true);
+            return rackModels.computeIfAbsent(wood, w -> new WineRackModel(model, racks, boards, false));
         }
 
         private synchronized ChairModel chair(BakedModel model, ChairBlock block, Direction front,
@@ -366,9 +459,14 @@ public final class OikosClient implements ClientModInitializer {
                         textures.apply(new SpriteIdentifier(PlayerScreenHandler.BLOCK_ATLAS_TEXTURE, gilt)));
             }
             var timber = tiles.computeIfAbsent(block.wood(), wood -> loadTiles(wood, textures));
-            String opposite = block.wood().equals("oak") ? "walnut" : "oak";
+            String opposite = Oikos.inlayWood(block.wood());
             var veneer = tiles.computeIfAbsent(opposite, wood -> loadTiles(wood, textures));
             return new ChairModel(model, chairShapes, timber, veneer, block.design(), front, item, upper);
+        }
+
+        private PolishedModel.Library floorLibrary(String pattern, Function<SpriteIdentifier, Sprite> textures) {
+            return polished.computeIfAbsent(pattern, key -> new PolishedModel.Library(renderer,
+                    tiles.computeIfAbsent(key, w -> loadTiles(w, textures))));
         }
 
         private synchronized FurnitureMeshes cornices() {
@@ -376,6 +474,12 @@ public final class OikosClient implements ClientModInitializer {
                 corniceShapes = new FurnitureMeshes(renderer, "/assets/oikos/cornices/meshes.bin.gz", null);
             }
             return corniceShapes;
+        }
+
+        private synchronized FurnitureMeshes fittings(Function<SpriteIdentifier, Sprite> textures) {
+            if (doorFittings == null) doorFittings = new FurnitureMeshes(renderer,
+                    "/assets/oikos/doors/meshes.bin.gz", null, sprite(textures, "block/cabinet/brass"));
+            return doorFittings;
         }
 
         private synchronized PanellingMeshes panels() {

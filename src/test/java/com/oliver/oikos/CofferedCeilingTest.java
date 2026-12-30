@@ -44,7 +44,7 @@ class CofferedCeilingTest {
 
     @Test
     void allSixCeilingsHaveOneStateAndAnUnobstructedRecess() {
-        assertEquals(6, Oikos.COFFERS.size());
+        assertEquals(9, Oikos.COFFERS.size());
         var air = Blocks.AIR.getDefaultState();
         assertEquals(Mount.NONE, mount(air));
         assertEquals(Mount.NONE, mount(Blocks.STONE.getDefaultState()));

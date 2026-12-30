@@ -1,6 +1,6 @@
 'use strict';
 // Positionless item views and clients without Fabric mesh support can still
-// use the eight cabinet blocks with conventional Java Edition cuboids.
+// use the cabinet blocks with conventional Java Edition cuboids.
 const fs = require('node:fs');
 const { texture } = require('./materials.cjs');
 const casework = require('./casework.cjs');
@@ -98,7 +98,7 @@ module.exports = function fallback(assets) {
       textures: { particle: '#wood', palette: 'oikos:block/cabinet/palette' },
       elements,
     });
-    for (const wood of ['walnut', 'oak']) {
+    for (const wood of ['walnut', 'oak', 'ebony']) {
       const inlay = wood === 'oak' ? 'walnut' : 'oak';
       write(wood + '_' + style + '_cabinet', {
         parent: 'oikos:block/cabinet/' + style,

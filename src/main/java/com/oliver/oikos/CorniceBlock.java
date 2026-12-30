@@ -90,7 +90,7 @@ public final class CorniceBlock extends HorizontalFacingBlock {
         for (var wall : Direction.Type.HORIZONTAL) {
             var at = pos.offset(wall);
             var support = world.getBlockState(at);
-            if (!(support.getBlock() instanceof PanellingBlock && support.get(FACING).getAxis() == wall.getAxis())
+            if (PanellingBlock.panelFace(support, wall.getOpposite()) == null
                     && !support.isSideSolidFullSquare(world, at, wall.getOpposite())) continue;
             double distance = hit.squaredDistanceTo(at.getX()+.5, at.getY()+.5, at.getZ()+.5);
             if (distance < best) {
@@ -132,6 +132,11 @@ public final class CorniceBlock extends HorizontalFacingBlock {
             return new Layout(behind == front.rotateYClockwise() ? front : behind, Turn.OUTER, 0, 0);
         }
         return new Layout(front, Turn.STRAIGHT, PanellingBlock.insetEighths(world, pos, front), 0);
+    }
+
+    @Override
+    public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
+        return VoxelShapes.empty();
     }
 
     @Override

@@ -2,6 +2,7 @@ package com.oliver.oikos.client;
 
 import com.oliver.oikos.BedroomFurniture;
 import com.oliver.oikos.DebugStickProperties;
+import com.oliver.oikos.DressingTableBlock;
 import com.oliver.oikos.FourPosterBedBlock;
 import com.oliver.oikos.MirrorBlock;
 import com.oliver.oikos.Oikos;
@@ -102,12 +103,14 @@ class BedroomModelTest {
                     var state = block.getDefaultState().with(FACING, facing);
                     var model = models.wrap(fallback, BlockModels.getModelId(state), null, id -> atlas[0]);
                     var left = front.rotateYClockwise();
-                    for (int mask = 1; mask <= 3; mask++) {
+                    boolean dressingTable = piece instanceof DressingTableBlock;
+                    for (int mask = dressingTable ? 0 : 1; mask <= 3; mask++) {
                         var room = new HashMap<BlockPos, BlockState>();
                         room.put(POS, state);
                         if ((mask & 1) != 0) room.put(POS.offset(left), state);
                         if ((mask & 2) != 0) room.put(POS.offset(left.getOpposite()), state);
                         int[] touched = {0};
+                        float[] top = {0};
                         render(room, POS, model).forEach(q -> {
                             assertTrue(q.faceNormal().isFinite());
                             for (int i = 0; i < 4; i++) {
@@ -115,9 +118,11 @@ class BedroomModelTest {
                                 assertTrue(Math.abs(u) <= .5);
                                 if (u == .5) touched[0] |= 1;
                                 if (u == -.5) touched[0] |= 2;
+                                top[0] = Math.max(top[0], q.y(i));
                             }
                         });
                         assertEquals(mask, touched[0], piece.path());
+                        if (dressingTable) assertEquals(1, top[0], piece.path());
                     }
                 }
             }

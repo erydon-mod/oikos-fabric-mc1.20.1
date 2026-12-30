@@ -9,6 +9,7 @@ import net.minecraft.state.StateManager;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.shape.VoxelShape;
+import net.minecraft.util.shape.VoxelShapes;
 import net.minecraft.world.BlockView;
 
 /** The lamp rests on the top at five eighths. Drawers and cupboards are decorative. */
@@ -51,6 +52,11 @@ public final class BedsideBlock extends HorizontalFacingBlock implements Bedroom
     @Override
     public BlockState getPlacementState(ItemPlacementContext context) {
         return BedroomFurniture.placeTable(getDefaultState(), context);
+    }
+
+    @Override
+    public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
+        return VoxelShapes.empty();
     }
 
     @Override

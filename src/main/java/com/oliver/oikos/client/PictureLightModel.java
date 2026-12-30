@@ -79,7 +79,7 @@ final class PictureLightModel extends ForwardingBakedModel {
         if (world != null && state != null) {
             inset = (float) PictureLightBlock.inset(world, pos, state);
             var wall = world.getBlockState(pos.offset(front.getOpposite()));
-            if (wall.getBlock() instanceof PanellingBlock panel) {
+            if (wall.getBlock() instanceof PanellingBlock panel && PanellingBlock.panelFace(wall, front) != null) {
                 style = panel.style();
                 int layers = wall.get(PanellingBlock.LAYERS);
                 // Span the cuts in the field with a skirt, seating the finished

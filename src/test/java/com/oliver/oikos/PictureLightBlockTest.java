@@ -8,6 +8,8 @@ import net.minecraft.block.enums.SlabType;
 import net.minecraft.entity.ai.pathing.NavigationType;
 import net.minecraft.fluid.FluidState;
 import net.minecraft.item.BlockItem;
+import net.minecraft.nbt.NbtHelper;
+import net.minecraft.registry.Registries;
 import net.minecraft.state.property.Properties;
 import net.minecraft.util.BlockMirror;
 import net.minecraft.util.BlockRotation;
@@ -114,6 +116,24 @@ class PictureLightBlockTest {
     }
 
     @Test
+    void wallLampFollowsTheNearestBoardOnItsAxis() {
+        var world = new Wall();
+        var panel = Oikos.PANELLING.get(0).getDefaultState();
+        for (var front : Direction.Type.HORIZONTAL) {
+            var state = light.getDefaultState().with(FACING, front);
+            int side = PanellingBlock.bit(front.rotateYClockwise());
+            int corner = side | PanellingBlock.bit(front.getOpposite());
+            assertFalse(supports(PanellingBlock.withFaces(panel, side), world, WALL, front));
+            var support = PanellingBlock.withFaces(panel, corner);
+            assertTrue(supports(support, world, WALL, front));
+            world.blocks.put(WALL, support);
+            assertEquals(.875, inset(world, WALL.offset(front), state));
+            world.blocks.put(WALL, PanellingBlock.withFaces(panel, corner | PanellingBlock.bit(front)));
+            assertEquals(0, inset(world, WALL.offset(front), state));
+        }
+    }
+
+    @Test
     void grazingRaysHitTheRoseArmAndShadeEvenWhenTheyNeverCrossTheOwner() {
         for (var front : Direction.Type.HORIZONTAL) {
             var world = new Wall();
@@ -159,22 +179,22 @@ class PictureLightBlockTest {
 
     @Test
     void eachFittingHasOneItemNoCollisionAndTracksOnlyItsOwnSupport() {
-        assertEquals(16, Oikos.LIGHTS.size());
+        assertEquals(20, Oikos.LIGHTS.size());
         var world = new Wall();
         var air = Blocks.AIR.getDefaultState();
         var wall = Oikos.PANELLING.get(0).getDefaultState().with(LAYERS, 1);
         for (var lamp : Oikos.LIGHTS) {
             var fixture = lamp.fixture();
             assertSame(lamp, assertInstanceOf(BlockItem.class, lamp.asItem()).getBlock());
-            int variants = lamp.wallMounted() ? 64 : fixture.pendant() ? 32 : 8;
-            int options = fixture.picture() || fixture == LightFixture.MODERN_TABLE ? 2
+            int variants = fixture.spotlight() ? 1 : lamp.wallMounted() ? 64 : fixture.pendant() ? 32 : 8;
+            int options = fixture.picture() || fixture == LightFixture.MODERN_TABLE || fixture.deskLamp() ? 2
                     : fixture == LightFixture.GOTHIC_TABLE ? 3 : 1;
             assertEquals(variants * 2 * options, lamp.getStateManager().getStates().size());
             assertEquals(fixture == LightFixture.GOTHIC_TABLE, lamp.getDefaultState().contains(SILK));
             assertEquals(fixture == LightFixture.MODERN_TABLE, lamp.getDefaultState().contains(SHADE));
             assertEquals(fixture.pendant(), lamp instanceof CeilingLightBlock);
             for (var front : Direction.Type.HORIZONTAL) {
-                var state = lamp.getDefaultState().with(FACING, front);
+                var state = fixture.spotlight() ? lamp.getDefaultState() : lamp.getDefaultState().with(FACING, front);
                 var face = switch (fixture.mount) {
                     case WALL -> front;
                     case DESK -> Direction.UP;
@@ -206,6 +226,52 @@ class PictureLightBlockTest {
     }
 
     @Test
+    void deskLampsFaceTheBuilderAndSaveAllEightHeadings() {
+        var names = List.of("north", "north_east", "east", "south_east", "south", "south_west", "west", "north_west");
+        var lookup = Registries.BLOCK.getReadOnlyWrapper();
+        var world = new Wall();
+        world.blocks.put(WALL.down(), Blocks.OAK_SLAB.getDefaultState());
+        for (var block : Oikos.LIGHTS) {
+            var start = block.getDefaultState();
+            assertEquals(block.fixture().id.endsWith("_desk_lamp"), start.contains(DIAGONAL));
+            if (!start.contains(DIAGONAL)) continue;
+            assertFalse(diagonal(start));
+            var state = start.with(LIT, false).with(SIZE, Size.LARGE);
+            for (int i = 0; i < 8; i++) {
+                assertEquals(names.get(i), DebugStickProperties.deskHeading(state));
+                for (float side : new float[]{-22.4f, 0, 22.4f}) {
+                    assertSame(state, deskPlacement(state, 45 * i + side - 360));
+                }
+                var saved = NbtHelper.fromBlockState(state);
+                assertSame(state, NbtHelper.toBlockState(lookup, saved));
+                saved.getCompound("Properties").remove("diagonal");
+                assertSame(state.with(DIAGONAL, false), NbtHelper.toBlockState(lookup, saved));
+                assertSame(deskPlacement(state, 45 * (i + 2)), state.rotate(BlockRotation.CLOCKWISE_90));
+                assertSame(deskPlacement(state, -45 * i), state.mirror(BlockMirror.FRONT_BACK));
+                assertSame(deskPlacement(state, 180 - 45 * i), state.mirror(BlockMirror.LEFT_RIGHT));
+                var shape = state.getOutlineShape(world, WALL);
+                var opening = source(world, WALL, state);
+                assertNotNull(shape.raycast(opening.add(0, 1, 0), opening.add(0, -.1, 0), WALL));
+                if (block.fixture() == LightFixture.GEORGIAN_DESK) {
+                    // Follow the outer part of the long shade, then probe
+                    // the empty corner its overall bounding box would fill.
+                    double angle = i * Math.PI / 4;
+                    var across = new Vec3d(Math.cos(angle), 0, Math.sin(angle));
+                    var edge = opening.add(across.multiply(24.0 / 64));
+                    assertNotNull(shape.raycast(edge.add(0, 1, 0), edge, WALL));
+                    var empty = opening.add(new Vec3d(-across.z, 0, across.x).multiply(22.0 / 64));
+                    if (diagonal(state)) assertTrue(shape.getBoundingBox().offset(WALL).contains(empty));
+                    assertNull(shape.raycast(empty.add(0, 1, 0), empty, WALL));
+                }
+                var next = DebugStickProperties.turnDeskLamp(state, false);
+                assertSame(state, DebugStickProperties.turnDeskLamp(next, true));
+                state = next;
+            }
+            assertSame(start.with(LIT, false).with(SIZE, Size.LARGE), state);
+        }
+    }
+
+    @Test
     void freestandingWallLightsKeepTheirApertureAndPickingShapeInStep() {
         var world = new Wall();
         for (var lamp : Oikos.LIGHTS) {
@@ -233,10 +299,14 @@ class PictureLightBlockTest {
     }
 
     @Test
-    void everyFixtureHasASecondSizeAndLargerPickTargets() {
+    void adjustableFixturesHaveLargerPickTargetsAndSpotlightsHaveOneSize() {
         var world = new Wall();
         for (var lamp : Oikos.LIGHTS) {
             var standard = lamp.getDefaultState();
+            if (lamp.fixture().spotlight()) {
+                assertEquals(java.util.Set.of(LIT), java.util.Set.copyOf(standard.getProperties()));
+                continue;
+            }
             assertEquals(Size.SMALL, standard.get(SIZE));
             for (var dir : Direction.Type.HORIZONTAL) {
                 var small = standard.with(FACING, dir);
@@ -288,13 +358,18 @@ class PictureLightBlockTest {
                         checkDesk(world, state, bottom.with(WoodLayerBlock.TOP, true), 64);
                     }
                 }
+                for (int i = 1; i <= 8; i++) {
+                    var panel = Oikos.PANELLING.get(0).getDefaultState().with(LAYERS, i);
+                    checkDesk(world, state, PanellingBlock.withFaces(panel, PanellingBlock.bit(Direction.DOWN)), i * 8);
+                    checkDesk(world, state, PanellingBlock.withFaces(panel, PanellingBlock.bit(Direction.UP)), 64);
+                }
                 for (var table : Oikos.TABLES) {
                     checkDesk(world, state, table.getDefaultState().with(TableBlock.HEIGHT, TableBlock.Height.LOW), 32);
                     checkDesk(world, state, table.getDefaultState(), 64);
                 }
                 for (var piece : Oikos.BEDROOM) {
                     if (piece instanceof BedsideBlock bedside) checkDesk(world, state, bedside.getDefaultState(), 40);
-                    if (piece instanceof DressingTableBlock table) checkDesk(world, state, table.getDefaultState(), 54);
+                    if (piece instanceof DressingTableBlock table) checkDesk(world, state, table.getDefaultState(), 64);
                 }
                 for (var type : SlabType.values()) {
                     var slab = Blocks.OAK_SLAB.getDefaultState().with(Properties.SLAB_TYPE, type);

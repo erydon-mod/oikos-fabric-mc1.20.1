@@ -23,6 +23,10 @@ public final class OikosMixinPlugin implements IMixinConfigPlugin {
         var loader = FabricLoader.getInstance();
         var hooks = new ArrayList<String>();
         if (common) {
+            if (loader.getModContainer("lithium").filter(mod ->
+                    mod.getMetadata().getVersion().getFriendlyString().equals("0.11.4")).isPresent()) {
+                hooks.add("SpiralStairCollisionSweeperMixin");
+            }
             if (loader.getModContainer("erydon").flatMap(mod -> mod.findPath(
                     "com/oliver/erydon/command/ErydonSwapFamilyDatabase$AvailabilityIndex.class")).isPresent()) {
                 hooks.add("ErydonSwapMixin");
@@ -38,7 +42,7 @@ public final class OikosMixinPlugin implements IMixinConfigPlugin {
             return hooks;
         }
         if (loader.getModContainer("lithotheca").filter(mod ->
-                mod.getMetadata().getVersion().getFriendlyString().equals("1.0.1")).isPresent()) {
+                Set.of("1.0.1", "1.0.2", "1.0.3").contains(mod.getMetadata().getVersion().getFriendlyString())).isPresent()) {
             hooks.add("LithothecaProfileMixin");
         }
         if (loader.getModContainer("erydon").flatMap(mod ->

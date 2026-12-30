@@ -3,7 +3,10 @@ package com.oliver.oikos.client;
 import com.oliver.oikos.CabinetBlock;
 import com.oliver.oikos.HingeMotion;
 import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
+import net.fabricmc.fabric.api.renderer.v1.mesh.QuadView;
 import net.minecraft.block.BlockState;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.texture.Sprite;
 import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.TexturedRenderLayers;
 import net.minecraft.client.render.VertexConsumerProvider;
@@ -38,9 +41,14 @@ final class CabinetRenderer {
 
     static void pose(MatrixStack matrices, Direction front, boolean left, float degrees) {
         // Native hinge axes (3.8, 2) and (60.2, 2) are shared by all three fronts.
-        double along = (left ? 1 : -1) * 28.2 / 64;
-        double x = .5 + front.getOffsetX() * (30d / 64) - front.getOffsetZ() * along;
-        double z = .5 + front.getOffsetZ() * (30d / 64) + front.getOffsetX() * along;
+        pose(matrices, front, left, degrees, 28.2 / 64, 30d / 64);
+    }
+
+    static void pose(MatrixStack matrices, Direction front, boolean left, float degrees,
+                     double halfWidth, double offset) {
+        double along = left ? halfWidth : -halfWidth;
+        double x = .5 + front.getOffsetX() * offset - front.getOffsetZ() * along;
+        double z = .5 + front.getOffsetZ() * offset + front.getOffsetX() * along;
         matrices.translate(x, 0, z);
         matrices.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(left ? -degrees : degrees));
         matrices.translate(-x, 0, -z);
@@ -60,14 +68,21 @@ final class CabinetRenderer {
             var tile = kind < CabinetMeshes.PALETTE ? model.wood(kind, pos, q.lightFace()) : null;
             var vertices = solid != null ? solid : consumers.getBuffer(kind == CabinetMeshes.GLASS ?
                     TexturedRenderLayers.getEntityTranslucentCull() : TexturedRenderLayers.getEntitySolid());
-            for (int i = 0; i < 4; i++) {
-                float u = tile == null ? q.u(i) : tile.getFrameU(q.u(i));
-                float v = tile == null ? q.v(i) : tile.getFrameV(q.v(i));
-                vertices.vertex(entry.getPositionMatrix(), q.x(i), q.y(i), q.z(i))
-                        .color(255, 255, 255, 255).texture(u, v).overlay(OverlayTexture.DEFAULT_UV).light(light)
-                        .normal(entry.getNormalMatrix(), q.normalX(i), q.normalY(i), q.normalZ(i)).next();
-            }
+            drawQuad(entry, vertices, q, tile, light);
         });
         stack.pop();
+    }
+
+    static void drawQuad(MatrixStack.Entry entry, VertexConsumer vertices, QuadView q, Sprite tile, int light) {
+        // Moving rack panes use the cabinet palette's crystal island. Retain
+        // a proper UV rectangle so shaders can derive the tangent basis.
+        boolean crystal = tile != null && q.tag() == CabinetMeshes.GLASS;
+        for (int i = 0; i < 4; i++) {
+            float u = tile == null ? q.u(i) : tile.getFrameU(crystal ? (i == 1 || i == 2 ? 9.5 : 8.5) : q.u(i));
+            float v = tile == null ? q.v(i) : tile.getFrameV(crystal ? (i < 2 ? 1.5 : .5) : q.v(i));
+            vertices.vertex(entry.getPositionMatrix(), q.x(i), q.y(i), q.z(i))
+                    .color(255, 255, 255, 255).texture(u, v).overlay(OverlayTexture.DEFAULT_UV).light(light)
+                    .normal(entry.getNormalMatrix(), q.normalX(i), q.normalY(i), q.normalZ(i)).next();
+        }
     }
 }

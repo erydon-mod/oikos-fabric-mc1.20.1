@@ -1,13 +1,13 @@
 'use strict';
 // Units are sixteenths. The visible ceiling is viewed from negative Y.
-// Both woods share the same templates. Keep the coffer and its removable
+// All three timbers share the same templates. Keep the coffer and its removable
 // mounting blocks separate so a lighting change doesn't duplicate a ceiling.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '../../src/main/resources/assets/oikos');
 const sides = ['north', 'east', 'south', 'west'];
-const woods = ['oak', 'walnut'];
+const woods = ['oak', 'walnut', 'ebony'];
 const round = (n) => Number(n.toFixed(5));
 const write = (key, data) => {
   const file = path.join(root, key + '.json');
@@ -223,7 +223,7 @@ for (const style of ['modern', 'georgian', 'gothic']) {
     for (const wood of woods) {
       const id = wood + '_' + style + '_coffered_ceiling';
       const grain = (w) => 'oikos:block/' + w + '/0';
-      const textures = { wood: grain(wood), inlay: grain(woods.find((w) => w !== wood)) };
+      const textures = { wood: grain(wood), inlay: grain(wood === 'oak' ? 'walnut' : 'oak') };
       write('models/block/' + id + part, { parent: 'oikos:' + template, textures });
       if (!part) {
         const parent = 'oikos:block/' + id;

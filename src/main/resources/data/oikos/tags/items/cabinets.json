@@ -8,6 +8,10 @@
     "oikos:oak_modern_cabinet",
     "oikos:oak_georgian_cabinet",
     "oikos:oak_gothic_cabinet",
-    "oikos:oak_glazed_cabinet"
+    "oikos:oak_glazed_cabinet",
+    "oikos:ebony_modern_cabinet",
+    "oikos:ebony_georgian_cabinet",
+    "oikos:ebony_gothic_cabinet",
+    "oikos:ebony_glazed_cabinet"
   ]
 }

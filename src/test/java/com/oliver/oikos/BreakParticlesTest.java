@@ -30,6 +30,10 @@ class BreakParticlesTest {
                 assertTrue(BreakParticles.handles(state), state::toString);
                 var outline = state.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
                 int count = count(state, outline);
+                if (block instanceof JoineryBlock && outline.isEmpty()) {
+                    assertEquals(0, count, state::toString);
+                    continue;
+                }
                 assertTrue(count > 0 && count <= (block instanceof ChairBlock ? 8 : 16), state::toString);
             }
         }

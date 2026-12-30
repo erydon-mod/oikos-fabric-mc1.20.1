@@ -38,7 +38,7 @@ def silhouette(piece):
                 board(19, 56, 6, 26, 3, 52),
                 *(board(x, 1, z, 2, 55, 2) for x in (19, 43) for z in (6, 56))]
     if piece == "dressing_table":
-        return [board(1, 47, 7, 62, 7, 50),
-                *(board(x, 0, z, 4, 47, 4) for x in (1, 59) for z in (11, 49))]
+        return [board(1, 57, 7, 62, 7, 50),
+                *(board(x, 0, z, 4, 57, 4) for x in (1, 59) for z in (11, 49))]
     return [board(11, 37, 14, 42, 3, 36), board(12, 18, 15, 40, 19, 34),
             *(board(x, 0, z, 3, 18, 3) for x in (13, 48) for z in (16, 45))]

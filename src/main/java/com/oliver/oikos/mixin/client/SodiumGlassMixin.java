@@ -2,6 +2,8 @@ package com.oliver.oikos.mixin.client;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.oliver.oikos.CabinetBlock;
+import com.oliver.oikos.WineRackBlock;
+import com.oliver.oikos.WindowBlock;
 import com.oliver.oikos.client.SodiumTerrain;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.render.RenderLayer;
@@ -13,7 +15,9 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class SodiumGlassMixin {
     @ModifyReturnValue(method = "getBlockLayer", at = @At("RETURN"))
     private static RenderLayer oikos$glass(RenderLayer layer, BlockState state) {
-        return state.getBlock() instanceof CabinetBlock && SodiumTerrain.glassPass()
+        return (state.getBlock() instanceof CabinetBlock || state.getBlock() instanceof WineRackBlock
+                || state.getBlock() instanceof WindowBlock)
+                && SodiumTerrain.glassPass()
                 ? RenderLayer.getTranslucent() : layer;
     }
 }

@@ -18,25 +18,25 @@ import java.util.Objects;
 @Pseudo
 @Mixin(targets = "com.oliver.lithotheca.catalogue.CatalogueProfiles", remap = false)
 abstract class LithothecaProfileMixin {
-    @Unique private static volatile Object melia$defaults;
+    @Unique private static volatile Object oikos$defaults;
 
     @Inject(method = "activeProfiles", at = @At("RETURN"), cancellable = true)
-    private static void melia$profile(CallbackInfoReturnable<Map<String, Object>> result) {
+    private static void oikos$profile(CallbackInfoReturnable<Map<String, Object>> result) {
         if (result.getReturnValue().containsKey("oikos")) return;
-        if (melia$defaults == null) {
+        if (oikos$defaults == null) {
             try (var stream = Objects.requireNonNull(com.oliver.oikos.Oikos.class
                     .getResourceAsStream("/assets/oikos/lithotheca.json"))) {
                 var reader = Class.forName("com.oliver.lithotheca.catalogue.CatalogueProfile")
                         .getDeclaredMethod("read", byte[].class);
                 reader.setAccessible(true);
-                melia$defaults = reader.invoke(null, stream.readAllBytes());
+                oikos$defaults = reader.invoke(null, stream.readAllBytes());
             } catch (IOException | ReflectiveOperationException | RuntimeException error) {
-                LoggerFactory.getLogger("oikos").warn("Could not load the Melia catalogue", error);
+                LoggerFactory.getLogger("oikos").warn("Could not load the Oikos catalogue", error);
                 return;
             }
         }
         var profiles = new HashMap<>(result.getReturnValue());
-        profiles.put("oikos", melia$defaults);
+        profiles.put("oikos", oikos$defaults);
         result.setReturnValue(Map.copyOf(profiles));
     }
 }

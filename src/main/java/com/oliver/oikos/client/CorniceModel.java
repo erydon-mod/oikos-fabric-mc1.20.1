@@ -99,7 +99,7 @@ final class CorniceModel extends ForwardingBakedModel {
 
         private float keyDepth(Direction front) {
             var wall = world.getBlockState(pos.offset(front.getOpposite()));
-            return wall.getBlock() instanceof PanellingBlock && wall.get(PanellingBlock.FACING).getAxis() == front.getAxis()
+            return PanellingBlock.panelFace(wall, front) != null
                     ? PanellingBlock.recess(8.3f/64, wall.get(PanellingBlock.LAYERS), false) : 0;
         }
 

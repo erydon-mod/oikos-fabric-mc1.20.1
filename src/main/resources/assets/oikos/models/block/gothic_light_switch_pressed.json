@@ -38,6 +38,38 @@
     },
     {
       "from": [
+        4.75,
+        3.875,
+        15.5
+      ],
+      "to": [
+        11.25,
+        5.875,
+        16
+      ],
+      "faces": {
+        "up": {
+          "texture": "#particle"
+        },
+        "down": {
+          "texture": "#particle"
+        },
+        "north": {
+          "texture": "#particle"
+        },
+        "south": {
+          "texture": "#particle"
+        },
+        "west": {
+          "texture": "#particle"
+        },
+        "east": {
+          "texture": "#particle"
+        }
+      }
+    },
+    {
+      "from": [
         7.63,
         7.87,
         14.25

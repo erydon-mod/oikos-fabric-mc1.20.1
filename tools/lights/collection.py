@@ -17,15 +17,21 @@ METALS = {
 }
 MATERIALS = {
     **METALS,
+    # Match the albedo and LabPBR of ERYDON's three gloss covers.
+    "silver": ((206, 206, 206), (255, 255, 0, 255)),
+    "black_gloss": ((0, 0, 0), (255, 90, 0, 255)),
+    "white_gloss": ((255, 255, 255), (255, 90, 0, 255)),
     "black": ((43, 39, 34), (97, 11, 0, 255)),
     "wax": ((249, 224, 167), (69, 9, 192, 255)),
     "wick": ((42, 29, 19), (41, 7, 0, 255)),
     "silk_warm_grey": ((91, 79, 74), (65, 9, 0, 255)),
-    "silk_warm_grey_lit": ((143, 108, 83), (65, 9, 0, 62)),
+    # Light the fabric with a neutral lift. The bulb and the shader already
+    # supply the amber tint, so adding it here a second time turns silk pink.
+    "silk_warm_grey_lit": ((119, 116, 112), (65, 9, 0, 67)),
     "silk_duck_egg": ((139, 176, 173), (65, 9, 0, 255)),
-    "silk_duck_egg_lit": ((174, 193, 166), (65, 9, 0, 80)),
+    "silk_duck_egg_lit": ((127, 195, 199), (65, 9, 0, 80)),
     "silk_ivory": ((236, 223, 196), (65, 9, 0, 255)),
-    "silk_ivory_lit": ((248, 217, 160), (65, 9, 0, 98)),
+    "silk_ivory_lit": ((245, 238, 217), (65, 9, 0, 94)),
     "bulb": ((223, 211, 190), (74, 10, 0, 255)),
     "bulb_lit": ((255, 226, 173), (74, 10, 0, 178)),
     "glass": ((228, 222, 206), (133, 12, 0, 255)),
@@ -47,27 +53,35 @@ for style in ("modern", "georgian", "gothic"):
     LIGHTS[style + "_table_lamp"] = (style, "table_lamp")
 
 
-# Keep the atlas animation cheap. The two real frames use the same
-# LabPBR maps. A repeatable irregular sequence varies by wick and position.
+# One cutout sprite selects the upright, left or right 3D flame. Its
+# lower-right quadrant stays opaque for inventory and fallback models.
 FIRE = {
-    "flame": ((255, 161, 49), (249, 120, 35), (4, 1, 0, 222)),
-    "heart": ((255, 242, 182), (255, 213, 126), (4, 1, 0, 254)),
+    "flame": ([(255, 169, 52), (249, 126, 34), (255, 149, 42)], (4, 1, 0, 222)),
+    "heart": ([(255, 242, 182), (255, 213, 126), (255, 232, 161)], (4, 1, 0, 254)),
 }
 
 
 def animation_metadata():
     for phase in range(4):
         rng = Random(137 + phase)
-        frames = [{"index": i % 2, "time": rng.randint(1, 3 if i % 2 else 7)} for i in range(32)]
+        frames = [{"index": rng.choice((1, 2)) if i % 2 else 0,
+                   "time": rng.randint(1, 3) if i % 2 else rng.randint(2, 6)} for i in range(32)]
         for name in FIRE:
             yield name + str(phase or ""), {"animation": {"frames": frames}}
 
 
 def materials():
     for sprite, _ in animation_metadata():
-        bright, dim, spec = FIRE[sprite.rstrip("123")]
-        colour = Image.new("RGB", (16, 32), bright)
-        colour.paste(dim, (0, 16, 16, 32))
+        colours, spec = FIRE[sprite.rstrip("123")]
+        colour = Image.new("RGBA", (16, 16 * len(colours)))
+        for i, rgb in enumerate(colours):
+            y = 16 * i
+            if sprite.startswith("flame"):
+                x0, y0 = 8 * (i % 2), y + 8 * (i // 2)
+                colour.paste((*rgb, 255), (x0, y0, x0+8, y0+8))
+                colour.paste((*rgb, 255), (8, y+8, 16, y+16))
+            else:
+                colour.paste((*rgb, 255), (0, y, 16, y+16))
         yield sprite, {"": colour, "_s": Image.new("RGBA", (16, 16), spec),
                        "_n": Image.new("RGBA", (16, 16), (128, 128, 255, 255))}
     for name, (rgb, spec) in MATERIALS.items():
@@ -100,7 +114,8 @@ def silhouette(style, kind, lit, part):
     def draw(x, y, d, width, height, depth, material=metal):
         suffix = "_lit" if lit and (material == "selenephos" or material + "_lit" in MATERIALS) else ""
         textures[material] = "oikos:block/lights/"+material+suffix
-        faces = {side: {"texture": "#"+material, "uv": [0, 0, 16, 16]}
+        uv = [10, 10, 14, 14] if material == "flame" else [0, 0, 16, 16]
+        faces = {side: {"texture": "#"+material, "uv": uv}
                  for side in ("north", "south", "west", "east", "up", "down")}
         out.append(box(32+x-width/2, y, 64-d-depth/2, width, height, depth, faces))
 

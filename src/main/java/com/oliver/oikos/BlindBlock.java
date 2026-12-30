@@ -22,11 +22,19 @@ import net.minecraft.world.World;
 
 import java.util.Locale;
 
-/** A blind is one column, including any matching extensions placed below the headrail. */
+/** Matching sections in one wall plane move together, with one headrail per column. */
 public final class BlindBlock extends HorizontalFacingBlock {
     public enum Position implements StringIdentifiable {
         CLOSED, TILTED, RAISED;
         public String asString() { return name().toLowerCase(Locale.ROOT); }
+
+        public Position next() {
+            return switch (this) {
+                case CLOSED -> RAISED;
+                case RAISED -> TILTED;
+                case TILTED -> CLOSED;
+            };
+        }
     }
 
     public static final EnumProperty<Position> POSITION = EnumProperty.of("position", Position.class);
@@ -49,7 +57,9 @@ public final class BlindBlock extends HorizontalFacingBlock {
     public final String wood;
 
     BlindBlock(Settings settings, String wood) {
-        super(settings.nonOpaque().dynamicBounds());
+        // Collision, opacity and transparency depend only on the block state.
+        // Minecraft can cache all three. The live outline still checks the rail.
+        super(settings.nonOpaque());
         this.wood = wood;
         setDefaultState(getDefaultState().with(POSITION, Position.CLOSED));
     }
@@ -91,6 +101,11 @@ public final class BlindBlock extends HorizontalFacingBlock {
         return state.get(POSITION) == Position.CLOSED ? CLOSED[state.get(FACING).getHorizontal()] : VoxelShapes.empty();
     }
 
+    @Override public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
+        // Only picking needs the position of the top rail.
+        return state.get(POSITION) == Position.RAISED ? VoxelShapes.empty() : CLOSED[state.get(FACING).getHorizontal()];
+    }
+
     @Override public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
         return state.get(POSITION) == Position.RAISED;
     }
@@ -104,7 +119,7 @@ public final class BlindBlock extends HorizontalFacingBlock {
         var held = player.getStackInHand(hand);
         if (held.isOf(Items.DEBUG_STICK) || held.isOf(asItem()) || player.isSneaking()) return ActionResult.PASS;
         if (!world.isClient && player instanceof net.minecraft.server.network.ServerPlayerEntity server) {
-            return SwitchLights.adjustBlind(server, pos, state.cycle(POSITION).get(POSITION))
+            return SwitchLights.adjustBlind(server, pos, state.get(POSITION).next())
                     ? ActionResult.CONSUME : ActionResult.FAIL;
         }
         return ActionResult.SUCCESS;

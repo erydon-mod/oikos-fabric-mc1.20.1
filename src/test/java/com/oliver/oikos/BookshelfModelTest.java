@@ -73,7 +73,7 @@ class BookshelfModelTest {
 
     private static Stream<Arguments> shelves() {
         return Stream.of(Binding.values()).flatMap(binding ->
-                Stream.of("walnut", "oak").map(wood -> Arguments.of(wood, binding)));
+                Stream.of("walnut", "oak", "ebony").map(wood -> Arguments.of(wood, binding)));
     }
 
     @Test
@@ -89,6 +89,22 @@ class BookshelfModelTest {
                 assertEquals(new Identifier("oikos", "block/" + wood + "/0"),
                         item.resolveSprite("particle").getTextureId());
             }
+        }
+    }
+
+    @Test
+    void modernDoorIconsHaveALevelBronzeLeverInEveryWood() {
+        var bronze = new Identifier("oikos", "block/cabinet/brass");
+        for (String wood : Oikos.WOODS) {
+            var icon = load(new Identifier("oikos", "item/" + wood + "_modern_panel_door"));
+            assertEquals(Set.of(bronze, new Identifier("oikos", "block/" + wood + "/0")),
+                    bake(icon, ModelRotation.X0_Y0));
+            var grip = icon.getElements().stream()
+                    .filter(e -> e.to.x - e.from.x > 2 && e.to.y - e.from.y < 1 && e.to.z < 7)
+                    .filter(e -> bronze.equals(icon.resolveSprite(e.faces.get(Direction.NORTH).textureId).getTextureId()))
+                    .findFirst().orElseThrow();
+            assertNull(grip.rotation, wood);
+            assertEquals(53 / 128f, (grip.from.y + grip.to.y) / 32, "Spindle height on a two-block door");
         }
     }
 
@@ -289,6 +305,7 @@ class BookshelfModelTest {
                     var directories = new HashMap<>(Map.of("walnut", 36, "oak", 36, "leather", 12, "alum_tawed", 24,
                             "oak_herringbone", 36, "walnut_herringbone", 36, "basketweave", 36,
                             "oak_floorboards", 36, "walnut_floorboards", 36));
+                    for (String name : List.of("ebony", "ebony_floorboards", "ebony_herringbone")) directories.put(name, 36);
                     for (String wood : Oikos.WOODS) {
                         for (String style : List.of("georgian", "gothic", "modern")) {
                             directories.put("inlay/" + wood + "_" + style, 47);
@@ -303,7 +320,7 @@ class BookshelfModelTest {
                         }
                         assertFalse(filter.test(new Identifier("oikos", "block/" + dir + "/trim_s")));
                     });
-                    for (String path : List.of("cabinet/palette", "cabinet/brass", "door_pull", "chair/gilt")) {
+                    for (String path : List.of("cabinet/palette", "cabinet/brass", "door_pull", "chair/gilt", "wine/palette", "wine/glass")) {
                         var id = new Identifier("oikos", "block/" + path);
                         assertFalse(filter.test(id));
                         assertTrue(filter.test(id.withSuffixedPath("_s")));
@@ -329,7 +346,7 @@ class BookshelfModelTest {
     @Test
     void bothRepeatMapsHaveUniqueTilesAndPolishedWoodSpeculars() {
         var pixels = new HashSet<IntBuffer>();
-        for (var wood : List.of("walnut", "oak")) {
+        for (var wood : List.of("walnut", "oak", "ebony")) {
             for (int tile = 0; tile < 36; tile++) {
                 var id = new Identifier("oikos", "block/" + wood + "/" + tile);
                 try (var image = image(id)) {
@@ -347,7 +364,7 @@ class BookshelfModelTest {
     void parquetSheetsSupplyDistinctColourTilesAndMatchingLabPbrMaps() {
         var pixels = new HashSet<IntBuffer>();
         for (var pattern : List.of("oak_herringbone", "walnut_herringbone", "basketweave",
-                "oak_floorboards", "walnut_floorboards")) {
+                "oak_floorboards", "walnut_floorboards", "ebony_herringbone", "ebony_floorboards")) {
             for (int tile = 0; tile < 36; tile++) {
                 var id = new Identifier("oikos", "block/" + pattern + "/" + tile);
                 try (var image = image(id)) {

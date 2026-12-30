@@ -1,5 +1,6 @@
 package com.oliver.oikos;
 
+import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.client.item.TooltipContext;
 import net.minecraft.entity.player.PlayerEntity;
@@ -7,6 +8,8 @@ import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.ItemUsageContext;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.Formatting;
@@ -36,15 +39,15 @@ public final class SwitchItem extends BlockItem {
     public ActionResult useOnBlock(ItemUsageContext context) {
         var player = context.getPlayer();
         var pos = context.getBlockPos();
-        // Minecraft bypasses block use when sneaking with an item in hand.
-        if (player != null && player.isSneaking() && context.getWorld().getBlockState(pos).getBlock() instanceof SwitchBlock) {
-            if (player instanceof ServerPlayerEntity server) SwitchNetwork.open(server, SwitchNetwork.PLACED, pos);
-            return ActionResult.success(context.getWorld().isClient);
-        }
+        var state = context.getWorld().getBlockState(pos);
         var stack = context.getStack();
         if (stack.getCount() != 1 || stack.getSubNbt(BLOCK_STATE_TAG_KEY) != null) return ActionResult.FAIL;
         var data = SwitchData.read(stack);
         if (data != null) {
+            // Sneaking with a configured switch bypasses Block.onUse.
+            if (player != null && player.isSneaking() && state.getBlock() instanceof SwitchBlock) {
+                return addToPlate(context, player, state, data);
+            }
             var target = new net.minecraft.item.ItemPlacementContext(context).getBlockPos();
             if (!data.dimension().equals(context.getWorld().getRegistryKey().getValue())
                     || !SwitchNetwork.near(target, data.lights())) {
@@ -55,6 +58,29 @@ public final class SwitchItem extends BlockItem {
             return super.useOnBlock(context);
         }
         return player == null ? ActionResult.PASS : use(context.getWorld(), player, context.getHand()).getResult();
+    }
+
+    private ActionResult addToPlate(ItemUsageContext context, PlayerEntity player, BlockState state, SwitchData data) {
+        var world = context.getWorld();
+        var pos = context.getBlockPos();
+        if (player.isSpectator() || !player.canModifyBlocks() || !world.canPlayerModifyAt(player, pos))
+            return ActionResult.FAIL;
+        int key = state.get(SwitchBlock.COUNT);
+        String reason = !state.isOf(getBlock()) ? "match_style" : key == SwitchLayout.MAX ? "plate_full"
+                : !data.dimension().equals(world.getRegistryKey().getValue()) || !SwitchNetwork.near(pos, data.lights())
+                ? "mount_distance" : null;
+        if (reason != null) {
+            if (world.isClient) player.sendMessage(Text.translatable("oikos.switch." + reason), true);
+            return ActionResult.FAIL;
+        }
+        if (world.isClient) return ActionResult.SUCCESS;
+        if (!(world.getBlockEntity(pos) instanceof SwitchBlockEntity plate)) return ActionResult.FAIL;
+        var next = state.with(SwitchBlock.COUNT, key + 1);
+        if (!world.setBlockState(pos, next, Block.NOTIFY_LISTENERS)) return ActionResult.FAIL;
+        plate.setData(key, data);
+        if (!player.isCreative()) context.getStack().decrement(1);
+        world.playSound(null, pos, SoundEvents.BLOCK_METAL_PLACE, SoundCategory.BLOCKS, .65f, 1.1f);
+        return ActionResult.CONSUME;
     }
 
     // Copy only the validated switch data. Ignore any attached generic BlockEntityTag.
@@ -77,6 +103,7 @@ public final class SwitchItem extends BlockItem {
             lines.add(getName().copy().formatted(Formatting.GRAY));
             lines.add(Text.translatable("oikos.switch.linked", data.lights().size()).formatted(Formatting.GOLD));
             lines.add(Text.translatable("oikos.switch.edit").formatted(Formatting.GRAY));
+            lines.add(Text.translatable("oikos.switch.combine").formatted(Formatting.GRAY));
         }
     }
 }

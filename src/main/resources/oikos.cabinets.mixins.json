@@ -4,6 +4,6 @@
   "package": "com.oliver.oikos.mixin.cabinet",
   "compatibilityLevel": "JAVA_17",
   "plugin": "com.oliver.oikos.OikosMixinPlugin",
-  "mixins": ["DebugStickItemMixin"],
+  "mixins": ["DebugStickItemMixin", "ServerWorldDoorMixin", "PanellingItemMixin", "SpiralStairCollisionIteratorMixin"],
   "injectors": {"defaultRequire": 1}
 }

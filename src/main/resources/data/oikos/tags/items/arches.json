@@ -1,6 +1,9 @@
 {
   "replace": false,
   "values": [
+    "oikos:ebony_georgian_arch",
+    "oikos:ebony_gothic_arch",
+    "oikos:ebony_modern_arch",
     "oikos:oak_georgian_arch",
     "oikos:oak_gothic_arch",
     "oikos:oak_modern_arch",

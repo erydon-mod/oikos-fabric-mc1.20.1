@@ -19,7 +19,7 @@ final class FamilyCompatibility {
             loader.getModContainer(id).ifPresent(mod -> {
                 int actual = generation(mod.getMetadata());
                 if (actual != expected) {
-                    throw new IllegalStateException("ERYDON Melia requires compat" + expected
+                    throw new IllegalStateException("ERYDON Oikos requires compat" + expected
                             + " but " + mod.getMetadata().getName() + " uses compat" + actual + ".");
                 }
             });
@@ -35,6 +35,6 @@ final class FamilyCompatibility {
                 return generation;
             }
         }
-        throw new IllegalStateException(metadata.getName() + " needs a valid " + KEY + " for ERYDON Melia.");
+        throw new IllegalStateException(metadata.getName() + " needs a valid " + KEY + " for ERYDON Oikos.");
     }
 }

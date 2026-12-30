@@ -29,7 +29,7 @@ public final class SwitchNetwork {
         Reply(Result result) { this(result, SwitchSlots.AUTO); }
     }
 
-    private record Source(int slot, @Nullable BlockPos placed, int style, @Nullable SwitchData data) {}
+    private record Source(int slot, @Nullable BlockPos placed, int key, int style, @Nullable SwitchData data) {}
     private record Session(int id, Source source, Identifier dimension, BlockPos origin,
                            Set<BlockPos> allowed, int openedAt, int testedAt, SwitchSlots slots) {
         Session tested(int age) {
@@ -87,26 +87,31 @@ public final class SwitchNetwork {
                 && pos.isWithinDistance(player.getPos(), 7) && world.canPlayerModifyAt(player, pos);
     }
 
-    private static @Nullable Source source(ServerPlayerEntity player, int slot, @Nullable BlockPos placed) {
+    private static @Nullable Source source(ServerPlayerEntity player, int slot, @Nullable BlockPos placed, int key) {
         if (!player.isAlive() || player.isSpectator() || !player.canModifyBlocks()
                 || player.currentScreenHandler != player.playerScreenHandler) return null;
-        if (slot == CREATE) return player.isCreative() ? new Source(slot, null, 0, null) : null;
+        if (slot == CREATE) return player.isCreative() ? new Source(slot, null, 0, 0, null) : null;
         if (slot == PLACED && placed != null && canUse(player, placed)
                 && player.getServerWorld().getBlockEntity(placed) instanceof SwitchBlockEntity entity) {
             int index = Oikos.SWITCHES.indexOf(entity.getCachedState().getBlock());
-            return index < 0 ? null : new Source(slot, placed.toImmutable(), index, entity.data());
+            if (index < 0 || key < 0 || key >= entity.getCachedState().get(SwitchBlock.COUNT)) return null;
+            return new Source(slot, placed.toImmutable(), key, index, entity.data(key));
         }
         if (!SwitchRack.vanillaSlot(slot) && SwitchRack.rackIndex(slot) < 0) return null;
         var stack = SwitchRack.stack(player, slot);
         if (stack.getCount() != 1 || !(stack.getItem() instanceof SwitchItem item)) return null;
-        return new Source(slot, null, Oikos.SWITCHES.indexOf(item.getBlock()), SwitchData.read(stack));
+        return new Source(slot, null, 0, Oikos.SWITCHES.indexOf(item.getBlock()), SwitchData.read(stack));
     }
 
     public static void open(ServerPlayerEntity player, int slot, @Nullable BlockPos placed) {
+        open(player, slot, placed, 0);
+    }
+
+    static void open(ServerPlayerEntity player, int slot, @Nullable BlockPos placed, int key) {
         var world = player.getServerWorld();
         var previous = sessions.get(player);
         if (previous != null && previous.openedAt == player.age) return;
-        var source = source(player, slot, placed);
+        var source = source(player, slot, placed, key);
         if (source == null || !ServerPlayNetworking.canSend(player, OPEN)) return;
         var origin = player.getBlockPos();
         var dim = world.getRegistryKey().getValue();
@@ -114,13 +119,21 @@ public final class SwitchNetwork {
             player.sendMessage(Text.translatable("oikos.switch.dimension"), true);
             return;
         }
-        var lights = SwitchSurvey.discover(world, SwitchSurvey.room(world, origin));
+        var lights = SwitchSurvey.discover(world, origin);
+        var linked = new java.util.HashSet<BlockPos>();
         // Keep previously linked lamps even if the editor has moved or the door was closed.
         if (source.data != null) for (var pos : source.data.lights()) {
-            var resolved = SwitchLights.anchor(world, pos);
-            if (resolved != null && lights.containsKey(resolved)) continue;
-            var body = SwitchLights.body(world, pos);
-            lights.put(pos, body == null ? pos : body);
+            if (lights.containsKey(pos)) {
+                linked.add(pos);
+                continue;
+            }
+            var fixture = SwitchLights.resolve(world, pos);
+            if (fixture != null && lights.containsKey(fixture.anchor())) {
+                linked.add(fixture.anchor());
+            } else {
+                lights.put(pos, fixture == null ? pos : fixture.bottom());
+                linked.add(pos);
+            }
         }
         var session = new Session(++sequence, source, dim, origin, Set.copyOf(lights.keySet()), player.age, -1, new SwitchSlots());
         sessions.put(player, session);
@@ -131,15 +144,10 @@ public final class SwitchNetwork {
         buf.writeByte(source.style);
         buf.writeString(source.data == null ? "" : source.data.name(), SwitchData.MAX_NAME);
         buf.writeVarInt(lights.size());
-        var linked = new java.util.HashSet<BlockPos>();
-        if (source.data != null) for (var pos : source.data.lights()) {
-            var resolved = SwitchLights.anchor(world, pos);
-            linked.add(resolved != null && lights.containsKey(resolved) ? resolved : pos);
-        }
-        lights.forEach((key, body) -> {
-            buf.writeBlockPos(key);
+        lights.forEach((anchor, body) -> {
+            buf.writeBlockPos(anchor);
             buf.writeBlockPos(body);
-            buf.writeBoolean(linked.contains(key));
+            buf.writeBoolean(linked.contains(anchor));
         });
         ServerPlayNetworking.send(player, OPEN, buf);
     }
@@ -152,7 +160,7 @@ public final class SwitchNetwork {
         if (player.age - session.openedAt > 20 * 60 * 10
                 || !world.getRegistryKey().getValue().equals(session.dimension)
                 || !session.origin.isWithinDistance(player.getPos(), 8)
-                || !src.equals(source(player, src.slot, src.placed))
+                || !src.equals(source(player, src.slot, src.placed, src.key))
                 || !session.allowed.containsAll(targets) || !near(mount, targets)) return new Reply(Result.INVALID);
         if (requested != SwitchSlots.AUTO && (!save || src.slot != CREATE)) return new Reply(Result.INVALID);
         if (!save) return new Reply(SwitchLights.toggle(player, targets) ? Result.TESTED : Result.UNAVAILABLE);
@@ -166,7 +174,7 @@ public final class SwitchNetwork {
         int dest = src.slot;
         if (src.slot == PLACED) {
             if (style != src.style || !(world.getBlockEntity(mount) instanceof SwitchBlockEntity be)) return new Reply(Result.INVALID);
-            be.setData(data);
+            be.setData(src.key, data);
         } else {
             if (src.slot == CREATE) {
                 dest = session.slots.destination(requested, preview, SwitchRack.extraSlots(player),
@@ -197,9 +205,10 @@ public final class SwitchNetwork {
         return targets.stream().allMatch(pos -> inReach(origin, pos));
     }
 
-    public static boolean toggle(ServerPlayerEntity player, BlockPos pos) {
+    static boolean toggle(ServerPlayerEntity player, BlockPos pos, int key) {
         if (!canUse(player, pos) || !(player.getServerWorld().getBlockEntity(pos) instanceof SwitchBlockEntity be)) return false;
-        var data = be.data();
+        if (key < 0 || key >= be.getCachedState().get(SwitchBlock.COUNT)) return false;
+        var data = be.data(key);
         if (data != null && player.getServerWorld().getRegistryKey().getValue().equals(data.dimension())
                 && near(pos, data.lights()) && SwitchLights.toggle(player, data.lights())) return true;
         player.sendMessage(Text.translatable("oikos.switch.unavailable"), true);

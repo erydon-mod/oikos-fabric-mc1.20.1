@@ -6,6 +6,11 @@ mod. Copyright © 2026 Oliver. See [LICENSE](LICENSE). The earlier MIT grant
 for the original grid and projection code in `ErydonCtmService` and
 `SpiralStairCtmGeometry` is preserved in [LICENSES/ERYDON-MIT.txt](LICENSES/ERYDON-MIT.txt).
 
+The timber spiral stairs, French Georgian and Gothic windows, placement
+and collision logic, and black lead texture are adapted from Oliver’s
+ERYDON designs. The window frames use continuous meshes generated from
+the original openings and mouldings.
+
 The Gradle 8.7 wrapper (`gradlew`, `gradlew.bat` and `gradle/wrapper/`) is
 from the [Gradle project](https://github.com/gradle/gradle/tree/v8.7.0).
 The Apache 2.0 licence and bundled notices are in

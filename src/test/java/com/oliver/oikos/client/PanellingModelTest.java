@@ -1,5 +1,6 @@
 package com.oliver.oikos.client;
 
+import com.google.gson.Gson;
 import com.oliver.oikos.Oikos;
 import com.oliver.oikos.PanellingBlock;
 import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
@@ -14,13 +15,18 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.world.BlockRenderView;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import static com.oliver.oikos.client.BookshelfPreviewTest.timberOffset;
 import static com.oliver.oikos.PanellingBlock.*;
 import static com.oliver.oikos.PanellingBlock.Part.*;
 import static com.oliver.oikos.client.BookshelfDoorPreviewTest.render;
@@ -37,7 +43,7 @@ class PanellingModelTest {
                 null, texture -> {
                     String path = texture.getTextureId().getPath();
                     int tile = Integer.parseInt(path.substring(path.lastIndexOf('/') + 1));
-                    return sprites[(path.startsWith("block/oak/") ? 36 : 0) + tile];
+                    return sprites[timberOffset(path.split("/")[1]) + tile];
                 }));
     }
 
@@ -48,6 +54,135 @@ class PanellingModelTest {
     }
 
     @Test
+    void everyFaceCombinationFitsTheSlabsAndKeepsWorldProjectedGrain() {
+        withAtlas(sprites -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (int mask = 1; mask <= 63; mask++) for (int depth = 1; depth <= 8; depth++) {
+                var block = Oikos.PANELLING.get((mask + depth) % Oikos.PANELLING.size());
+                var state = withFaces(block.getDefaultState().with(LAYERS, depth), mask);
+                float t = depth / 8f;
+                var model = panel(models, state, sprites);
+                var mesh = render(Map.of(POS, state), POS, model);
+                int[] faces = new int[6];
+                mesh.forEach(q -> {
+                    assertEquals(1, q.faceNormal().length(), .015);
+                    var face = q.lightFace();
+                    faces[face.ordinal()]++;
+                    int tile = Synapheia.repeatTileIndex(POS.getX(), POS.getY(), POS.getZ(), face);
+                    int slot = tile + timberOffset(q.tag() == FurnitureMeshes.INLAY
+                            ? Oikos.inlayWood(block.wood()) : block.wood());
+                    for (int i = 0; i < 4; i++) {
+                        float x = q.x(i), y = q.y(i), z = q.z(i);
+                        assertTrue(x >= 0 && x <= 1 && y >= 0 && y <= 1 && z >= 0 && z <= 1);
+                        assertTrue(x <= t && covers(state, Direction.WEST) || x >= 1-t && covers(state, Direction.EAST)
+                                || y <= t && covers(state, Direction.DOWN) || y >= 1-t && covers(state, Direction.UP)
+                                || z <= t && covers(state, Direction.NORTH) || z >= 1-t && covers(state, Direction.SOUTH));
+                        assertEquals(slot + Synapheia.u(face, x, z), q.u(i) * SLOTS, .003);
+                        assertEquals(Synapheia.v(face, y, z), q.v(i), .003);
+                    }
+                });
+                for (var side : Direction.values()) {
+                    if (covers(state, side)) assertTrue(faces[side.ordinal()] > 4, state::toString);
+                }
+                if (depth == 1) assertEquals(count(mesh), model.getQuads(state, null, null).size());
+            }
+        });
+    }
+
+    @Test
+    void opposingHalvesAndSealedCellsOnlyDrawOutsideCarvings() {
+        withAtlas(sprites -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var gothic = Oikos.PANELLING.stream().filter(p -> p.style().equals("gothic"))
+                    .findFirst().orElseThrow().getDefaultState().with(INLAY, true);
+            int one = veneers(models, sprites, gothic) / 2;
+            assertTrue(one > 0);
+            for (var face : List.of(Direction.DOWN, Direction.NORTH, Direction.EAST)) {
+                var pair = withFaces(gothic, bit(face) | bit(face.getOpposite()));
+                assertEquals(4 * one, veneers(models, sprites, pair.with(LAYERS, 3)));
+                assertEquals(2 * one, veneers(models, sprites, pair.with(LAYERS, 4)));
+                assertEquals(2 * one, veneers(models, sprites, pair.with(LAYERS, 8)));
+            }
+            assertEquals(6 * one, veneers(models, sprites, withFaces(gothic, 63)));
+        });
+    }
+
+    private static int veneers(OikosClient.Models models, Sprite[] sprites, BlockState state) {
+        int[] count = {0};
+        render(Map.of(POS, state), POS, panel(models, state, sprites)).forEach(q -> {
+            if (q.tag() == FurnitureMeshes.INLAY) count[0]++;
+        });
+        return count[0];
+    }
+
+    // The proof uses these actual Indigo vertices, texture tiles and projected UVs.
+    @Test
+    void cornersShareStilesWithExistingWallsOnBothReturns() throws IOException {
+        var scenes = new LinkedHashMap<String, List<float[]>>();
+        withAtlas(sprites -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (var entry : List.of("oak/gothic", "walnut/georgian", "ebony/modern")) {
+                var block = Oikos.PANELLING.stream().filter(p -> entry.equals(p.wood() + "/" + p.style()))
+                        .findFirst().orElseThrow();
+                var state = block.getDefaultState();
+                var corner = withFaces(state, bit(Direction.SOUTH) | bit(Direction.WEST));
+                var run = new LinkedHashMap<BlockPos, BlockState>();
+                for (int i = 0; i < 2; i++) {
+                    var single = withPart(state, i == 0 ? BOTTOM : TOP);
+                    run.put(POS.up(i), corner);
+                    run.put(POS.up(i).north(), single.with(FACING, Direction.EAST));
+                    run.put(POS.up(i).east(), single.with(FACING, Direction.NORTH));
+                }
+                var drawing = new ArrayList<float[]>();
+                run.forEach((pos, piece) -> {
+                    var model = panel(models, piece, sprites);
+                    var mesh = render(run, pos, model);
+                    if (piece == corner) {
+                        var returns = new HashSet<Direction>();
+                        float seam = pos.equals(POS) ? 1 : 0;
+                        mesh.forEach(q -> {
+                            boolean east = true, north = true, across = true;
+                            for (int i = 0; i < 4; i++) {
+                                east &= q.x(i) == .125f && q.z(i) >= .875f;
+                                north &= q.z(i) == .875f && q.x(i) <= .125f;
+                                across &= q.y(i) == seam;
+                            }
+                            assertFalse(across, "An end cap cuts through the tall panel");
+                            if (east || north) returns.add(q.lightFace());
+                        });
+                        assertEquals(Set.of(Direction.EAST, Direction.NORTH), returns, "Both inner returns face into the room");
+                        for (var dir : List.of(Direction.NORTH, Direction.EAST)) {
+                            var broken = new LinkedHashMap<>(run);
+                            broken.remove(pos.offset(dir));
+                            assertTrue(count(mesh) < count(render(broken, pos, model)), dir::toString);
+                        }
+                    }
+                    var delta = pos.subtract(POS);
+                    mesh.forEach(q -> {
+                        int tile = Synapheia.repeatTileIndex(pos.getX(), pos.getY(), pos.getZ(), q.lightFace());
+                        boolean inlay = q.tag() == FurnitureMeshes.INLAY;
+                        int slot = timberOffset(inlay ? Oikos.inlayWood(block.wood()) : block.wood()) + tile;
+                        float[] row = new float[22];
+                        row[0] = inlay ? 1 : 0;
+                        row[1] = tile;
+                        for (int i = 0; i < 4; i++) {
+                            int j = 2 + 5*i;
+                            row[j] = delta.getX() + q.x(i);
+                            row[j+1] = delta.getY() + q.y(i);
+                            row[j+2] = delta.getZ() + q.z(i);
+                            row[j+3] = (q.u(i) * SLOTS - slot) * 16;
+                            row[j+4] = q.v(i) * 16;
+                        }
+                        drawing.add(row);
+                    });
+                });
+                scenes.put(entry, drawing);
+            }
+        });
+        Files.writeString(Path.of("panelling-corners.json"), new Gson().toJson(scenes));
+    }
+
+    @Test
     void everyDepthFitsItsOutlineAndUsesTheSameWorldGrainTile() {
         withAtlas(sprites -> {
             var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
@@ -55,12 +190,13 @@ class PanellingModelTest {
             Set<PanellingModel> unique = new HashSet<>();
             for (var block : Oikos.PANELLING) {
                 for (var state : block.getStateManager().getStates()) {
+                    if (!singleWall(state) || state.get(WATERLOGGED)) continue;
                     var panel = panel(models, state, sprites);
                     assertTrue(SodiumTerrain.furniture(panel));
                     unique.add(panel);
                     shapes.add(panel.body);
                     var mesh = render(Map.of(POS, state), POS, panel);
-                    var bounds = state.getOutlineShape(null, POS).getBoundingBox();
+                    var bounds = state.getCollisionShape(null, POS).getBoundingBox();
                     int[] inlays = {0, 0};
                     float[] min = {1}, max = {0};
                     var front = state.get(FACING);
@@ -70,7 +206,7 @@ class PanellingModelTest {
                         boolean veneer = q.tag() == FurnitureMeshes.INLAY;
                         if (veneer) inlays[q.lightFace() == front ? 0 : 1]++;
                         int tile = Synapheia.repeatTileIndex(POS.getX(), POS.getY(), POS.getZ(), q.lightFace());
-                        int slot = tile + ((block.wood().equals("oak") ^ veneer) ? 36 : 0);
+                        int slot = tile + timberOffset(veneer ? Oikos.inlayWood(block.wood()) : block.wood());
                         for (int v = 0; v < 4; v++) {
                             float x = q.x(v), y = q.y(v), z = q.z(v);
                             assertTrue(x >= bounds.minX && x <= bounds.maxX && z >= bounds.minZ && z <= bounds.maxZ);
@@ -90,7 +226,7 @@ class PanellingModelTest {
                     });
                     float start = 1 - state.get(LAYERS) / 8f;
                     assertEquals(1f - max[0], min[0] - start, .00001f);
-                    var part = state.get(PART);
+                    var part = storedPart(state);
                     if (part == SINGLE || part == TOP || part == CROWN) {
                         assertEquals(start, min[0]);
                         assertEquals(1f, max[0]);
@@ -101,7 +237,7 @@ class PanellingModelTest {
                 }
             }
             assertEquals(3 * 4 * Part.values().length, shapes.size());
-            assertEquals(2 * shapes.size(), unique.size());
+            assertEquals(Oikos.WOODS.size() * shapes.size(), unique.size());
         });
     }
 
@@ -113,7 +249,7 @@ class PanellingModelTest {
                 var trim = Oikos.CORNICES.stream().filter(c -> c.wood().equals(block.wood())
                         && c.style().equals(block.style())).findFirst().orElseThrow().getDefaultState();
                 for (var part : List.of(SINGLE, TOP, CROWN)) for (var face : Direction.Type.HORIZONTAL) {
-                    var state = block.getDefaultState().with(PART, part).with(FACING, face).with(LAYERS, 8);
+                    var state = withPart(block.getDefaultState(), part).with(FACING, face).with(LAYERS, 8);
                     var panel = panel(models, state, sprites);
                     var plain = render(Map.of(POS,state), POS, panel);
                     var mount = POS.offset(face);
@@ -222,7 +358,7 @@ class PanellingModelTest {
                 }
                 for (var part : List.of(SINGLE, TOP, CROWN)) {
                     for (int n = 1; n <= 8; n++) {
-                        var state = block.getDefaultState().with(PART, part).with(FACING, north).with(LAYERS, n);
+                        var state = withPart(block.getDefaultState(), part).with(FACING, north).with(LAYERS, n);
                         var mesh = render(Map.of(POS, state), POS, panel(models, state, sprites));
                         assertEquals(trim, cornice(mesh, north, 1 - n / 8f, georgian), state::toString);
                         assertEquals(trim, cornice(mesh, Direction.SOUTH, 1, georgian), state::toString);
@@ -262,7 +398,7 @@ class PanellingModelTest {
                 var doors = new HashSet<InlayPoint>();
                 for (int i = 0; i < parts.size(); i++) {
                     var part = parts.get(i);
-                    var state = gothic.with(PART, part);
+                    var state = withPart(gothic, part);
                     var pos = POS.up(i);
                     frontInlay(wall, render(Map.of(pos, state), pos, panel(models, state, sprites)), i);
                     for (var leaf : List.of("left", "right")) {
@@ -376,8 +512,8 @@ class PanellingModelTest {
             for (var block : Oikos.PANELLING) {
                 for (int n = 1; n <= 8; n++) {
                     var state = block.getDefaultState().with(FACING, Direction.NORTH).with(LAYERS, n);
-                    var lower = state.with(PART, DADO);
-                    var upper = state.with(PART, MIDDLE);
+                    var lower = withPart(state, DADO);
+                    var upper = withPart(state, MIDDLE);
                     var wall = Map.of(POS, lower, POS.up(), upper);
                     var lip = rail(render(wall, POS, panel(models, lower, sprites)), 1);
                     assertEquals(4, lip.size());
@@ -407,7 +543,7 @@ class PanellingModelTest {
                         var reversed = state.with(FACING, front.getOpposite());
                         assertEquals(layers == 8 ? joined : alone,
                                 count(render(Map.of(POS, state, left, reversed, right, reversed), POS, panel)));
-                        for (var mismatch : List.of(state.with(FACING, front.rotateYClockwise()), state.with(PART, TOP),
+                        for (var mismatch : List.of(state.with(FACING, front.rotateYClockwise()), withPart(state, TOP),
                                 state.with(LAYERS, 2),
                                 Oikos.PANELLING.stream().filter(p -> p != block).findFirst().orElseThrow()
                                         .getDefaultState().with(FACING, front))) {
@@ -424,7 +560,7 @@ class PanellingModelTest {
                         assertTrue(panel.getQuads(state, front, null).isEmpty());
                         assertEquals(alone, panel.getQuads(state, null, null).size());
                         int tile = Synapheia.repeatTileIndex(-17, 63, 15, front);
-                        Sprite grain = sprites[(block.wood().equals("oak") ? 36 : 0) + tile];
+                        Sprite grain = sprites[timberOffset(block.wood()) + tile];
                         assertTrue(quads.stream().anyMatch(q -> q.getFace() == front && q.getSprite() == grain));
                     }
                 }

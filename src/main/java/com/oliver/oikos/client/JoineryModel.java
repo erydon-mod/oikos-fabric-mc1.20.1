@@ -25,7 +25,7 @@ final class JoineryModel extends ForwardingBakedModel {
     private final FurnitureMeshes library;
     private final BlockState state;
     private final Sprite[] boards, inlay;
-    private final Mesh[] parts;
+    private final Mesh[][] parts;
     private final List<BakedQuad> icon;
 
     JoineryModel(BakedModel fallback, FurnitureMeshes library, BlockState state, boolean item,
@@ -36,14 +36,20 @@ final class JoineryModel extends ForwardingBakedModel {
         this.inlay = inlay;
         this.state = state;
         int front = (item ? Direction.NORTH : state.get(HorizontalFacingBlock.FACING)).getHorizontal();
-        if (state.getBlock() instanceof JoineryBlock frame) {
-            parts = new Mesh[16];
-            for (int i = 0; i < parts.length; i++)
-                parts[i] = library.group(frame.style + "_" + frame.form + "/" + i)[front];
+        if (item && state.getBlock() instanceof JoineryBlock frame) {
+            parts = new Mesh[][]{{library.group(frame.style+"_"+frame.form+"/icon")[front]}};
+        } else if (state.getBlock() instanceof JoineryBlock frame) {
+            int fixed = frame.index(state);
+            parts = new Mesh[fixed < 0 ? frame.sections() : 1][];
+            for (int i = 0; i < parts.length; i++) {
+                String[] names = frame.meshes(fixed < 0 ? i : fixed);
+                parts[i] = new Mesh[names.length];
+                for (int j = 0; j < names.length; j++) parts[i][j] = library.group(names[j])[front];
+            }
         } else {
             String position = item ? "tilted" : state.get(BlindBlock.POSITION).asString();
-            parts = new Mesh[]{library.group("blind/" + position + "1")[front],
-                    library.group("blind/" + position + "0")[front]};
+            parts = new Mesh[][]{{library.group("blind/" + position + "1")[front]},
+                    {library.group("blind/" + position + "0")[front]}};
         }
         icon = item ? List.copyOf(bake(null)) : null;
     }
@@ -69,12 +75,15 @@ final class JoineryModel extends ForwardingBakedModel {
     }
 
     private void emit(BlockRenderView world, BlockPos pos, QuadEmitter out, SodiumTerrain.Quads result) {
-        int mask = parts.length == 2 ? BlindBlock.head(world, pos, state) ? 0 : 1
-                : JoineryBlock.mask(world, pos, state);
-        parts[mask].forEach(q -> {
+        int index = parts.length == 1 ? 0 : state.getBlock() instanceof JoineryBlock frame
+                ? frame.index(state,world,pos) : BlindBlock.head(world, pos, state) ? 0 : 1;
+        for (Mesh part : parts[index]) part.forEach(q -> {
             out.copyFrom(q);
-            int tile = pos == null ? 0 : Synapheia.repeatTileIndex(pos.getX(), pos.getY(), pos.getZ(), q.lightFace());
-            var sprite = (q.tag() == FurnitureMeshes.INLAY ? inlay : boards)[tile];
+            int tag = q.tag();
+            int tile = pos == null ? 0 : Synapheia.repeatTileIndex(pos.getX() + (byte)(tag >> 8),
+                    pos.getY() + (byte)(tag >> 16), pos.getZ() + (byte)(tag >> 24), q.lightFace());
+            var sprite = ((tag & 255) == FurnitureMeshes.INLAY ? inlay : boards)[tile];
+            out.tag(0);
             out.spriteBake(sprite, 0);
             if (result == null) out.emit();
             else result.add(out, sprite);

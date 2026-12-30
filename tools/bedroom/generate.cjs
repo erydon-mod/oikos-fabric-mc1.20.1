@@ -69,7 +69,7 @@ function build(style,part,width,height,depth,icon=false) {
     assert(Number.isInteger(kind), name);
     const face=points.map(([x,y,z])=>[x+32*width,y,(mirror?62:32*depth)-z]);
     if(icon)emit(group(prefix+'icon'),kind,face.map(([x,y,z])=>[
-      32+(x-32*width)*scale,32+(y-(part==='bed'?76:part==='vanity'?27:part==='mirror'?32:20))*scale,
+      32+(x-32*width)*scale,32+(y-(part==='bed'?76:part==='bedside'?20:32))*scale,
       32+(z-(mirror?62:32*depth))*scale]));
     // Clip only spanning polygons, preserving non-planar cloth triangles.
     const range=size.map((n,i)=>{

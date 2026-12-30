@@ -5,7 +5,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from materials import WOODS, rgb, veneer
+from materials import WOODS, ebony_finish, rgb, veneer
 
 OUT = Path(__file__).resolve().parents[2] / "src/main/resources/assets/oikos/textures/block/inlay"
 
@@ -127,7 +127,7 @@ def pattern(parts, mask):
 
 def timber(wood):
     """Make a one-block repeat from Oikos veneer for the narrow border only."""
-    stock = veneer(wood)
+    stock = veneer(wood, stock=True)
     # Pick a representative length of each timber with fairly even figure
     # at the mitres. Blend the continuation into the start over eight texels.
     u, v = (80, 224) if wood == "oak" else (128, 208)
@@ -139,6 +139,8 @@ def timber(wood):
     # Use each timber's own grain variation, never the colour difference
     # at a contrasting joint, to determine its fine surface relief.
     height = .11*(strip[:, :, 0] - grain[:, :, 0].mean())
+    if wood == "ebony":
+        strip[:, :, :3] = ebony_finish(strip[:, :, :3])
     return np.dstack((strip, height)).repeat(2, axis=0).repeat(2, axis=1)
 
 

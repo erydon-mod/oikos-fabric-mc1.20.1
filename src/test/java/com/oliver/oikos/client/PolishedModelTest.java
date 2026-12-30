@@ -26,10 +26,11 @@ class PolishedModelTest {
     void everyPlacedShapeHasConsistentWindingAndBothRenderersProjectTheSameGrain() {
         withAtlas(atlas -> {
             var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
-            assertEquals(14, Oikos.POLISHED.size());
-            assertEquals(15, Oikos.PARQUET.size());
+            assertEquals(21, Oikos.POLISHED.size());
+            assertEquals(21, Oikos.PARQUET.size());
             var finishes = Map.of("oak", 0, "walnut", 36, "oak_herringbone", 72, "walnut_herringbone", 108,
-                    "basketweave", 144, "oak_floorboards", 180, "walnut_floorboards", 216);
+                    "basketweave", 144, "oak_floorboards", 180, "walnut_floorboards", 216,
+                    "ebony", 252, "ebony_herringbone", 288, "ebony_floorboards", 324);
             var blocks = new java.util.LinkedHashMap<>(Oikos.POLISHED);
             blocks.putAll(Oikos.PARQUET);
             blocks.forEach((name, block) -> {

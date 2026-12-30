@@ -41,7 +41,7 @@ class ChairBlockTest {
 
     @Test
     void allDesignsUseTheMatchingItemAndShareCollisionBetweenWoods() {
-        assertEquals(10, Oikos.CHAIRS.size());
+        assertEquals(15, Oikos.CHAIRS.size());
         for (String design : List.of("klismos", "thronos", "georgian", "gothic", "shell")) {
             var walnut = registered("walnut", design);
             var oak = registered("oak", design);
@@ -129,7 +129,7 @@ class ChairBlockTest {
 
     @Test
     void tuckingEitherHalfFitsEveryTableAndRemovingItRestoresTheChair() {
-        assertEquals(6, Oikos.TABLES.size());
+        assertEquals(9, Oikos.TABLES.size());
         var base = new BlockPos(-16, 63, 15);
         var air = Blocks.AIR.getDefaultState();
         for (var chair : Oikos.CHAIRS) for (Direction front : Direction.Type.HORIZONTAL) {

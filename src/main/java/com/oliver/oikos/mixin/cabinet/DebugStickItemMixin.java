@@ -1,10 +1,15 @@
 package com.oliver.oikos.mixin.cabinet;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.world.World;
 import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
 import com.oliver.oikos.CabinetBlock;
 import com.oliver.oikos.DebugStickProperties;
 import com.oliver.oikos.Oikos;
+import com.oliver.oikos.PictureLightBlock;
 import net.minecraft.block.BlockState;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.DebugStickItem;
@@ -49,6 +54,24 @@ abstract class DebugStickItemMixin {
         return selected;
     }
 
+    // Keep vanilla cycling (including sneaking) and permissions. Intercept
+    // its one write before the clicked cell can get out of step with the rest.
+    @WrapOperation(method = USE, at = @At(value = "INVOKE", target =
+            "Lnet/minecraft/world/WorldAccess;setBlockState(Lnet/minecraft/util/math/BlockPos;Lnet/minecraft/block/BlockState;I)Z"))
+    private boolean oikos$cluster(WorldAccess access, BlockPos pos, BlockState next, int flags,
+                                   Operation<Boolean> original, @Local(argsOnly = true) PlayerEntity player,
+                                   @Local(argsOnly = true) BlockState state) {
+        if (state.getBlock() instanceof PictureLightBlock light && light.fixture().deskLamp()
+                && state.get(PictureLightBlock.FACING) != next.get(PictureLightBlock.FACING)) {
+            return original.call(access, pos, DebugStickProperties.turnDeskLamp(state, player.shouldCancelInteraction()), flags);
+        }
+        if (player instanceof ServerPlayerEntity server && access instanceof World world) {
+            Boolean handled = DebugStickProperties.editCluster(server, world, pos, next);
+            if (handled != null) return handled;
+        }
+        return original.call(access, pos, next, flags);
+    }
+
     // Both the select and update messages include a property name and a value.
     // At this point the world contains the selected block's final state. Send
     // a nested translation so each player gets the name in their own language.
@@ -57,12 +80,24 @@ abstract class DebugStickItemMixin {
                     + "Ljava/lang/String;[Ljava/lang/Object;)Lnet/minecraft/text/MutableText;"))
     private void oikos$displayName(Args args, PlayerEntity player, BlockState original, WorldAccess world,
                                    BlockPos pos, boolean update, ItemStack stack) {
-        if (!(original.getBlock() instanceof CabinetBlock)) return;
+        if (!Oikos.MOD_ID.equals(Registries.BLOCK.getId(original.getBlock()).getNamespace())) return;
         Object[] values = args.get(1);
-        if (values.length != 2 || !CabinetBlock.DISPLAY.getName().equals(values[0])) return;
+        if (values.length != 2) return;
         var current = world.getBlockState(pos);
-        if (current.isOf(original.getBlock())) {
+        if (!current.isOf(original.getBlock())) return;
+        if (current.contains(PictureLightBlock.DIAGONAL) && PictureLightBlock.FACING.getName().equals(values[0])) {
+            values[1] = DebugStickProperties.deskHeading(current);
+        } else if (original.getBlock() instanceof CabinetBlock && CabinetBlock.DISPLAY.getName().equals(values[0])) {
             values[1] = Text.translatable("oikos.display." + CabinetBlock.displayId(current));
+        } else if (update) {
+            // A wide assembly flips instead of turning sideways. A refused edit
+            // leaves the previous value in place. Report the actual server state.
+            var property = current.getBlock().getStateManager().getProperty(values[0].toString());
+            if (property != null) values[1] = oikos$value(current, property);
         }
+    }
+
+    private static <T extends Comparable<T>> String oikos$value(BlockState state, Property<T> property) {
+        return property.name(state.get(property));
     }
 }

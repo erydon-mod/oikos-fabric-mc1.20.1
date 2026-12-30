@@ -1,14 +1,21 @@
 package com.oliver.oikos.client;
 
+import com.oliver.oikos.ArchDoorFit;
+import com.oliver.oikos.JoineryBlock;
 import com.oliver.oikos.CofferedCeilingBlock;
 import com.oliver.oikos.ChairBlock;
 import com.oliver.oikos.CorniceBlock;
 import com.oliver.oikos.MirrorBlock;
 import com.oliver.oikos.LightFixture;
 import com.oliver.oikos.PanellingBlock;
+import com.oliver.oikos.PanelDoorBlock;
+import com.oliver.oikos.RailingBlock;
 import com.oliver.oikos.PictureLightBlock;
 import com.oliver.oikos.ShallowStairsBlock;
+import com.oliver.oikos.SpotlightMount;
+import com.oliver.oikos.SpiralStairBlock;
 import com.oliver.oikos.SwitchBlock;
+import com.oliver.oikos.WineRackBlock;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.ShapeContext;
 import net.minecraft.entity.Entity;
@@ -44,7 +51,7 @@ public final class DoorTargeting {
     // remember which positions of the previous 3×3 window held no projecting shape.
     // One padding bit per row keeps horizontal shifts from wrapping.
     private static final int WINDOW = 0x777, CENTER = 0x020;
-    private int previousY, previousOffset, clear;
+    private int previousY, previousOffset, clear, empty, checkedAbove, checkedBelow;
 
     private DoorTargeting(BlockView world, Vec3d eye, BlockHitResult vanilla, Entity camera) {
         this.world = world;
@@ -67,10 +74,36 @@ public final class DoorTargeting {
         // plane, before a switch recessed in the field. Test only the plate
         // on the struck face, within the original reach.
         var side = hit.getSide();
-        if (hit.getType() != HitResult.Type.BLOCK || !side.getAxis().isHorizontal()) return hit;
+        if (hit.getType() != HitResult.Type.BLOCK) return hit;
+        // A multiface layer may include a selection post below the actual
+        // veneer. Aim through that helper only when a light is mounted there.
         var wall = world.getBlockState(hit.getBlockPos());
-        if (!(wall.getBlock() instanceof PanellingBlock)
-                || wall.get(PanellingBlock.FACING).getAxis() != side.getAxis()) return hit;
+        if (eye.y < hit.getPos().y && SpotlightMount.helper(wall)) {
+            var pos = hit.getBlockPos().down();
+            var lamp = world.getBlockState(pos);
+            if (lamp.getBlock() instanceof PictureLightBlock light && light.fixture().spotlight()) {
+                var delta = hit.getPos().subtract(eye);
+                var end = eye.add(delta.normalize().multiply(Math.min(reach, delta.length() + 1)));
+                var disc = lamp.getOutlineShape(world, pos).raycast(eye, end, pos);
+                if (disc != null) return disc;
+            }
+        }
+        if (!side.getAxis().isHorizontal()) return hit;
+        // ERYDON gives an empty arch section a full selection cube. From the
+        // far side, reach only the fitted leaf in that same empty passage.
+        if (!(wall.getBlock() instanceof JoineryBlock) && ArchDoorFit.aligned(wall, side)
+                && wall.getCollisionShape(world, hit.getBlockPos()).isEmpty()) {
+            var at = hit.getBlockPos().offset(side.getOpposite());
+            var door = world.getBlockState(at);
+            if (door.getBlock() instanceof PanelDoorBlock && PanelDoorBlock.fitted(door)
+                    && door.get(FACING) == side.getOpposite()) {
+                var delta = hit.getPos().subtract(eye);
+                var end = eye.add(delta.normalize().multiply(Math.min(reach, delta.length() + 1.125)));
+                var leaf = door.getOutlineShape(world, at).raycast(eye, end, at);
+                if (leaf != null) return leaf;
+            }
+        }
+        if (PanellingBlock.panelFace(wall, side) == null) return hit;
         var owner = hit.getBlockPos().offset(side);
         var state = world.getBlockState(owner);
         if (!(state.getBlock() instanceof SwitchBlock) || state.get(SwitchBlock.FACING) != side) return hit;
@@ -89,35 +122,86 @@ public final class DoorTargeting {
         // The lower half of a shallow stair also projects into this cell.
         probe.set(cell, Direction.UP);
         var above = world.getBlockState(probe);
-        if ((above.getBlock() instanceof PictureLightBlock lamp && lamp.deskMounted())
+        if (above.getBlock() instanceof RailingBlock
+                || (above.getBlock() instanceof PictureLightBlock lamp && lamp.deskMounted())
                 || (above.getBlock() instanceof ShallowStairsBlock stair && !stair.upper())) {
             test(probe, above.getOutlineShape(world, probe));
         }
-        // The rose (or the entire flush lamp) can sit above its owner cell.
-        if (Math.min(eye.y, nearest.getPos().y) < cell.getY() + CofferedCeilingBlock.RECESS
-                && world.getBlockState(cell).getBlock() instanceof CofferedCeilingBlock) {
-            probe.set(cell, Direction.DOWN);
-            var below = world.getBlockState(probe);
-            if (below.getBlock() instanceof PictureLightBlock light && light.fixture().mount == LightFixture.Mount.CEILING) {
-                testCached(probe, below.getOutlineShape(world, probe));
+        int offset = 4 * cell.getX() + cell.getZ();
+        int shift = offset - previousOffset;
+        boolean sameLevel = cell.getY() == previousY;
+        // A light can lie almost a full block above its owner. Reuse the
+        // previous ring's air checks so we only probe below solid candidates.
+        empty = sameLevel ? Integer.rotateRight(empty, shift) & WINDOW : 0;
+        if ((empty & CENTER) == 0) {
+            var support = world.getBlockState(cell);
+            if (support.isAir()) empty |= CENTER;
+            else {
+                probe.set(cell, Direction.DOWN);
+                var below = world.getBlockState(probe);
+                if (below.getBlock() instanceof PictureLightBlock light && light.fixture().mount == LightFixture.Mount.CEILING
+                        && (light.fixture().spotlight() || support.getBlock() instanceof CofferedCeilingBlock)) {
+                    testCached(probe, below.getOutlineShape(world, probe));
+                }
             }
         }
-        int offset = 4 * cell.getX() + cell.getZ();
-        clear = cell.getY() == previousY ? Integer.rotateRight(clear, offset - previousOffset) & WINDOW : 0;
+        checkedAbove = sameLevel ? Integer.rotateRight(checkedAbove, shift) & WINDOW : 0;
+        checkedBelow = sameLevel ? Integer.rotateRight(checkedBelow, shift) & WINDOW : 0;
+        if (RailingSections.near(world, cell)) {
+            // Stairs can rise into the next row. Obliques laid on lower slabs
+            // can overhang the neighbouring cell in both X/Z and Y.
+            // The top tread of a spiral can project just above a diagonal cell.
+            for (int bits = WINDOW & ~checkedBelow; bits != 0; bits &= bits-1) {
+                int k = Integer.numberOfTrailingZeros(bits);
+                probe.set(cell.getX() + (k>>2) - 1, cell.getY()-1, cell.getZ() + (k&3) - 1);
+                var lower = world.getBlockState(probe);
+                if (lower.getBlock() instanceof SpiralStairBlock || lower.getBlock() instanceof RailingBlock) {
+                    test(probe, lower.getOutlineShape(world, probe));
+                }
+            }
+            checkedBelow = WINDOW;
+            for (int bits = WINDOW & ~CENTER & ~checkedAbove; bits != 0; bits &= bits-1) {
+                int k = Integer.numberOfTrailingZeros(bits);
+                probe.set(cell.getX() + (k>>2) - 1, cell.getY()+1, cell.getZ() + (k&3) - 1);
+                var upper = world.getBlockState(probe);
+                if (upper.getBlock() instanceof RailingBlock) test(probe, upper.getOutlineShape(world, probe));
+            }
+            checkedAbove = WINDOW;
+        }
+        clear = sameLevel ? Integer.rotateRight(clear, shift) & WINDOW : 0;
         previousY = cell.getY();
         previousOffset = offset;
-        int candidates = WINDOW & ~CENTER & ~clear;
+        int candidates = WINDOW & ~CENTER & ~clear & ~empty;
         for (; candidates != 0; candidates &= candidates - 1) {
             int slot = Integer.numberOfTrailingZeros(candidates);
             int dx = (slot >> 2) - 1, dz = (slot & 3) - 1;
             probe.set(cell.getX() + dx, cell.getY(), cell.getZ() + dz);
             var state = world.getBlockState(probe);
+            if (state.isAir()) {
+                empty |= 1 << slot;
+                continue;
+            }
             var light = state.getBlock() instanceof PictureLightBlock lamp ? lamp : null;
             boolean plate = state.getBlock() instanceof SwitchBlock || state.getBlock() instanceof MirrorBlock;
-            if (state.getBlock() instanceof CorniceBlock || state.getBlock() instanceof ChairBlock) {
+            if (state.getBlock() instanceof CorniceBlock || state.getBlock() instanceof ChairBlock
+                    || state.getBlock() instanceof RailingBlock || state.getBlock() instanceof SpiralStairBlock) {
+                // These tests cover the whole remaining ray, even if a
+                // diagonal runs on into the next cell.
+                clear |= 1 << slot;
                 if (nearest.getType() != HitResult.Type.BLOCK || !probe.equals(nearest.getBlockPos())) {
                     test(probe, state.getOutlineShape(world, probe));
                 }
+                continue;
+            }
+            // Only the rear pair of glazed leaves crosses a block boundary.
+            if (state.getBlock() instanceof WineRackBlock && state.get(WineRackBlock.OPEN)) {
+                var face = state.get(FACING);
+                if (dx == face.getOffsetX() && dz == face.getOffsetZ()) test(probe, state.getOutlineShape(world, probe));
+                continue;
+            }
+            if (state.getBlock() instanceof PanelDoorBlock && PanelDoorBlock.mount(state).recessed()) {
+                var face = state.get(FACING);
+                if (dx == face.getOffsetX() && dz == face.getOffsetZ()) testCached(probe, state.getOutlineShape(world, probe));
                 continue;
             }
             if (!plate && light == null && !isOpen(state)) {
@@ -193,9 +277,10 @@ public final class DoorTargeting {
             return null;
         }
         var state = world.getBlockState(owner);
-        return isOpen(state) || state.getBlock() instanceof CorniceBlock || state.getBlock() instanceof ChairBlock
+        return isOpen(state) || state.getBlock() instanceof RailingBlock || state.getBlock() instanceof PanelDoorBlock || state.getBlock() instanceof CorniceBlock || state.getBlock() instanceof ChairBlock
                 || state.getBlock() instanceof MirrorBlock || state.getBlock() instanceof PictureLightBlock
-                || state.getBlock() instanceof SwitchBlock
+                || state.getBlock() instanceof SpiralStairBlock
+                || state.getBlock() instanceof SwitchBlock || state.getBlock() instanceof WineRackBlock
                 ? state : null;
     }
 
@@ -204,9 +289,16 @@ public final class DoorTargeting {
      * then use the hinge or unrecessed fitting for predicted use and its packet. */
     public static BlockHitResult interactionHit(BlockView world, BlockHitResult hit) {
         var state = projectedOwner(world, hit);
-        if (state == null) return hit;
+        // Even the tips of the rack's rear leaves stay within one block of its centre.
+        if (state == null || state.getBlock() instanceof WineRackBlock) return hit;
         var pos = hit.getBlockPos();
-        if (state.getBlock() instanceof CorniceBlock || state.getBlock() instanceof ChairBlock) {
+        if (state.getBlock() instanceof RailingBlock || state.getBlock() instanceof SpiralStairBlock) {
+            var p = hit.getPos();
+            return new BlockHitResult(new Vec3d(MathHelper.clamp(p.x, pos.getX(), pos.getX()+1.0),
+                    MathHelper.clamp(p.y, pos.getY(), pos.getY()+1.0), MathHelper.clamp(p.z, pos.getZ(), pos.getZ()+1.0)),
+                    hit.getSide(), pos, hit.isInsideBlock());
+        }
+        if (state.getBlock() instanceof PanelDoorBlock || state.getBlock() instanceof CorniceBlock || state.getBlock() instanceof ChairBlock) {
             var p = hit.getPos();
             return new BlockHitResult(new Vec3d(MathHelper.clamp(p.x, pos.getX(), pos.getX()+1.0), p.y,
                     MathHelper.clamp(p.z, pos.getZ(), pos.getZ()+1.0)), hit.getSide(), pos, hit.isInsideBlock());
@@ -218,6 +310,10 @@ public final class DoorTargeting {
             // The outermost drip trays of the large wheel are beyond packet reach.
             return new BlockHitResult(new Vec3d(MathHelper.clamp(p.x, centre.x - .99, centre.x + .99), p.y,
                     MathHelper.clamp(p.z, centre.z - .99, centre.z + .99)), hit.getSide(), pos, hit.isInsideBlock());
+        }
+        if (state.getBlock() instanceof PictureLightBlock lamp && lamp.fixture().spotlight()) {
+            var surface = hit.getPos().subtract(0, SpotlightMount.rise(world, pos), 0);
+            return new BlockHitResult(surface, hit.getSide(), pos, hit.isInsideBlock());
         }
         if (state.getBlock() instanceof PictureLightBlock lamp && lamp.deskMounted()) {
             var surface = hit.getPos().add(0, PictureLightBlock.deskDrop64(world, pos) / 64.0, 0);

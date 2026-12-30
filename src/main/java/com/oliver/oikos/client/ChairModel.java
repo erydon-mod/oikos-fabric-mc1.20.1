@@ -18,7 +18,7 @@ import net.minecraft.world.BlockRenderView;
 import java.util.List;
 import java.util.function.Supplier;
 
-/** The four rotations are shared between oak and walnut for one resource reload. */
+/** The four rotations are shared across all woods for one resource reload. */
 final class ChairModel extends ForwardingBakedModel {
     private final FurnitureMeshes library;
     private final Direction front;

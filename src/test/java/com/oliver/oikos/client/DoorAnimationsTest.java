@@ -64,7 +64,7 @@ class DoorAnimationsTest {
             var tiles = Arrays.copyOf(sprites, BOOKS);
             for (Binding binding : Binding.values()) {
                 var banks = banks(binding, sprites);
-                for (String wood : List.of("walnut", "oak")) {
+                for (String wood : List.of("walnut", "oak", "ebony")) {
                     String id = binding.id(wood);
                     var leaves = new DoorLeaves(bake(id + "_door", Direction.NORTH, tiles[0]), renderer,
                             tiles, banks.get(Direction.NORTH).inDoor(renderer, Direction.NORTH),

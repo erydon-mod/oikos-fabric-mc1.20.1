@@ -35,7 +35,7 @@ class PolishedWoodTest {
 
     @Test
     void polishedSetsHaveIdenticalItemsAndOnlyEditableProperties() {
-        assertEquals(14, Oikos.POLISHED.size());
+        assertEquals(21, Oikos.POLISHED.size());
         for (var entry : Oikos.POLISHED.entrySet()) {
             var block = entry.getValue();
             assertSame(block, assertInstanceOf(BlockItem.class, block.asItem()).getBlock());

@@ -94,8 +94,10 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
     }
     cap(last, c);
   }
+  let wickCount = 0;
   function flame(p, h, seed, width) {
-    const u = radial(seed * 0.7 + 0.63),
+    // Lean diagonally so motion reads from both the front and the side.
+    const u = radial((Math.floor(seed) + .5) * PI / 2 + .15 * (seed % 1)),
       r = width,
       s = h / 3;
     if (icon)
@@ -122,39 +124,35 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
       u
     );
     const first = faces.length;
-    // A faceted teardrop bends slightly at its tip. The inner light rises
-    // just proud of the foot of the flame and goes out with it.
+    // All three tips start at the very same rim. Keep one bright heart at
+    // the wick and let the atlas reveal exactly one upper shell at a time.
+    const rim = [1.08 * s, 0.77 * r];
     turn(
       p,
       [
         [0.23 * s, 0.19 * r],
-        [0.82 * s, 0.67 * r],
-        [1.34 * s, 0.72 * r],
-        [2.24 * s, 0.39 * r, undefined, 0.15 * r],
-        [3 * s, 0.04 * r, undefined, 0.46 * r],
-      ],
-      'flame',
-      6,
-      3,
-      Y,
-      u
-    );
-    turn(
-      p,
-      [
-        [0.26 * s, 0.13 * r],
         [0.75 * s, 0.675 * r],
-        [1.08 * s, 0.771 * r],
-        [1.93 * s, 0.083 * r, undefined, 0.14 * r],
+        rim,
       ],
       'heart',
-      8,
-      3,
+      6,
+      1,
       Y,
       u
     );
-    // Keep both surfaces of a taper on the same irregular animation.
-    for (let i = first; i < faces.length; ++i) faces[i].phase = Math.floor(seed) & 3;
+    const poses = [[3.12, 0.08], [2.46, -0.94], [2.82, 0.88]];
+    poses.forEach(([height, lean], pose) => {
+      const start = faces.length;
+      turn(p, [
+        rim,
+        [(height * .5 + .54) * s, .49 * r, undefined, lean * .35 * r],
+        [height * s, .055 * r, undefined, lean * r],
+      ], 'flame', 6, 2, Y, u);
+      for (let i = start; i < faces.length; ++i) faces[i].pose = pose;
+    });
+    // CandleFlicker uses the same consecutive phases to average their light.
+    const phase = wickCount++ & 3;
+    for (let i = first; i < faces.length; ++i) faces[i].phase = phase;
   }
   // C is the bottom of the visible taper, where it enters the ferrule.
   function taper(c, h, r, id, simple = false) {

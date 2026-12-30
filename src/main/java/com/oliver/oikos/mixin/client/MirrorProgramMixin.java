@@ -11,9 +11,11 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 @Pseudo
 @Mixin(targets = "net.irisshaders.iris.shaderpack.programs.ProgramSource", remap = false)
 abstract class MirrorProgramMixin {
-    @ModifyVariable(method = "<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
+    private static final String OIKOS_PROGRAM = "<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
             + "Ljava/lang/String;Ljava/lang/String;Lnet/irisshaders/iris/shaderpack/programs/ProgramSet;"
-            + "Lnet/irisshaders/iris/shaderpack/properties/ShaderProperties;Lnet/irisshaders/iris/gl/blending/BlendModeOverride;)V",
+            + "Lnet/irisshaders/iris/shaderpack/properties/ShaderProperties;Lnet/irisshaders/iris/gl/blending/BlendModeOverride;)V";
+
+    @ModifyVariable(method = OIKOS_PROGRAM,
             at = @At(value = "INVOKE", target = "Ljava/lang/Object;<init>()V", shift = At.Shift.AFTER),
             argsOnly = true, ordinal = 1, require = 0, remap = false)
     private String oikos$mirror(String vertex, @Local(argsOnly = true, ordinal = 0) String name,
@@ -21,12 +23,10 @@ abstract class MirrorProgramMixin {
         return MirrorShader.adaptVertex(name, vertex, fragment);
     }
 
-    @ModifyVariable(method = "<init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
-            + "Ljava/lang/String;Ljava/lang/String;Lnet/irisshaders/iris/shaderpack/programs/ProgramSet;"
-            + "Lnet/irisshaders/iris/shaderpack/properties/ShaderProperties;Lnet/irisshaders/iris/gl/blending/BlendModeOverride;)V",
+    @ModifyVariable(method = OIKOS_PROGRAM,
             at = @At(value = "INVOKE", target = "Ljava/lang/Object;<init>()V", shift = At.Shift.AFTER),
             argsOnly = true, ordinal = 5, require = 0, remap = false)
-    private String oikos$room(String fragment, @Local(argsOnly = true, ordinal = 0) String name) {
+    private String oikos$mirrorFragment(String fragment, @Local(argsOnly = true, ordinal = 0) String name) {
         return MirrorShader.adaptFragment(name, fragment);
     }
 }

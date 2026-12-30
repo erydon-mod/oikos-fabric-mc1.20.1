@@ -27,6 +27,9 @@ public final class BronzeMaterials {
         return switch (path) {
             case "block/cabinet/brass", "block/chair/gilt", "block/door_pull",
                     "block/lights/bronze" -> "block/cover_bronze_gloss";
+            case "block/lights/silver" -> "block/cover_silver_gloss";
+            case "block/lights/black_gloss" -> "block/cover_black_gloss";
+            case "block/lights/white_gloss" -> "block/cover_white_gloss";
             // Preserve the authored tint of brass, patinated bronze and forged iron.
             case "block/lights/brass", "block/lights/dark", "block/lights/antique",
                     "block/lights/iron" -> "block/oikos_metal";
