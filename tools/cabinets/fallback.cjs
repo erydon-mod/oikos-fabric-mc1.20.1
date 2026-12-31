@@ -1,11 +1,12 @@
 'use strict';
 // Positionless item views and clients without Fabric mesh support can still
-// use the eight cabinet blocks with conventional Java Edition cuboids.
+// use the cabinet blocks with conventional Java Edition cuboids.
 const fs = require('node:fs');
 const { texture } = require('./materials.cjs');
 const casework = require('./casework.cjs');
 
 module.exports = function fallback(assets) {
+  require('../frozen-geometry.cjs')('cabinets');
   const root = assets + '/models/block';
   fs.mkdirSync(root + '/cabinet', { recursive: true });
   function write(key, data) {
@@ -39,7 +40,7 @@ module.exports = function fallback(assets) {
     for (const side of [-1, 1]) {
       if (style === 'gothic') {
         // Four 22.5-degree strips approximate the two mitres on each
-        // side of the lozenge. Stagger their faces slightly at the points.
+        // side of the lozenge. Frozen until these points have fitted mitres.
         const cx = 32 + side * 14.2;
         for (const horizontal of [-1, 1]) {
           for (const vertical of [-1, 1]) {
@@ -98,7 +99,7 @@ module.exports = function fallback(assets) {
       textures: { particle: '#wood', palette: 'oikos:block/cabinet/palette' },
       elements,
     });
-    for (const wood of ['walnut', 'oak']) {
+    for (const wood of ['walnut', 'oak', 'ebony']) {
       const inlay = wood === 'oak' ? 'walnut' : 'oak';
       write(wood + '_' + style + '_cabinet', {
         parent: 'oikos:block/cabinet/' + style,

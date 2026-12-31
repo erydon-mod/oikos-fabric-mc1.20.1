@@ -49,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class BookshelfModelTest {
     // NativeImage ABGR for ERYDON's Bronze Gloss LabPBR map, including non-emissive alpha.
     private static final int POLISHED_METAL = 0xff00ffff;
+    private static final int BOOK_GILT = 0xff00ffd5;
 
     // NativeImage stores the diffuse gold colour in ABGR order.
     private enum Binding {
@@ -72,7 +73,7 @@ class BookshelfModelTest {
 
     private static Stream<Arguments> shelves() {
         return Stream.of(Binding.values()).flatMap(binding ->
-                Stream.of("walnut", "oak").map(wood -> Arguments.of(wood, binding)));
+                Stream.of("walnut", "oak", "ebony").map(wood -> Arguments.of(wood, binding)));
     }
 
     @Test
@@ -88,6 +89,22 @@ class BookshelfModelTest {
                 assertEquals(new Identifier("oikos", "block/" + wood + "/0"),
                         item.resolveSprite("particle").getTextureId());
             }
+        }
+    }
+
+    @Test
+    void modernDoorIconsHaveALevelBronzeLeverInEveryWood() {
+        var bronze = new Identifier("oikos", "block/cabinet/brass");
+        for (String wood : Oikos.WOODS) {
+            var icon = load(new Identifier("oikos", "item/" + wood + "_modern_panel_door"));
+            assertEquals(Set.of(bronze, new Identifier("oikos", "block/" + wood + "/0")),
+                    bake(icon, ModelRotation.X0_Y0));
+            var grip = icon.getElements().stream()
+                    .filter(e -> e.to.x - e.from.x > 2 && e.to.y - e.from.y < 1 && e.to.z < 7)
+                    .filter(e -> bronze.equals(icon.resolveSprite(e.faces.get(Direction.NORTH).textureId).getTextureId()))
+                    .findFirst().orElseThrow();
+            assertNull(grip.rotation, wood);
+            assertEquals(53 / 128f, (grip.from.y + grip.to.y) / 32, "Spindle height on a two-block door");
         }
     }
 
@@ -174,7 +191,7 @@ class BookshelfModelTest {
                     rows.add(element.from.y >= 8);
                 }
             }
-            assertEquals(2, rows.size(), "item book rows on " + side);
+            assertEquals(door && side == Direction.SOUTH ? 0 : 2, rows.size(), "item book rows on " + side);
         }
         return bake(item, ModelRotation.X0_Y0);
     }
@@ -213,7 +230,12 @@ class BookshelfModelTest {
         var original = load(new Identifier("oikos", "item/" + shelf));
         var inventory = bake(original, ModelRotation.X0_Y0);
         assertTrue(inventory.add(pull));
-        assertEquals(inventory, checkInventory(shelf + "_door", binding, true));
+        var doorItem = checkInventory(shelf + "_door", binding, true);
+        assertTrue(inventory.containsAll(doorItem));
+        assertTrue(doorItem.containsAll(Set.of(tile, pull)));
+        var item = load(new Identifier("oikos", "item/" + shelf + "_door"));
+        assertTrue(item.getElements().stream().anyMatch(e -> e.from.z == 9.5f && e.to.z == 9.875f
+                && e.from.x == 0 && e.to.x == 16 && e.faces.containsKey(Direction.SOUTH)));
     }
 
     @Test
@@ -280,7 +302,15 @@ class BookshelfModelTest {
                 }
 
                 @Override public void removeIf(Predicate<Identifier> filter) {
-                    var directories = Map.of("walnut", 36, "oak", 36, "leather", 12, "alum_tawed", 24);
+                    var directories = new HashMap<>(Map.of("walnut", 36, "oak", 36, "leather", 12, "alum_tawed", 24,
+                            "oak_herringbone", 36, "walnut_herringbone", 36, "basketweave", 36,
+                            "oak_floorboards", 36, "walnut_floorboards", 36));
+                    for (String name : List.of("ebony", "ebony_floorboards", "ebony_herringbone")) directories.put(name, 36);
+                    for (String wood : Oikos.WOODS) {
+                        for (String style : List.of("georgian", "gothic", "modern")) {
+                            directories.put("inlay/" + wood + "_" + style, 47);
+                        }
+                    }
                     directories.forEach((dir, count) -> {
                         for (int i = 0; i < count; i++) {
                             var id = new Identifier("oikos", "block/" + dir + "/" + i);
@@ -290,7 +320,7 @@ class BookshelfModelTest {
                         }
                         assertFalse(filter.test(new Identifier("oikos", "block/" + dir + "/trim_s")));
                     });
-                    for (String path : List.of("cabinet/palette", "cabinet/brass", "door_pull", "chair/gilt")) {
+                    for (String path : List.of("cabinet/palette", "cabinet/brass", "door_pull", "chair/gilt", "wine/palette", "wine/glass")) {
                         var id = new Identifier("oikos", "block/" + path);
                         assertFalse(filter.test(id));
                         assertTrue(filter.test(id.withSuffixedPath("_s")));
@@ -316,7 +346,7 @@ class BookshelfModelTest {
     @Test
     void bothRepeatMapsHaveUniqueTilesAndPolishedWoodSpeculars() {
         var pixels = new HashSet<IntBuffer>();
-        for (var wood : List.of("walnut", "oak")) {
+        for (var wood : List.of("walnut", "oak", "ebony")) {
             for (int tile = 0; tile < 36; tile++) {
                 var id = new Identifier("oikos", "block/" + wood + "/" + tile);
                 try (var image = image(id)) {
@@ -330,13 +360,182 @@ class BookshelfModelTest {
         }
     }
 
+    @Test
+    void parquetSheetsSupplyDistinctColourTilesAndMatchingLabPbrMaps() {
+        var pixels = new HashSet<IntBuffer>();
+        for (var pattern : List.of("oak_herringbone", "walnut_herringbone", "basketweave",
+                "oak_floorboards", "walnut_floorboards", "ebony_herringbone", "ebony_floorboards")) {
+            for (int tile = 0; tile < 36; tile++) {
+                var id = new Identifier("oikos", "block/" + pattern + "/" + tile);
+                try (var image = image(id)) {
+                    assertTrue(pixels.add(IntBuffer.wrap(image.copyPixelsRgba())), "duplicate tile " + id);
+                }
+                var maps = checkMaterials(id);
+                assertEquals(64*64, maps.normal.length);
+                assertEquals(64*64, maps.specular.length);
+                for (int pixel : maps.specular) assertEquals(10, pixel >>> 8 & 255, "polished wood");
+            }
+        }
+    }
+
+    @Test
+    void herringboneRecessesOnlyTheMattFillerInAllThreeWoods() {
+        for (String wood : Oikos.WOODS) {
+            int recessed = 0;
+            for (int tile = 0; tile < 36; tile++) {
+                var id = new Identifier("oikos", "block/" + wood + "_herringbone/" + tile);
+                var maps = checkMaterials(id);
+                for (int i = 0; i < maps.normal.length; i++) {
+                    boolean filler = (maps.specular[i] & 255) < 150;
+                    int height = maps.normal[i] >>> 24;
+                    assertEquals(filler ? 251 : 255, height, id::toString);
+                    if (height < 255) recessed++;
+                }
+            }
+            // Each of the 256 staves owns two edges and their shared corner.
+            assertEquals(256 * (48 + 12 - 1), recessed, wood);
+        }
+    }
+
+    @Test
+    void ebonyHerringboneHasTheFineReliefOfPlainEbony() {
+        long timberRelief = 0, floorRelief = 0;
+        long timberGloss = 0, staveGloss = 0;
+        int stavePixels = 0;
+        for (int tile = 0; tile < 36; tile++) {
+            var timber = checkMaterials(new Identifier("oikos", "block/ebony/" + tile));
+            var floor = checkMaterials(new Identifier("oikos", "block/ebony_herringbone/" + tile));
+            for (int i = 0; i < floor.normal.length; i++) {
+                for (int shift = 0; shift <= 8; shift += 8) {
+                    int plain = (timber.normal[i] >>> shift & 255) - 128;
+                    int parquet = (floor.normal[i] >>> shift & 255) - 128;
+                    assertTrue(Math.abs(parquet) <= 6, "bevel exceeds the plain ebony grain");
+                    timberRelief += plain * plain;
+                    floorRelief += parquet * parquet;
+                }
+                timberGloss += timber.specular[i] & 255;
+                int gloss = floor.specular[i] & 255;
+                if (gloss >= 150) { // exclude the matt filler
+                    staveGloss += gloss;
+                    stavePixels++;
+                }
+            }
+        }
+        assertEquals(1.0, (double) floorRelief / timberRelief, .05);
+        double polish = timberGloss / (36.0 * 64 * 64);
+        double staves = (double) staveGloss / stavePixels;
+        assertTrue(staves <= polish && staves >= polish - 3);
+    }
+
+    @Test
+    void allInlaysHave47DifferentCutoutsIncludingATransparentCentre() {
+        for (String wood : Oikos.WOODS) {
+            for (String style : List.of("georgian", "gothic", "modern")) {
+                var seen = new HashSet<BitSet>();
+                for (int tile = 0; tile < 47; tile++) {
+                    var id = new Identifier("oikos", "block/inlay/" + wood + "_" + style + "/" + tile);
+                    var maps = checkMaterials(id);
+                    var mask = new BitSet(128*128);
+                    try (var colour = image(id)) {
+                        assertEquals(128, colour.getWidth());
+                        assertEquals(128, colour.getHeight());
+                        var rgba = colour.copyPixelsRgba();
+                        assertEquals(rgba.length, maps.specular.length);
+                        assertEquals(rgba.length, maps.normal.length);
+                        for (int i = 0; i < rgba.length; i++) {
+                            int alpha = rgba[i] >>> 24;
+                            assertTrue(alpha == 0 || alpha == 255);
+                            if (alpha == 255) mask.set(i);
+                            assertEquals(10, maps.specular[i] >>> 8 & 255);
+                        }
+                    }
+                    assertEquals(tile == 26, mask.isEmpty());
+                    assertTrue(seen.add(mask), id::toString);
+                }
+            }
+        }
+    }
+
+    private static boolean[][] floorJoints(String pattern) {
+        // Joint filler has less gloss than the polished wood on either side.
+        var joints = new boolean[384][384];
+        for (int i = 0; i < 36; i++) {
+            var id = new Identifier("oikos", "block/" + pattern + "/" + i);
+            int[] specular = checkMaterials(id).specular;
+            for (int p = 0; p < 64*64; p++) {
+                joints[i/6*64 + p/64][i%6*64 + p%64] = (specular[p] & 255) < 150;
+            }
+        }
+        return joints;
+    }
+
+    @Test
+    void floorboardJointsWrapAcrossTheEntireSixMetreSheet() {
+        for (String wood : Oikos.WOODS) {
+            var sheet = floorJoints(wood + "_floorboards");
+            var offsets = new int[18];
+            for (int row = 0; row < offsets.length; row++) {
+                // Three courses per metre, 21 + 21 + 22 texels with no drift.
+                int start = row*64/3;
+                for (int z = start; z < (row+1)*64/3; z++) {
+                    int joints = 0;
+                    for (int x = 0; x < 384; x++) {
+                        if (!sheet[z][x]) continue;
+                        if (z != start) {
+                            if (z == start+1 && joints == 0) offsets[row] = x;
+                            assertEquals(offsets[row] + joints*128, x);
+                        }
+                        joints++;
+                    }
+                    assertEquals(z == start ? 384 : 3, joints);
+                }
+            }
+            for (int i = 0; i < offsets.length; i++) {
+                int delta = Math.abs(offsets[i] - offsets[(i+1)%offsets.length]);
+                assertTrue(Math.min(delta, 128-delta) >= 32);
+            }
+        }
+    }
+
+    @Test
+    void herringboneInterlocksAtRightAnglesAcrossBothWraps() {
+        for (String wood : Oikos.WOODS) {
+            var joints = floorJoints(wood + "_herringbone");
+            int horizontal = 0, vertical = 0;
+            for (int z = 0; z < 384; z += 12) {
+                for (int x = 0; x < 384; x += 12) {
+                    // A stave starts where two square-cut edges meet.
+                    if (!joints[z+1][x] || !joints[z][x+1]) continue;
+                    boolean alongX = !joints[z+1][(x+12)%384];
+                    if (alongX) horizontal++;
+                    else vertical++;
+                    int width = alongX ? 48 : 12, depth = alongX ? 12 : 48;
+                    for (int v = 0; v <= depth; v++) {
+                        for (int u = 0; u <= width; u++) {
+                            assertEquals(u == 0 || u == width || v == 0 || v == depth,
+                                    joints[(z+v)%384][(x+u)%384]);
+                        }
+                    }
+                    // The next stave runs across this end, never end to end.
+                    assertFalse(joints[(z+depth+(alongX ? 0 : 1))%384][(x+width+(alongX ? 1 : 0))%384]);
+                }
+            }
+            assertEquals(128, horizontal);
+            assertEquals(128, vertical);
+        }
+    }
+
     private record Maps(int[] normal, int[] specular) {}
 
-    // Blue and alpha in the normals keep AO and height neutral.
+    // Blue keeps AO neutral. Only herringbone filler has a separate height test.
     private static Maps checkMaterials(Identifier id) {
         try (var normal = image(id.withSuffixedPath("_n")); var spec = image(id.withSuffixedPath("_s"))) {
             var maps = new Maps(normal.copyPixelsRgba(), spec.copyPixelsRgba());
-            for (int p : maps.normal) assertEquals(0xffff, p >>> 16, id::toString);
+            boolean herringbone = id.getPath().contains("_herringbone/");
+            for (int p : maps.normal) {
+                assertEquals(255, p >>> 16 & 255, id::toString);
+                if (!herringbone) assertEquals(255, p >>> 24, id::toString);
+            }
             for (int p : maps.specular) assertEquals(255, p >>> 24, id::toString);
             return maps;
         }
@@ -430,7 +629,7 @@ class BookshelfModelTest {
                 assertEquals(g >= 230, diffuse[i] == binding.gold, id::toString);
                 assertEquals(leaf && u > 0 && u < width - 1 && v > 0 && v < height - 1, g == 6, id::toString);
                 if (g >= 230) {
-                    assertEquals(POLISHED_METAL, p, id::toString);
+                    assertEquals(BOOK_GILT, p, id::toString);
                     assertTrue(!leaf && u < width + 4 && v < height + 4, id::toString);
                     if (inside) {
                         if (cover) covers.set(variant);
@@ -646,8 +845,9 @@ class BookshelfModelTest {
     private static NativeImage image(Identifier id) {
         try (var stream = resource("/assets/oikos/textures/" + id.getPath() + ".png")) {
             var image = NativeImage.read(stream);
-            assertEquals(64, image.getWidth(), id.toString());
-            assertEquals(64, image.getHeight(), id.toString());
+            int edge = id.getPath().startsWith("block/inlay/") ? 128 : 64;
+            assertEquals(edge, image.getWidth(), id.toString());
+            assertEquals(edge, image.getHeight(), id.toString());
             return image;
         } catch (IOException e) {
             throw new UncheckedIOException(e);

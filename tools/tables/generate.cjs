@@ -191,5 +191,22 @@ for (const style of Object.keys(profiles)) {
   for(let i=0;i<4;i++) rail(style,i);
   insideCorner(style);
 }
+// The coffee table keeps the full bay spacing and stringing. A thinner top
+// and a shallower apron leave room for individually turned, sturdier legs.
+for (const [name, quads] of [...groups]) {
+  if (name.endsWith('/leg')) continue;
+  groups.set('coffee/'+name, quads.map(({mat,pts})=>({
+    mat, pts:pts.map(([x,y,z])=>[x,32-(64-y)*.75,z])
+  })));
+}
+leg('coffee/modern',[[0,1.64,2.05],[.8,1.86,2.36],[18.5,2.2,3.15],
+  [24,2.52,3.45],[28.75,2.7,3.65]]);
+leg('coffee/georgian',[[0,1.85],[.55,2.22],[1.65,2.25],[2.4,1.75],[3.15,1.55],[3.65,1.8],
+  [4.2,1.63],[12.3,1.94],[13,1.7],[13.8,2.12],[14.6,2.12],[15.25,1.68],[16,1.58],
+  [17.2,2.1],[18.2,2.27],[19,1.7],[19.4,1.7],[20,2.54,3.2],[20.6,2.65,3.2,.16],
+  [21.5,2.65,3.2,.16],[22.2,2.25,3.45,.16]]);
+leg('coffee/gothic',[[0,2.32,3.05,.22],[1.8,2.32,3.05,.22],[2.9,1.93,3.05,.45],
+  [15.4,1.93,3.05,.45],[16.25,2.2],[18,2.65,3.25,.22],[20.125,2.65,3.25,.22],[21.125,2.1,3.5,.2]]);
+
 write(path.join(__dirname,'../../src/main/resources/assets/oikos/tables'),groups,
   q=>({kind:q.mat==='inlay'?1:0,uv:[[0,0],[0,0],[0,0],[0,0]]}));

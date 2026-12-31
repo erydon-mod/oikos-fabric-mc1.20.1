@@ -30,7 +30,13 @@ class BreakParticlesTest {
                 assertTrue(BreakParticles.handles(state), state::toString);
                 var outline = state.getOutlineShape(EmptyBlockView.INSTANCE, BlockPos.ORIGIN);
                 int count = count(state, outline);
-                assertTrue(count > 0 && count <= (block instanceof ChairBlock ? 8 : 16), state::toString);
+                if (block instanceof JoineryBlock && outline.isEmpty()) {
+                    assertEquals(0, count, state::toString);
+                    continue;
+                }
+                boolean paired = block instanceof ChairBlock || block instanceof DressingTableBlock
+                        || block instanceof BathroomBlock && BathroomBlock.isPaired(state);
+                assertTrue(count > 0 && count <= (paired ? 8 : 16), state::toString);
             }
         }
     }

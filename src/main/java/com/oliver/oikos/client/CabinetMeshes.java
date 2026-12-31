@@ -2,6 +2,7 @@ package com.oliver.oikos.client;
 
 import net.fabricmc.fabric.api.renderer.v1.Renderer;
 import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
+import net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter;
 import net.minecraft.client.render.model.BakedQuad;
 import net.minecraft.client.texture.Sprite;
 import net.minecraft.client.util.math.MatrixStack;
@@ -13,7 +14,7 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Map;
 
-/** One bake per atlas reload. Both woods and all heights share each display. */
+/** One bake per atlas reload. All woods and heights share each display. */
 final class CabinetMeshes extends FurnitureMeshes {
     private static final String ASSET = "/assets/oikos/cabinets/meshes.bin.gz";
 
@@ -42,22 +43,25 @@ final class CabinetMeshes extends FurnitureMeshes {
         return openedLeaves.computeIfAbsent(leaf, source -> {
             var stack = new MatrixStack();
             CabinetRenderer.pose(stack, front, left, 92);
-            var matrix = stack.peek();
             var builder = renderer.meshBuilder();
-            var out = builder.getEmitter();
-            var v = new Vector3f();
-            source.forEach(q -> {
-                out.copyFrom(q).nominalFace(null);
-                out.tag(q.tag() | ((q.lightFace().getId() + 1) << KIND_BITS));
-                for (int i = 0; i < 4; i++) {
-                    v.set(q.x(i), q.y(i), q.z(i)).mulPosition(matrix.getPositionMatrix());
-                    out.pos(i, v.x, v.y, v.z);
-                    v.set(q.normalX(i), q.normalY(i), q.normalZ(i)).mul(matrix.getNormalMatrix());
-                    out.normal(i, v.x, v.y, v.z);
-                }
-                out.emit();
-            });
+            rotate(source, stack, builder.getEmitter());
             return builder.build();
+        });
+    }
+
+    static void rotate(Mesh source, MatrixStack stack, QuadEmitter out) {
+        var matrix = stack.peek();
+        var v = new Vector3f();
+        source.forEach(q -> {
+            out.copyFrom(q).nominalFace(null);
+            if (q.tag() < PALETTE) out.tag(q.tag() | ((q.lightFace().getId() + 1) << KIND_BITS));
+            for (int i = 0; i < 4; i++) {
+                v.set(q.x(i), q.y(i), q.z(i)).mulPosition(matrix.getPositionMatrix());
+                out.pos(i, v.x, v.y, v.z);
+                v.set(q.normalX(i), q.normalY(i), q.normalZ(i)).mul(matrix.getNormalMatrix());
+                out.normal(i, v.x, v.y, v.z);
+            }
+            out.emit();
         });
     }
 

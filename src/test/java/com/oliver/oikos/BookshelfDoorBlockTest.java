@@ -150,7 +150,7 @@ class BookshelfDoorBlockTest {
 
     @Test
     void differentBindingsInTheSameWoodKeepIndependentFacingsFramesAndPanels() {
-        for (String wood : List.of("oak", "walnut")) {
+        for (String wood : List.of("walnut", "oak", "ebony")) {
             var leather = state(wood + "_leather_bookshelf_door").with(FACING, Direction.NORTH);
             var tawed = state(wood + "_alum_tawed_bookshelf_door").with(FACING, Direction.SOUTH);
             var wall = new Wall();
@@ -450,7 +450,8 @@ class BookshelfDoorBlockTest {
             assertEquals(end, miss.getPos());
             // First 3x3 ring costs eight, the next four and then three
             // per step. Cell coordinates cross a chunk boundary here.
-            assertTrue(wall.reads <= 24, () -> "redundant probes: " + wall.reads);
+            // One upward lookup per visited voxel targets low lamps and sloping stair undersides.
+            assertTrue(wall.reads <= 24 + 6, () -> "redundant probes: " + wall.reads);
             var open = oak.with(FACING, front).with(OPEN, true);
             wall.blocks.put(ORIGIN, open);
             // Start inside the projecting single-width door. Both the
@@ -594,7 +595,8 @@ class BookshelfDoorBlockTest {
                 var outline = open.getOutlineShape(wall, ORIGIN);
                 var collision = open.getCollisionShape(wall, ORIGIN);
                 var culling = open.getCullingShape(wall, ORIGIN);
-                for (var shape : List.of(outline, collision, culling)) {
+                assertTrue(culling.isEmpty(), "Open frames never cull a neighbour during lighting");
+                for (var shape : List.of(outline, collision)) {
                     assertEquals(mask == 0, shape.isEmpty());
                     checkRays(shape, front, center, false);
                     for (var end : ends.entrySet()) {
@@ -616,6 +618,207 @@ class BookshelfDoorBlockTest {
             // Stay inside the frame, independently of any outward-projecting leaves.
             var result = shape.raycast(point.offset(side, .495), point.offset(side.getOpposite(), .495), ORIGIN);
             assertEquals(hit, result != null, () -> side + " at " + point + " in " + shape);
+        }
+    }
+
+    @Test
+    void panelDoorsGrowFromOneBlockAndLeaveOneOrTwoPhysicalLeaves() {
+        for (var door : Oikos.PANEL_DOORS) for (var face : Direction.Type.HORIZONTAL) {
+            var right = face.rotateYCounterclockwise();
+            for (var mount : PanelDoorBlock.Mount.values()) for (int width : new int[]{1,2,3,6}) {
+                var wall = new Wall();
+                var initial = door.getDefaultState().with(FACING, face).with(PanelDoorBlock.OFFSET, mount);
+                assertEquals(15, frameMask(initial, wall, ORIGIN));
+                for (int col = 0; col < width; col++) {
+                    var base = ORIGIN.offset(right, col);
+                    if (col != 0) assertSame(initial, door.placement(wall, base, right, right));
+                    wall.blocks.put(base, initial);
+                    assertSame(initial, door.placement(wall, base.up(), Direction.UP, right));
+                    wall.blocks.put(base.up(), initial.with(PanellingBlock.PART, PanellingBlock.Part.TOP));
+                }
+                var last = ORIGIN.offset(right, width-1);
+                var middle = Vec3d.ofCenter(ORIGIN).offset(right, (width-1)/2.0)
+                        .offset(face, .5-mount.depth/64.0);
+                var player = new Box(middle.x-.3, ORIGIN.getY(), middle.z-.3,
+                        middle.x+.3, ORIGIN.getY()+1.8, middle.z+.3).expand(
+                        Math.abs(face.getOffsetX())*1.2,0,Math.abs(face.getOffsetZ())*1.2);
+                wall.denied = last.up();
+                assertFalse(togglePanel(wall, ORIGIN));
+                assertEquals(0, wall.writes);
+                wall.denied = null;
+                assertTrue(togglePanel(wall, last));
+                int leaves = 0;
+                for (var cell : wall.blocks.entrySet()) {
+                    assertTrue(isOpen(cell.getValue()));
+                    var pos = cell.getKey();
+                    var shape = cell.getValue().getCollisionShape(wall, pos);
+                    for (var box : shape.getBoundingBoxes()) assertFalse(box.offset(pos).intersects(player));
+                    if (pos.getY() != ORIGIN.getY()) continue;
+                    if (pos.equals(ORIGIN) || pos.equals(last)) {
+                        leaves++;
+                        var toward = pos.equals(ORIGIN) ? right.getOpposite() : right;
+                        var probe = Vec3d.ofCenter(pos).offset(toward, .375).offset(face, 1-mount.depth/64.0);
+                        assertTrue(shape.getBoundingBoxes().stream().anyMatch(box -> box.offset(pos).contains(probe)));
+                    } else assertTrue(shape.isEmpty());
+                }
+                assertEquals(Math.min(width, 2), leaves);
+                wall.occupant = player;
+                assertFalse(togglePanel(wall, ORIGIN));
+                wall.occupant = null;
+                assertTrue(togglePanel(wall, last.up()));
+                assertTrue(wall.blocks.values().stream().noneMatch(BookshelfDoorBlock::isOpen));
+                var moved = initial.cycle(PanelDoorBlock.OFFSET);
+                assertTrue(editPanel(wall, ORIGIN, moved));
+                assertTrue(wall.blocks.values().stream().allMatch(s -> s.get(PanelDoorBlock.OFFSET) == moved.get(PanelDoorBlock.OFFSET)));
+                assertEquals(PanellingBlock.Part.TOP,wall.state(last.up()).get(PanellingBlock.PART));
+            }
+        }
+    }
+
+    @Test void turningAnAssemblyKeepsItsWidthAndClosesOnlyTheIntendedPassage() {
+        var door = Oikos.PANEL_DOORS.get(0).getDefaultState();
+        var wall = new Wall();
+        wall.blocks.put(ORIGIN, door);
+        wall.blocks.put(ORIGIN.west(), door);
+        wall.blocks.put(ORIGIN.east(), door.with(PanelDoorBlock.OFFSET,PanelDoorBlock.Mount.FRONT));
+        assertTrue(editPanel(wall, ORIGIN, door.with(FACING,Direction.EAST)));
+        assertEquals(Direction.SOUTH,wall.state(ORIGIN).get(FACING));
+        assertSame(wall.state(ORIGIN),wall.state(ORIGIN.west()));
+        assertEquals(Direction.NORTH,wall.state(ORIGIN.east()).get(FACING));
+        wall.blocks.clear();
+        for (var offset : List.of(PanelDoorBlock.Mount.ARCH, PanelDoorBlock.Mount.REVEAL, PanelDoorBlock.Mount.ARCH_CENTRE)) {
+            var inset = door.with(PanelDoorBlock.OFFSET,offset);
+            wall.blocks.put(ORIGIN,inset);
+            assertEquals(offset.depth, PanelDoorBlock.depth(wall, ORIGIN, inset));
+            var eye = Vec3d.ofCenter(ORIGIN).offset(Direction.NORTH,2);
+            var end = eye.offset(Direction.SOUTH,5);
+            var hit = pickThroughAir(wall,eye,end,Direction.SOUTH);
+            assertEquals(HitResult.Type.BLOCK, hit.getType());
+            assertEquals(ORIGIN,hit.getBlockPos());
+            assertEquals(ORIGIN.getZ()+(offset.depth-4)/64.0,hit.getPos().z,1e-6);
+            assertEquals(ORIGIN.getZ()+1,DoorTargeting.interactionHit(wall,hit).getPos().z,1e-6);
+        }
+    }
+
+    @Test void changingOffsetJoinsCarvingsAndOpenStateAcrossTheNewSeam() {
+        var wall = new Wall();
+        var door = Oikos.PANEL_DOORS.get(0).getDefaultState();
+        var other = door.with(PanelDoorBlock.OFFSET, PanelDoorBlock.Mount.FRONT).with(OPEN, true);
+        wall.blocks.put(ORIGIN, door);
+        wall.blocks.put(ORIGIN.up(), other);
+        wall.blocks.put(ORIGIN.up().east(), other);
+        wall.denied = ORIGIN.up().east();
+        assertFalse(editPanel(wall, ORIGIN, other.with(OPEN, false)));
+        assertEquals(0, wall.writes);
+        wall.denied = null;
+        assertTrue(editPanel(wall, ORIGIN, other.with(OPEN, false)));
+        assertEquals(PanellingBlock.Part.BOTTOM, wall.state(ORIGIN).get(PanellingBlock.PART));
+        assertEquals(PanellingBlock.Part.TOP, wall.state(ORIGIN.up()).get(PanellingBlock.PART));
+        assertEquals(PanellingBlock.Part.SINGLE, wall.state(ORIGIN.up().east()).get(PanellingBlock.PART));
+        assertTrue(wall.blocks.values().stream().noneMatch(BookshelfDoorBlock::isOpen));
+        assertTrue(togglePanel(wall, ORIGIN.up().east()));
+        assertTrue(wall.blocks.values().stream().allMatch(BookshelfDoorBlock::isOpen));
+    }
+
+    @Test void remountAndClosureCheckTheActualGeorgianTimberPosition() {
+        for (var front : Direction.Type.HORIZONTAL) {
+            var wall = new Wall();
+            var door = state("oak_modern_panel_door").with(FACING, front);
+            var flush = door.with(PanelDoorBlock.OFFSET, PanelDoorBlock.Mount.ARCH);
+            var behind = ORIGIN.offset(front.getOpposite());
+            var frame = state("walnut_georgian_arch");
+            wall.blocks.put(ORIGIN, door);
+            wall.blocks.put(behind, frame.with(FACING, front.rotateYClockwise()));
+            assertEquals(68, PanelDoorBlock.depth(wall, ORIGIN, flush));
+            wall.blocks.put(behind, frame.with(FACING, front.getOpposite()));
+            assertEquals(64, PanelDoorBlock.depth(wall, ORIGIN, flush));
+
+            // Inside the projecting front half of the leaf, outside the ordinary arch mount.
+            var atJamb = Box.of(Vec3d.ofCenter(ORIGIN).offset(front,-30/64.),.01,.1,.01);
+            wall.occupant = atJamb;
+            assertFalse(editPanel(wall,ORIGIN,flush));
+            assertSame(door, wall.state(ORIGIN));
+            wall.occupant = null;
+            assertTrue(editPanel(wall,ORIGIN,flush));
+            assertTrue(togglePanel(wall,ORIGIN));
+            wall.occupant = atJamb;
+            assertFalse(togglePanel(wall,ORIGIN));
+            // Clear of the rear timber face, still within the ordinary mount.
+            var behindJamb = Box.of(Vec3d.ofCenter(ORIGIN).offset(front,-38/64.),.01,.1,.01);
+            wall.occupant = behindJamb;
+            assertTrue(togglePanel(wall,ORIGIN));
+            assertSame(flush, wall.state(ORIGIN));
+
+            // A missing arch section changes only that leaf's depth, whichever half was clicked.
+            var across = front.rotateYClockwise();
+            var other = ORIGIN.offset(across);
+            wall.blocks.put(other,flush);
+            assertTrue(togglePanel(wall,other));
+            wall.occupant = atJamb;
+            assertFalse(togglePanel(wall,other));
+            wall.occupant = behindJamb.offset(across.getOffsetX(),0,across.getOffsetZ());
+            assertFalse(togglePanel(wall,ORIGIN));
+            wall.occupant = behindJamb;
+            assertTrue(togglePanel(wall,other));
+        }
+    }
+
+    @Test void archOffsetChecksBothSidesOfTheRevealBeforeMovingTheWholeDoor() {
+        for (var offset : List.of(PanelDoorBlock.Mount.ARCH, PanelDoorBlock.Mount.REVEAL, PanelDoorBlock.Mount.ARCH_CENTRE)) {
+            var wall = new Wall();
+            var door = Oikos.PANEL_DOORS.get(0).getDefaultState().with(FACING, Direction.NORTH);
+            var inset = door.with(PanelDoorBlock.OFFSET, offset);
+            wall.blocks.put(ORIGIN, door);
+            wall.blocks.put(ORIGIN.east(), door);
+            wall.denied = ORIGIN.east().south();
+            assertFalse(editPanel(wall, ORIGIN, inset));
+            assertEquals(0, wall.writes);
+            wall.denied = null;
+            assertTrue(editPanel(wall, ORIGIN, inset));
+            wall.unloaded = ORIGIN.south();
+            assertFalse(togglePanel(wall, ORIGIN.east()));
+            wall.unloaded = null;
+            wall.denied = ORIGIN.north();
+            assertFalse(editPanel(wall, ORIGIN.east(), inset.with(FACING, Direction.EAST)));
+            assertEquals(2, wall.writes);
+            assertSame(inset, wall.state(ORIGIN));
+            assertSame(inset, wall.state(ORIGIN.east()));
+        }
+    }
+
+    @Test void furnitureEditsStopAtGapsChangesOfDepthAndProtectedPieces() {
+        var desk = state("oak_georgian_dressing_table").with(FACING,Direction.NORTH);
+        var mirror = state("walnut_gothic_mirror").with(FACING,Direction.NORTH);
+        var table = state("walnut_modern_table");
+        for (var original : List.of(desk,mirror,table)) {
+            var wall = new Wall();
+            var target = original == table ? table.cycle(TableBlock.HEIGHT) : original.with(FACING,Direction.EAST);
+            var end = ORIGIN.east(3);
+            for (int i=0; i<=3; i++) wall.blocks.put(ORIGIN.east(i),original);
+            wall.blocks.put(ORIGIN.east(5),original);
+            if (original == mirror) {
+                wall.blocks.put(ORIGIN.up(),mirror);
+                wall.blocks.put(ORIGIN.west(),mirror);
+                wall.blocks.put(ORIGIN.west().south(),state("oak_georgian_panelling").with(FACING,Direction.NORTH));
+            }
+            if (original == table) wall.blocks.put(ORIGIN.south(),table);
+            wall.denied = end;
+            assertFalse(FurnitureCluster.edit(wall,ORIGIN,target));
+            assertEquals(0,wall.writes);
+            wall.denied = null;
+            wall.failWrite = end;
+            assertFalse(FurnitureCluster.edit(wall,ORIGIN,target));
+            assertSame(original,wall.state(ORIGIN));
+            wall.failWrite = null;
+            assertTrue(FurnitureCluster.edit(wall,ORIGIN,target));
+            assertSame(original,wall.state(ORIGIN.east(5)));
+            for (int i=0; i<=3; i++) assertSame(original == table ? target : original.with(FACING,Direction.SOUTH),
+                    wall.state(ORIGIN.east(i)));
+            if (original == mirror) {
+                assertSame(mirror,wall.state(ORIGIN.west()));
+                assertSame(wall.state(ORIGIN),wall.state(ORIGIN.up()));
+            }
+            if (original == table) assertSame(target,wall.state(ORIGIN.south()));
         }
     }
 

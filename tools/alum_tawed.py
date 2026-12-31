@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 from bookshelf import joint, row
-from materials import BOOKS as ORIGINAL, GOLD_LEAF, POLISHED_METAL, pattern, rgb
+from materials import BOOKS as ORIGINAL, BOOK_GILT, GOLD_LEAF, pattern, rgb
 from preview import (COPPER, INK, OUT, PAPER, bank, door_wall, font, material,
                      pair, passage, put, render, resource)
 
@@ -218,7 +218,7 @@ def binding(index, companion):
     color[ink == "+"] *= .75
     foil = ink == "#"
     color[foil] = GOLD
-    spec[foil] = POLISHED_METAL
+    spec[foil] = BOOK_GILT
     spec[ink == ":", 0] = 56
     relief = foil.astype(float) - (ink == "+")*.8
     for channel, axis in enumerate((1, 0)):
@@ -243,9 +243,9 @@ def sheet(index):
         main[:, 48:] = companion[:, :16]
         main[32:, 16:48] = companion[:32, 16:48]
     color, spec, normals = (np.array(rgb(layer), dtype=float) for layer in maps)
-    gold = spec[:, :, 1] == POLISHED_METAL[1]
+    gold = spec[:, :, 1] == BOOK_GILT[1]
     assert gold.any() and np.all(color[gold] == GOLD)
-    assert np.all(spec[gold] == POLISHED_METAL)
+    assert np.all(spec[gold] == BOOK_GILT)
     return color, spec, normals
 
 

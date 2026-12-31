@@ -6,6 +6,7 @@ const { inset: offset, sweep, rail: drawRail, chairRail } = require('../moulding
 // Cabinet parts are local to a north-facing case. X runs right as seen by
 // the player, Y runs up, and Z goes into the case. One block is 64 units.
 module.exports = function casework(style, segment, inventory = false) {
+  if (style === 'gothic' || style === 'georgian') require('../frozen-geometry.cjs')('cabinets');
   const list = [],
     timber = 'wood',
     vertical = 'vertical',

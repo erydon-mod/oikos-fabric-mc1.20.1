@@ -28,10 +28,11 @@ abstract class AxiomLegacyStackMixin {
                                            Operation<BlockState> original, @Local WorldChunk chunk,
                                            @Share("columns") LocalRef<Map<WorldChunk, SynapheiaColumns>> edits) {
         var old = original.call(section, x, y, z, state, lock);
-        if (old != state && (SynapheiaColumns.grouped(old) || SynapheiaColumns.grouped(state))) {
+        if (old != state && (SynapheiaColumns.tracked(old) || SynapheiaColumns.tracked(state)
+                || SynapheiaColumns.supportsRailing(chunk, section, x, y, z))) {
             if (edits.get() == null) edits.set(new IdentityHashMap<>());
             edits.get().computeIfAbsent(chunk, c -> new SynapheiaColumns(c.getBottomY(), c.getHeight()))
-                    .mark(chunk, section, x, y, z);
+                    .mark(chunk, section, x, y, z, old, state);
         }
         return old;
     }

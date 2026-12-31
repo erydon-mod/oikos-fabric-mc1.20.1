@@ -1,6 +1,9 @@
 package com.oliver.oikos.client;
 
+import com.oliver.oikos.BathroomBlock;
 import com.oliver.oikos.ChairBlock;
+import com.oliver.oikos.DressingTableBlock;
+import com.oliver.oikos.FourPosterBedBlock;
 import com.oliver.oikos.Oikos;
 import net.minecraft.block.BlockState;
 import net.minecraft.registry.Registries;
@@ -23,10 +26,14 @@ public final class BreakParticles {
         if (outline.isEmpty()) return;
         var bounds = outline.getBoundingBox();
         double dx = bounds.getXLength(), dy = bounds.getYLength(), dz = bounds.getZLength();
-        // Two samples per axis give each half of a two-block chair eight particles.
+        // Two samples per axis give each half of a paired fixture eight particles.
         // Single-block furniture can afford four along its longest axis (2 x 2 x 4).
         int nx = 2, ny = 2, nz = 2;
-        if (!(state.getBlock() instanceof ChairBlock)) {
+        if (state.getBlock() instanceof FourPosterBedBlock) {
+            // Six cells break together per bed place.
+            nx = nz = 1;
+        } else if (!(state.getBlock() instanceof ChairBlock || state.getBlock() instanceof DressingTableBlock
+                || state.getBlock() instanceof BathroomBlock && BathroomBlock.isPaired(state))) {
             if (dy >= dx && dy >= dz) ny = 4;
             else if (dx >= dz) nx = 4;
             else nz = 4;

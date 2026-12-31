@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from materials import BOOKS, WOODS
+from bookshelf import DOOR_BOOK_SCALE, DOOR_DEPTH
 
 ASSETS = Path(__file__).resolve().parents[1]/"src/main/resources/assets/oikos"
 OUT = Path(__file__).resolve().parents[1]/"docs"
@@ -50,7 +51,7 @@ def studio(maps, face, tx, ty, lx, ly, lz, light):
 def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, reverse=False, lower=None,
            *, narrow=0, opening=False, closed=False, handle=False, hinge=None, study=None):
     """Depth-test the three visible orientations using their actual UV rectangles."""
-    cabinet = resource("door_case" if closed else "bookshelf")
+    cabinet = resource("door_case" if closed or hinge is not None else "bookshelf")
     def volumes(number):
         return resource(f"books/{number}")["elements"] if study is None else study.layouts[number]
     upper_books = volumes(layout)
@@ -68,7 +69,7 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
     w, h = np.ceil(size*np.sum(abs(basis[:2]), axis=1)).astype(int)+2
     if hinge is not None:
         right_leaf, span, eye_height = hinge
-        # At 90 degrees the camera looks at the back bank of the left leaf.
+        # At 90 degrees the camera looks at the polished back of the left leaf.
         # Use its local coordinates, with the free edge on the left.
         width = 58 if reverse else 61
         yaw = -90 if reverse else (-60 if right_leaf else 60)
@@ -86,8 +87,10 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
     if opening:
         elements = list(resource("door_frame")["elements"])
     else:
-        elements = cabinet["elements"] + [e for e in upper_books if e["from"][1] > 8]
-        elements.extend(e for e in lower_books if e["from"][1] < 8)
+        elements = list(cabinet["elements"])
+        if not (reverse and hinge is not None):
+            elements.extend(e for e in upper_books if e["from"][1] > 8)
+            elements.extend(e for e in lower_books if e["from"][1] < 8)
         for flag, end in ((1, "left"), (2, "right")):
             if joins & flag:
                 lesser = x - int((end == "right") != reverse)
@@ -106,10 +109,14 @@ def render(wood, layout, size, yaw=24, pitch=15, position=(0, 0, 0), joins=0, re
         x1, y1, z1 = np.array(e["to"])*4
         left, right = 64-x1, 64-x0
         first = next(iter(e["faces"].values()))
-        # The closed case and open frame are authored at their finished depth.
-        # Both poses reuse the ordinary book banks and the full-depth grips.
-        if hinge is not None or (closed and first["texture"] != "#wood"):
-            z0, z1 = z0/4, z1/4
+        # The polished case is already at its finished depth. The book bank
+        # and the paired recessed pulls use different depth scales.
+        if hinge is not None or closed:
+            if first["texture"] != "#wood":
+                factor = DOOR_DEPTH/64 if first["texture"] == "#pull" else DOOR_BOOK_SCALE
+                z0, z1 = z0*factor, z1*factor
+            elif reverse:
+                z0, z1 = DOOR_DEPTH-z1, DOOR_DEPTH-z0
         if hinge is not None:
             if first["texture"] == "#wood":
                 left = left if left <= 32 else left-64+width
@@ -255,11 +262,11 @@ def proof():
     draw.text((1608, 115), "64×     /     Double-sided     /     Design study", fill=COPPER, font=font(23), anchor="rs")
     draw.line((70, 162, 1610, 162), fill="#cdbba6", width=2)
     for i, wood in enumerate(WOODS):
-        x = 443 + i*794
+        x = round((i + .5)*1560/len(WOODS)) + 60
         layer = Image.new("L", page.size)
         ImageDraw.Draw(layer).ellipse((x-240, 630, x+230, 733), 92)
         page.paste("#593825", mask=layer.filter(ImageFilter.GaussianBlur(25)))
-        view = render(wood, (0, 10)[i], 820, 23, 16)
+        view = render(wood, (0, 10, 4)[i], 742, 23, 16)
         put(page, view.resize((view.width//2, view.height//2), Image.Resampling.LANCZOS), x, 191)
         draw.text((x, 767), "Polished "+wood, fill=INK, font=font(31, True), anchor="mt")
     draw.line((70, 831, 1610, 831), fill="#cdbba6", width=2)

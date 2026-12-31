@@ -41,7 +41,7 @@ class BookshelfDoorPreviewTest {
         this.binding = binding;
         withAtlas(sprites -> {
             var banks = banks(binding, sprites);
-            for (var wood : List.of("walnut", "oak")) {
+            for (var wood : List.of("walnut", "oak", "ebony")) {
                 for (var front : List.of(Direction.NORTH, Direction.EAST)) {
                     checkPanel(wood, front, banks, sprites);
                 }
@@ -57,8 +57,8 @@ class BookshelfDoorPreviewTest {
         var renderer = IndigoRenderer.INSTANCE;
         var tiles = Arrays.copyOf(sprites, BOOKS);
         var models = new EnumMap<Direction, Models>(Direction.class);
-        var leaves = new DoorLeaves(bake(id, Direction.NORTH, tiles[0]),
-                renderer, tiles, banks.get(Direction.NORTH), banks.get(Direction.SOUTH),
+        var leaves = new DoorLeaves(bake(id + "_door", Direction.NORTH, tiles[0]),
+                renderer, tiles, banks.get(Direction.NORTH).inDoor(renderer, Direction.NORTH),
                 bake("door_pull", Direction.NORTH, sprites[BRASS]));
         var handle = bake("door_pull", front, sprites[BRASS]);
         int handleFaces = handle.getQuads(null, null, Random.create(0)).size();
@@ -71,13 +71,13 @@ class BookshelfDoorPreviewTest {
             var closed = bake(id + "_door", facing, tiles[0]);
             models.put(facing, new Models(new BookshelfModel(frame, facing, renderer, tiles, a, b),
                     new BookshelfModel(closed, facing, renderer, tiles,
-                            a.inDoor(renderer, facing), b.inDoor(renderer, facing),
-                            BookshelfModel.inDoor(handle, renderer, facing)),
+                            a.inDoor(renderer, facing), null,
+                            BookshelfModel.mountPull(handle, renderer, facing)),
                     new OpenDoorModel(open, renderer, tiles, leaves)));
             checkOtherBinding(wood, facing, models.get(facing));
         }
         for (int width : List.of(1, 2, 4)) {
-            for (int parity : List.of(0, 1)) {
+            for (int parity : List.of(0, 1, 2, 3)) {
                 exercise(shelf, door, front, models, width, parity, handleFaces);
             }
         }
@@ -132,6 +132,7 @@ class BookshelfDoorPreviewTest {
                 for (int y = -1; y <= 3; y++) {
                     Direction facing = ((x + y + parity) & 1) == 0 ? front : front.getOpposite();
                     boolean inside = x >= 0 && x < width && y >= 0 && y < 3;
+                    if (inside && parity >= 2) facing = parity == 2 ? front : front.getOpposite();
                     var state = inside ? door.getDefaultState().with(BookshelfDoorBlock.OPEN, opening != null)
                             .with(BookshelfDoorBlock.SWING_BACK, opening != null && facing != opening)
                             : shelf.getDefaultState();
@@ -147,11 +148,11 @@ class BookshelfDoorPreviewTest {
                     if (state.isOf(door)) {
                         if (opening != null) assertEquals(opening, BookshelfDoorBlock.openingSide(state));
                         var mesh = render(wall, pos, opening != null ? models.get(opening).open : model.closed);
-                        checkDoor(mesh, pos, front, x, y, width, facing, opening, handleFaces);
+                        checkDoor(mesh, pos, front, x, y, width, facing, opening, handleFaces, parity >= 2);
                         if (width == 1) {
-                            var books = singleLeafBooks(mesh, front, facing, opening);
+                            var books = singleLeafBooks(mesh, pos);
                             if (opening == null) closedBanks.put(pos, books);
-                            else assertEquals(closedBanks.get(pos), books, "single leaf must retain both complete banks");
+                            else assertEquals(closedBanks.get(pos), books, "single leaf must keep its original front bank");
                         }
                     } else if (y >= 0 && y < 3) {
                         checkBesideDoor(render(wall, pos, model.shelf), front, x == -1);
@@ -163,22 +164,21 @@ class BookshelfDoorPreviewTest {
         }
     }
 
-    // Count each layout's quads separately on the two physical faces. A single
-    // leaf must carry every book through the turn without splitting a binding.
-    private Map<Integer, Integer> singleLeafBooks(Mesh mesh, Direction front, Direction facing, Direction opening) {
+    // The selected fore-edge must stay on the same physical side, even
+    // when the player opens the door from the passage.
+    private Map<Integer, Integer> singleLeafBooks(Mesh mesh, BlockPos pos) {
         var books = new HashMap<Integer, Integer>();
+        int layout = Synapheia.books(pos.getX(), pos.getY(), pos.getZ()).front();
+        int phase = Synapheia.rowPhase(pos.getX(), pos.getY(), pos.getZ());
         mesh.forEach(q -> {
             int slot = binding.slot(q);
             if (slot < BOOKS || slot == BRASS) return;
             assertTrue(slot < JOINTS, "unexpected seam book on a single door");
-            // The 90-degree rotation puts the centre of the 16px leaf 8px
-            // out from the hinge, on the viewer's left.
-            boolean near = opening == null ? depth(front, q, 0) < (front == facing ? 8 : 56)
-                    : across(front, q, 0) < (opening == front ? 3 - 8 : 61 + 8);
-            books.merge(near ? slot : -slot, 1, Integer::sum);
+            int row = q.y(0) < .5f ? Synapheia.lowerRow(layout, phase) : layout;
+            assertEquals(row, (slot - BOOKS) / TEXTURES);
+            books.merge(slot, 1, Integer::sum);
         });
-        assertTrue(books.keySet().stream().anyMatch(slot -> slot > 0), "missing near bank");
-        assertTrue(books.keySet().stream().anyMatch(slot -> slot < 0), "missing far bank");
+        assertFalse(books.isEmpty());
         return books;
     }
 
@@ -202,14 +202,37 @@ class BookshelfDoorPreviewTest {
     }
 
     private void checkDoor(Mesh mesh, BlockPos pos, Direction front, int x, int y, int width,
-                           Direction facing, Direction opening, int handleFaces) {
+                           Direction facing, Direction opening, int handleFaces, boolean aligned) {
         boolean open = opening != null;
         Leaf left = new Leaf(width), right = new Leaf(width);
-        int[] counts = new int[5]; // frame, bank, seam, near pull, far pull
+        int[] counts = new int[6]; // frame, bank, seam, near pull, far pull, backing
         BitSet[] frame = { new BitSet(), new BitSet() };
+        int[] hingeCaps = {0};
         mesh.forEach(q -> {
             if (open && x > 0 && x < width - 1 && y == 1) fail("interior door piece");
             int slot = binding.slot(q);
+            // The complete hinge cap is exactly on the wall plane at 90°.
+            // Its inward normal keeps it distinct from the outward rail.
+            if (open && width == 1 && q.lightFace() == opening.getOpposite()
+                    && depth(front, q, 0) == (opening == front ? 0 : 64)) {
+                assertNull(q.cullFace());
+                assertTrue(slot < BOOKS);
+                var span = new DoubleSummaryStatistics();
+                var height = new DoubleSummaryStatistics();
+                for (int i = 0; i < 4; i++) {
+                    assertEquals(opening == front ? 0 : 64, depth(front, q, i));
+                    float u = across(front, q, i);
+                    span.accept(opening == front ? u : 64 - u);
+                    height.accept(q.y(i));
+                    assertEquals(1 - q.y(i), q.v(i), .00001);
+                }
+                assertEquals(-13, span.getMin(), .00001, "The case projects over the adjacent wall");
+                assertEquals(3, span.getMax(), .00001, "Meet the inner jamb edge");
+                assertEquals(0, height.getMin());
+                assertEquals(1, height.getMax());
+                hingeCaps[0]++;
+                return;
+            }
             if (outside(q, front)) {
                 assertTrue(open, "closed door extends outside its block");
                 boolean atLeft = width == 1 ? across(front, q, 0) < 32 : x == 0;
@@ -220,6 +243,10 @@ class BookshelfDoorPreviewTest {
             float offset = (open ? opening : facing) == front ? 0 : 48;
             for (int i = 0; i < 4; i++) {
                 float d = depth(front, q, i) - offset;
+                if (!open && slot >= BOOKS && slot != BRASS) {
+                    float inside = facing == front ? d : 16-d;
+                    assertTrue(inside >= .999 && inside <= 13.501, "binding cuts into the polished back");
+                }
                 assertTrue(d >= -.001 && d <= 16.001, "frame, books or hardware extend into the passage");
             }
             if (slot == BRASS) {
@@ -235,6 +262,11 @@ class BookshelfDoorPreviewTest {
                 }
             } else if (slot < BOOKS) {
                 counts[0]++;
+                if (!open && q.lightFace() == facing.getOpposite()
+                        && Math.abs(depth(front,q,0) - (facing == front ? 15.5 : 48.5)) < .001) {
+                    counts[5]++;
+                    assertNull(q.cullFace(), "a wall beyond the passage must not hide the back");
+                }
                 assertEquals(Synapheia.repeatTileIndex(pos.getX(), pos.getY(), pos.getZ(), q.lightFace()), slot);
                 if (open) {
                     // Every vertex of a quad must lie within the same outer strip.
@@ -271,6 +303,7 @@ class BookshelfDoorPreviewTest {
                 counts[slot < JOINTS ? 1 : 2]++;
             }
         });
+        assertEquals(open && width == 1 ? 1 : 0, hingeCaps[0]);
         int pullPerFace = y == 0 ? handleFaces / 2 : 0;
         int fixed = !open && x == width - 1 ? pullPerFace : 0;
         assertEquals(fixed, counts[3]);
@@ -286,10 +319,11 @@ class BookshelfDoorPreviewTest {
             assertEquals(area, frame[0].cardinality());
             assertEquals(area, frame[1].cardinality());
         } else {
-            int seams = (x > 0 ? 1 : 0) + (x < width - 1 ? 1 : 0);
+            int seams = aligned ? (x > 0 ? 1 : 0) + (x < width - 1 ? 1 : 0) : 0;
             assertEquals(28 - 7 * seams, counts[0]);
             assertTrue(counts[1] > 0);
-            assertEquals(12 * seams, counts[2]);
+            assertEquals(6 * seams, counts[2]);
+            assertEquals(1, counts[5], "continuous rear board");
         }
     }
 
@@ -395,6 +429,14 @@ class BookshelfDoorPreviewTest {
         Direction join = onLeft ? front.rotateYCounterclockwise() : front.rotateYClockwise();
         mesh.forEach(q -> {
             int slot = binding.slot(q);
+            // The narrow leaf projects 13 texels into this neighbouring
+            // cell. No shelf face at either wall plane can face inward too.
+            if (q.lightFace().getAxis() == front.getAxis()) {
+                float plane = q.lightFace() == front ? 64 : 0;
+                assertFalse(depth(front, q, 0) == plane && depth(front, q, 1) == plane
+                        && depth(front, q, 2) == plane && depth(front, q, 3) == plane,
+                        "An inward shelf face competes with the open case");
+            }
             if (join == q.cullFace()) {
                 assertTrue(slot < BOOKS, "only the outer wood face may remain against the jamb");
                 edges[2]++;

@@ -3,7 +3,7 @@
   "id": "oikos",
   "version": "${version}",
   "name": "ERYDON Oikos",
-  "description": "Klismos chairs, wall panelling, decorative cabinets, double-sided bookshelves and animated hidden doors in polished walnut and oak for the ERYDON Collection.",
+  "description": "Architectural woodwork, furniture, lighting and hidden passages in oak, walnut and ebony for the ERYDON Collection.",
   "authors": ["Oliver"],
   "contact": {
     "homepage": "https://erydon.co.uk",
@@ -13,8 +13,12 @@
   "license": "LicenseRef-Oliver-Restricted-1.0",
   "environment": "*",
   "entrypoints": {
-    "main": ["com.oliver.oikos.Oikos"],
-    "client": ["com.oliver.oikos.client.OikosClient"]
+    "main": ["com.oliver.oikos.options.Options", "com.oliver.oikos.Oikos"],
+    "client": [
+      "com.oliver.oikos.options.OptionsClient",
+      "com.oliver.oikos.client.RendererNotice",
+      "com.oliver.oikos.client.OikosClient"
+    ]
   },
   "mixins": [
     "oikos.cabinets.mixins.json",

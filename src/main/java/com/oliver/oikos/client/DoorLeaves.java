@@ -19,8 +19,8 @@ import java.util.function.Consumer;
 
 import static com.oliver.oikos.BookshelfDoorBlock.*;
 
-/** Reuse the shelf's banks. Size the boards in their own texture space, then
- * reuse the transformed rows across chunk rebuilds. */
+/** Reuse the closed leaf's polished case and single, deeper book bank.
+ * The complete assembly moves together, including when opened from behind. */
 final class DoorLeaves {
     private static final float RIM = 3 / 64f;
     private final Casework casework;
@@ -30,7 +30,7 @@ final class DoorLeaves {
     // each pose once per atlas and share it between both timbers. No world
     // or position enters the key. Unused rows and poses cost nothing.
     static final class Rows {
-        private record Pose(Mesh row, DoorSwing size, Direction opening, boolean left) {}
+        private record Pose(Mesh row, DoorSwing size, Direction opening, boolean left, boolean reversed) {}
         private final ConcurrentHashMap<Pose, Mesh> poses = new ConcurrentHashMap<>();
         private final Renderer renderer;
 
@@ -38,38 +38,37 @@ final class DoorLeaves {
             this.renderer = renderer;
         }
 
-        Mesh posed(Mesh row, DoorSwing size, Direction opening, boolean left) {
-            return poses.computeIfAbsent(new Pose(row, size, opening, left), this::bake);
+        Mesh posed(Mesh row, DoorSwing size, Direction opening, boolean left, boolean reversed) {
+            return poses.computeIfAbsent(new Pose(row, size, opening, left, reversed), this::bake);
         }
 
         private Mesh bake(Pose pose) {
             var builder = renderer.meshBuilder();
-            var transform = new Hinge(builder.getEmitter(), pose.size, pose.opening, pose.left, 0, true);
+            var transform = new Hinge(builder.getEmitter(), pose.size, pose.opening, pose.left, 0, true, pose.reversed);
             pose.row.forEach(transform);
             return builder.build();
         }
     }
-    private final BookshelfModel.Bank north, south;
+    private final BookshelfModel.Bank books;
 
     record Casework(BookshelfModel.Panels[] narrow, BookshelfModel.Panels[] wide, Mesh leftPull, Mesh rightPull) {
-        static Casework bake(BakedModel shelf, Renderer renderer, Sprite[] tiles, Mesh pull) {
+        static Casework bake(BakedModel door, Renderer renderer, Sprite[] tiles, Mesh pull) {
             return new Casework(
-                    BookshelfModel.bakeCabinet(shelf, renderer, tiles, false, DoorSwing.NARROW),
-                    BookshelfModel.bakeCabinet(shelf, renderer, tiles, false, DoorSwing.WIDE),
+                    BookshelfModel.bakeCabinet(door, renderer, tiles, false, DoorSwing.NARROW),
+                    BookshelfModel.bakeCabinet(door, renderer, tiles, false, DoorSwing.WIDE),
                     mount(renderer, pull, false), mount(renderer, pull, true));
         }
     }
 
-    DoorLeaves(BakedModel shelf, Renderer renderer, Sprite[] tiles,
-               BookshelfModel.Bank northBooks, BookshelfModel.Bank southBooks, BakedModel handle) {
-        this(Casework.bake(shelf, renderer, tiles, BookshelfModel.bakePull(handle, renderer)), northBooks, southBooks, new Rows(renderer));
+    DoorLeaves(BakedModel door, Renderer renderer, Sprite[] tiles,
+               BookshelfModel.Bank books, BakedModel handle) {
+        this(Casework.bake(door, renderer, tiles, BookshelfModel.bakePull(handle, renderer)), books, new Rows(renderer));
     }
 
-    DoorLeaves(Casework casework, BookshelfModel.Bank northBooks, BookshelfModel.Bank southBooks, Rows rows) {
+    DoorLeaves(Casework casework, BookshelfModel.Bank books, Rows rows) {
         this.rows = rows;
         this.casework = casework;
-        north = northBooks;
-        south = southBooks;
+        this.books = books;
     }
 
     // Bake the recessed grip on the free stile. A half turn exchanges both
@@ -128,31 +127,32 @@ final class DoorLeaves {
 
     private void leaf(QuadEmitter out, BlockPos pos, Direction opening, int mask, DoorSwing size,
                       boolean left, Synapheia.BookPair pair, int phase, boolean reversed) {
-        var transform = new Hinge(out, size, opening, left, mask, false);
+        var transform = new Hinge(out, size, opening, left, mask, false, reversed);
+        Direction fixed = reversed ? opening.getOpposite() : opening;
         int joins = ~mask & (TOP | BOTTOM);
         for (var panels : size == DoorSwing.NARROW ? casework.narrow : casework.wide) {
             Direction face = switch (panels.face()) {
-                case NORTH -> opening;
-                case SOUTH -> opening.getOpposite();
-                case EAST -> opening.rotateYClockwise();
-                case WEST -> opening.rotateYCounterclockwise();
+                case NORTH -> fixed;
+                case SOUTH -> fixed.getOpposite();
+                case EAST -> fixed.rotateYClockwise();
+                case WEST -> fixed.rotateYCounterclockwise();
                 default -> panels.face();
             };
             int tile = Synapheia.repeatTileIndex(pos.getX(), pos.getY(), pos.getZ(), face);
             for (var part : panels.parts()) part.heights()[joins >> 2][tile].forEach(transform);
         }
         boolean lower = (joins & BOTTOM) != 0;
-        if (!lower) (left ? casework.leftPull : casework.rightPull).forEach(transform);
-        books(out, north, reversed ? pair.back() : pair.front(), phase, lower, size, opening, left);
-        books(out, south, reversed ? pair.front() : pair.back(), phase, lower, size, opening, left);
-    }
-
-    private void books(QuadEmitter out, BookshelfModel.Bank bank, int index, int phase, boolean lower,
-                       DoorSwing size, Direction opening, boolean left) {
-        Mesh upper = bank.books()[index].upper();
-        Mesh base = bank.books()[Synapheia.lowerRow(index, phase)].bottom(lower);
-        rows.posed(upper, size, opening, left).outputTo(out);
-        rows.posed(base, size, opening, left).outputTo(out);
+        if (!lower) {
+            // The paired pulls always sit on the free stile, independent of
+            // which face was chosen for the swing.
+            var grip = reversed ? new Hinge(out, size, opening, left, mask, false, false) : transform;
+            (left ? casework.leftPull : casework.rightPull).forEach(grip);
+        }
+        int index = pair.front();
+        Mesh upper = books.books()[index].upper();
+        Mesh base = books.books()[Synapheia.lowerRow(index, phase)].bottom(lower);
+        rows.posed(upper, size, opening, left, reversed).outputTo(out);
+        rows.posed(base, size, opening, left, reversed).outputTo(out);
     }
 
     /** Rigid rotation of the finished leaf. No per-vertex allocation or atlas lookup. */
@@ -162,7 +162,7 @@ final class DoorLeaves {
         private final float ox, oz, xx, xz, zx, zz, bookScale;
         private final boolean books;
 
-        Hinge(QuadEmitter out, DoorSwing size, Direction opening, boolean left, int mask, boolean books) {
+        Hinge(QuadEmitter out, DoorSwing size, Direction opening, boolean left, int mask, boolean books, boolean reversed) {
             this.books = books;
             this.out = out;
             this.mask = mask;
@@ -172,12 +172,20 @@ final class DoorLeaves {
             float cos = (float) size.cos, sin = (float) size.sin;
             float width = (float) size.width, depth = (float) DoorSwing.DEPTH;
             // Flat X points from screen right to left, flat Z from front to back.
-            xx = dir * (ix * cos + nx * sin);
-            xz = dir * (iz * cos + nz * sin);
-            zx = ix * sin - nx * cos;
-            zz = iz * sin - nz * cos;
-            ox = .5f + nx * .5f + ix * (RIM - .5f) - zx * depth - (left ? xx * width : 0);
-            oz = .5f + nz * .5f + iz * (RIM - .5f) - zz * depth - (left ? xz * width : 0);
+            // Opening from the passage rotates the flat assembly by a half
+            // turn *before* the hinge rotation. Reversing both axes preserves
+            // winding, keeps the same books and projects the same grain.
+            float sign = reversed ? -1 : 1;
+            xx = sign * dir * (ix * cos + nx * sin);
+            xz = sign * dir * (iz * cos + nz * sin);
+            zx = sign * (ix * sin - nx * cos);
+            zz = sign * (iz * sin - nz * cos);
+            float edge = left != reversed ? width : 0;
+            // At 90 degrees the cap lies exactly on the wall plane. It faces
+            // into the jamb, opposite the outward faces of the frame.
+            float rear = reversed ? 0 : depth;
+            ox = .5f + nx * .5f + ix * (RIM - .5f) - zx * rear - xx * edge;
+            oz = .5f + nz * .5f + iz * (RIM - .5f) - zz * rear - xz * edge;
             bookScale = (width - 2 * RIM) / (1 - 2 * RIM);
         }
 
@@ -190,10 +198,7 @@ final class DoorLeaves {
             float ax = normal.getOffsetX(), az = normal.getOffsetZ();
             for (int i = 0; i < 4; i++) {
                 float x = q.x(i), z = q.z(i);
-                if (books) {
-                    x = RIM + (x - RIM) * bookScale;
-                    z *= (float) DoorSwing.DEPTH;
-                }
+                if (books) x = RIM + (x - RIM) * bookScale;
                 out.pos(i, ox + xx * x + zx * z, q.y(i), oz + xz * x + zz * z);
                 out.normal(i, xx * ax + zx * az, normal.getOffsetY(), xz * ax + zz * az);
             }

@@ -6,7 +6,7 @@ import net.minecraft.util.math.ChunkSectionPos;
 import net.minecraft.util.math.MathHelper;
 import org.jetbrains.annotations.Nullable;
 
-/** Reversible seven-tick easing shared by cabinet doors and hidden bookshelves. */
+/** Reversible seven-tick easing shared by panel doors, cabinet doors and hidden bookshelves. */
 public record HingeMotion(long started, float from, boolean opening) {
     private static final int TICKS = 7;
     // One counter per client, independent of potentially large time corrections

@@ -6,6 +6,7 @@ const { sweep, rail: drawRail, chairRail } = require('../moulding.cjs');
 // A bay of the Oikos panelling studies. X reads left to right, Y runs up,
 // Z goes into the wall. Only draw surfaces visible on the finished carving.
 module.exports = function design(style, levels) {
+  if (style === 'gothic' || style === 'georgian') require('../frozen-geometry.cjs')('panelling');
   const pieces = { body: [], left: [], right: [], join_left: [], join_right: [] };
   const modern = style === 'modern',
     georgian = style === 'georgian';

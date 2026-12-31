@@ -55,6 +55,15 @@ class BookshelfPreviewTest {
 
     // Reserve a separate sprite for every (layout, texture) pair. That makes
     // a stale bank from the other binding visible even when its geometry matches.
+    static int timberOffset(String wood) {
+        return switch (wood) {
+            case "walnut" -> 0;
+            case "oak" -> 36;
+            case "ebony" -> 72;
+            default -> throw new IllegalArgumentException(wood);
+        };
+    }
+
     static final int SLOTS = 1024, BRASS = SLOTS - 1, BOOKS = 36, TEXTURES = 12 + 24;
     static final int JOINTS = BOOKS + 12 * TEXTURES, EDGE_LEFT = JOINTS + 12 * TEXTURES;
     static final int EDGE_RIGHT = EDGE_LEFT + TEXTURES;
@@ -156,7 +165,7 @@ class BookshelfPreviewTest {
         withAtlas(sprites -> {
             var renderer = IndigoRenderer.INSTANCE;
             books = banks(binding, sprites);
-            for (String wood : List.of("walnut", "oak")) {
+            for (String wood : List.of("walnut", "oak", "ebony")) {
                 var block = binding.shelf(wood);
                 var other = binding.shelf(wood.equals("oak") ? "walnut" : "oak");
                 var differentBinding = binding.other().shelf(wood);
@@ -399,7 +408,7 @@ class BookshelfPreviewTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"LEATHER,walnut", "LEATHER,oak", "ALUM_TAWED,walnut", "ALUM_TAWED,oak"})
+    @CsvSource({"LEATHER,walnut", "LEATHER,oak", "ALUM_TAWED,walnut", "ALUM_TAWED,oak", "LEATHER,ebony", "ALUM_TAWED,ebony"})
     void positionlessPreviewsPreserveTheFrameAndTwoFullyBakedFacesWithoutARenderer(Binding binding, String timber) {
         var atlas = new Identifier("oikos", "test_atlas");
         try (var data = new SpriteContents(atlas, new SpriteDimensions(64, 64), new NativeImage(64, 64, false),
@@ -435,7 +444,7 @@ class BookshelfPreviewTest {
         return bake(path, facing, sprite, ignored -> sprite);
     }
 
-    private static BakedModel bake(String path, Direction facing, Sprite sprite, Function<String, Sprite> resolve) {
+    static BakedModel bake(String path, Direction facing, Sprite sprite, Function<String, Sprite> resolve) {
         var id = new Identifier("oikos", "block/" + path);
         var model = read(id);
         model.setParents(BookshelfPreviewTest::read);

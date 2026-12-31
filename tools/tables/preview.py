@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cabinets.preview import COPPER, INK, OUT, font, groups, page, project_wood, put, render_mesh
 
 
-def run(style, length):
+def run(style, length, *, low=False):
     pieces = []
     for cell in range(length):
         # Positive world X is left in this north-facing view.
@@ -25,7 +25,7 @@ def run(style, length):
             if east:
                 names.append((style+'/leg', turn))
         for name, turn in names:
-            kinds, vertices = groups('tables')[name]
+            kinds, vertices = groups('tables')[('coffee/' if low else '') + name]
             v = vertices.copy()
             for _ in range(turn):
                 v[:, :, 0], v[:, :, 2] = v[:, :, 2].copy(), 64-v[:, :, 0]
@@ -36,15 +36,17 @@ def run(style, length):
 
 
 def collection():
-    image, draw = page('Extending tables', 2220, 1440)
-    draw.text((2162, 116), 'Walnut singles    /    Oak pairs', font=font(22), fill=COPPER, anchor='rs')
+    image, draw = page('Coffee and dining tables', 2220, 1830)
+    draw.text((2162, 116), 'Walnut dining tables    /    Oak pairs at both heights', font=font(22), fill=COPPER, anchor='rs')
     draw.line((58, 157, 2162, 157), fill='#cebfaf', width=2)
     for i, (style, detail) in enumerate([('modern', 'Splayed legs and a fine ply edge'),
                                          ('georgian', 'Turned legs and a star inlay'),
                                          ('gothic', 'Chamfered posts and open arches')]):
         x = 414+696*i
-        for y, wood, length, size, pitch in [(198, 'walnut', 1, 536, 13), (894, 'oak', 2, 659, 21)]:
-            view = render_mesh(wood, run(style, length), 27, pitch, size)
+        for y, wood, length, size, pitch, low in [(198, 'walnut', 1, 536, 13, False),
+                                                  (894, 'oak', 2, 659, 21, False),
+                                                  (1404, 'oak', 2, 659, 21, True)]:
+            view = render_mesh(wood, run(style, length, low=low), 27, pitch, size)
             put(image, view, x, y)
         draw.text((x, 766), style.title(), font=font(35, True), fill=INK, anchor='mt')
         draw.text((x, 826), detail, font=font(23), fill=COPPER, anchor='mt')

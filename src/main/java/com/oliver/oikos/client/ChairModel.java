@@ -18,7 +18,7 @@ import net.minecraft.world.BlockRenderView;
 import java.util.List;
 import java.util.function.Supplier;
 
-/** The four rotations are shared between oak and walnut for one resource reload. */
+/** The four rotations are shared across all woods for one resource reload. */
 final class ChairModel extends ForwardingBakedModel {
     private final FurnitureMeshes library;
     private final Direction front;
@@ -45,13 +45,13 @@ final class ChairModel extends ForwardingBakedModel {
 
     @Override
     public void emitItemQuads(ItemStack stack, Supplier<Random> random, RenderContext context) {
-        emit(null, null, context.getEmitter(), null);
+        emit(null, null, null, context.getEmitter(), null);
     }
 
     @Override
     public void emitBlockQuads(BlockRenderView world, BlockState state, BlockPos pos,
                                Supplier<Random> random, RenderContext context) {
-        emit(state, pos, context.getEmitter(), null);
+        emit(world, state, pos, context.getEmitter(), null);
     }
 
     @Override
@@ -64,13 +64,15 @@ final class ChairModel extends ForwardingBakedModel {
     private List<BakedQuad> bake(BlockState state, SodiumTerrain terrain) {
         BlockPos pos = terrain == null ? null : terrain.pos;
         var result = new SodiumTerrain.Quads(terrain, 512);
-        emit(state, pos, result.editor(library.renderer), result);
+        emit(terrain == null ? null : terrain.world, state, pos, result.editor(library.renderer), result);
         return result;
     }
 
-    private void emit(BlockState state, BlockPos pos, QuadEmitter out, SodiumTerrain.Quads result) {
+    private void emit(BlockRenderView world, BlockState state, BlockPos pos, QuadEmitter out, SodiumTerrain.Quads result) {
         float travel = ChairBlock.travel(state);
-        float dx = front.getOffsetX() * travel, dz = front.getOffsetZ() * travel;
+        float lateral = ChairBlock.lateral(world, pos, state);
+        float dx = front.getOffsetX() * travel - front.getOffsetZ() * lateral;
+        float dz = front.getOffsetZ() * travel + front.getOffsetX() * lateral;
         body.forEach(q -> {
             out.copyFrom(q);
             // Gilt already has atlas UVs from FurnitureMeshes. Only the
@@ -82,7 +84,7 @@ final class ChairModel extends ForwardingBakedModel {
                 out.spriteBake(texture, 0);
             }
             // Slide the baked piece as a whole, preserving its projected grain.
-            if (travel != 0) {
+            if (travel != 0 || lateral != 0) {
                 for (int i = 0; i < 4; i++) out.pos(i, q.x(i) + dx, q.y(i), q.z(i) + dz);
             }
             if (result == null) out.emit();

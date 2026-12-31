@@ -18,6 +18,7 @@ ROWS = (
     ("2b41167345",    "45a3338972"),
 )
 DOOR_DEPTH = 16  # DoorSwing.DEPTH, in 64ths of a block
+DOOR_BOOK_SCALE = .5  # The deepest volume ends at 13.5, just clear of the back at 14.
 DIRECTIONS = ("north", "east", "south", "west")
 
 # One continuous volume across the former end panels. Upper and lower
@@ -37,7 +38,7 @@ def box(x, y, z, w, h, d, faces):
     return {"from": units((64-x-w, y, z)), "to": units((64-x, y+h, z+d)), "faces": faces}
 
 
-def cabinet(placed=True):
+def cabinet(placed=True, *, door=False):
     def wood(x, y, z, w, h, d, faces, outer="", end=0):
         return box(x, y, z, w, h, d, {
             face: {"texture": "#wood", **({"cullface": face} if face in outer.split() else {}),
@@ -47,18 +48,22 @@ def cabinet(placed=True):
 
     # Boards span the entire run. The model loader consumes the two tint
     # indices as end-panel identifiers before the renderer sees the quads.
-    rim = "north south"
+    depth = DOOR_DEPTH if door else 64
+    # A door has a solid rear board just behind the single row of books.
+    # The paired brass grip sits in the recess between the board and rim.
+    back, thickness = (14, 1.5) if door else (30, 4)
+    rim = "north" if door else "north south"
     elements = [
-        wood(0, 0, 0, 64, 64, 64, "up down", "up down"),
-        wood(0, 0, 0, 64, 3, 64, "north south up", rim),
-        wood(0, 31, 0, 64, 2, 64, "north south up down", rim),
-        wood(0, 61, 0, 64, 3, 64, "north south down", rim),
-        wood(0, 1, 30, 64, 62, 4, rim),
+        wood(0, 0, 0, 64, 64, depth, "up down", "up down"),
+        wood(0, 0, 0, 64, 3, depth, "north south up", rim),
+        wood(0, 31, 0, 64, 2, depth, "north south up down", rim),
+        wood(0, 61, 0, 64, 3, depth, "north south down", rim),
+        wood(0, 1, back, 64, 62, thickness, "north south"),
     ]
     for x, end, outer, inner in ((0, 1, "east", "west"), (61, 2, "west", "east")):
-        elements.append(wood(x, 0, 0, 3, 64, 64, outer, outer, end))
+        elements.append(wood(x, 0, 0, 3, 64, depth, outer, outer, end))
         for y in (3, 33):
-            elements.append(wood(x, y, 0, 3, 28, 64, f"north south {inner}", rim, end))
+            elements.append(wood(x, y, 0, 3, 28, depth, f"north south {inner}", rim, end))
     return elements
 
 
@@ -128,19 +133,17 @@ def end_books(side):
     return result
 
 
-def door_case(elements, *, inventory=False):
-    """Retain both banks in the leaf depth. Centre the hand-held version."""
-    offset = (64-DOOR_DEPTH)/8 if inventory else 0
+def door_inventory(books):
+    """Centre the shallow leaf. The front bank gets twice the depth of the grips."""
+    offset = (64-DOOR_DEPTH)/8
     result = []
-    for e in elements:
-        def point(p):
-            return [p[0], p[1], offset + p[2]*DOOR_DEPTH/64]
-
-        # The back now faces the passage, even with solid stone one cell behind.
-        faces = {side: {k: v for k, v in face.items()
-                        if k != "cullface" or (not inventory and side != "south")}
-                 for side, face in e["faces"].items()}
-        result.append({"from": point(e["from"]), "to": point(e["to"]), "faces": faces})
+    for batch, scale in ((cabinet(placed=False, door=True), 1), (books, DOOR_BOOK_SCALE), (pull(), DOOR_DEPTH/64)):
+        for e in batch:
+            def point(p):
+                return [p[0], p[1], offset + p[2]*scale]
+            faces = {side: {k: v for k, v in face.items() if k != "cullface"}
+                     for side, face in e["faces"].items()}
+            result.append({"from": point(e["from"]), "to": point(e["to"]), "faces": faces})
     return result
 
 

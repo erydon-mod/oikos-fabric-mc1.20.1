@@ -173,6 +173,7 @@ function georgian(icon = false) {
 }
 
 function gothic(icon = false) {
+  require('../frozen-geometry.cjs')('chairs');
   const {mesh, face, stock, block, rail, apron, rib} = workshop(icon, at(32,0,32));
   stock(icon ? [[27,17.68,16.02],[30,17.68,16.02]] : [
     [27.03,17.03,15.38,.72],[27.39,17.41,15.76,.91],[28.13,17.41,15.76,.91],

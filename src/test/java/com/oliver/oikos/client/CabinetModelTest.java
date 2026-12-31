@@ -25,6 +25,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import static com.oliver.oikos.client.BookshelfPreviewTest.timberOffset;
 import static com.oliver.oikos.CabinetBlock.PART;
 import static com.oliver.oikos.CabinetBlock.Part;
 import static com.oliver.oikos.client.BookshelfPreviewTest.*;
@@ -118,7 +119,7 @@ class CabinetModelTest {
                                 if (path.equals("block/cabinet/palette")) return sprites[BRASS];
                                 if (path.equals("block/cabinet/brass")) return sprites[BRASS-1];
                                 int tile = Integer.parseInt(path.substring(path.lastIndexOf('/') + 1));
-                                return sprites[(path.startsWith("block/oak/") ? 36 : 0) + tile];
+                                return sprites[timberOffset(path.split("/")[1]) + tile];
                             }));
                     assertFalse(model.isVanillaAdapter());
                     if (!unique.add(model)) continue;
@@ -142,15 +143,15 @@ class CabinetModelTest {
                         assertEquals(q.tag() == CabinetMeshes.GLASS, q.material().blendMode() == BlendMode.TRANSLUCENT);
                         int sprite = (int) ((q.u(0) + q.u(1) + q.u(2) + q.u(3)) * SLOTS / 4);
                         int tile = Synapheia.repeatTileIndex(POS.getX(), POS.getY(), POS.getZ(), q.lightFace());
-                        boolean oak = block.wood().equals("oak") ^ q.tag() == CabinetMeshes.INLAY;
+                        String wood = q.tag() == CabinetMeshes.INLAY ? Oikos.inlayWood(block.wood()) : block.wood();
                         int metal = q.tag() == CabinetMeshes.BRASS ? BRASS-1 : BRASS;
-                        assertEquals(q.tag() >= CabinetMeshes.PALETTE ? metal : tile + (oak ? 36 : 0), sprite);
+                        assertEquals(q.tag() >= CabinetMeshes.PALETTE ? metal : tile + timberOffset(wood), sprite);
                     });
                 }
             }
-            assertEquals(8 * 4 * Part.values().length, unique.size(), "one model per style, wood, height and facing");
+            assertEquals(Oikos.CABINETS.size() * 4 * Part.values().length, unique.size(), "one model per style, wood, height and facing");
             assertEquals(4 * 4 * 6, cases.size(), "woods and both upper cupboards share case geometry");
-            assertEquals(74, requests.size());
+            assertEquals(110, requests.size());
         });
     }
 
