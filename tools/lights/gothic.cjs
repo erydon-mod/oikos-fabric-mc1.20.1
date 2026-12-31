@@ -1,11 +1,12 @@
 'use strict';
 // Gothic candle furniture. Dimensions are in 64ths of one block.
 // Every iron bar, wick and lip is modelled. Switch off by hiding flame and heart.
-module.exports = function gothic(type, part = 'body', icon = false, large = false, { rise = 0, stays } = {}) {
+module.exports = function gothic(type, part = 'body', icon = false, large = false,
+  { rise = 0, stays, grand = false } = {}) {
   const PI = Math.PI,
     T = PI * 2,
     { sin, cos } = Math;
-  const B = 'bronze',
+  const B = grand ? 'brass' : 'bronze',
     A = 'antique',
     I = 'iron',
     W = 'wax';
@@ -192,7 +193,7 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
       }
     flame(plus(c, Y, h - 0.1), Math.min(3.95, 3.25 * r), r + id, Math.min(1.25, r * 0.8));
   }
-  function pan(c, r, id, short = false) {
+  function pan(c, r, id, short = false, ends = 3) {
     let profile = short
       ? [
           [-3.85, 0.63],
@@ -225,7 +226,8 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
       c,
       profile.map(([h, w, k]) => [h * r, w * r, k]),
       I,
-      short ? 8 : 12
+      short ? 8 : 12,
+      ends
     );
   }
   function mount() {
@@ -393,7 +395,93 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
       taper(centre, 13.65, 1.12, 4);
     }
   }
+  function grandDesk() {
+    // The three feet are splayed beneath the lowest pair of arms. The rear
+    // foot keeps the two front toes clear of the centre pendant in elevation.
+    for (let i = 0; i < 3; i++) {
+      const dir = radial((i + .5) * T / 3), at = span(O, dir, Y);
+      turn(at(12, 0), [[0, 1.88], [.5, 1.88, B], [.89, 1.61, A], [1.38, 1.04], [2.28, 1]], I, 8);
+      curve(O, dir, Y, [
+        [.5, 9, 1.8], [3.15, 8.78, 1.7], [5.62, 7.9, 1.46], [7.46, 6.36],
+        [9.12, 3.98], [10.25, 2.9], [11.83, 2.36], [13.18, 2.56, 1],
+        [14.01, 3.37, .84], [13.94, 4.31, .65], [13.29, 4.82, .5], [12.74, 4.55, .35],
+      ], 1.23);
+      leaf(at(1.15, 9.42), cross(Y, dir), unit(plus(dir, Y, -.6)),
+        unit(plus(Y, dir, .6)), 8.3, 1.34, A, .7);
+    }
+
+    // The brass rings pick out the three springing points on the iron shaft.
+    // The open neck meets the central drip tray on a shared twelve-sided rim.
+    const centre = [0, 59.5, 0], crown = 1.38;
+    const stem = [
+      [4, .18], [5.25, 1.55, B], [5.64, 1.61, A], [6.4, 1.36],
+      [7.47, 2.76], [8.8, 3.32, A], [9.42, 3.34, B], [10.2, 2.48, A],
+      [10.62, 2.65, B], [11.17, 2.1], [17.5, 1.42],
+    ];
+    for (const h of [20, 28.5, 37]) stem.push(
+      [h - 2.1, 1.64], [h - 1.73, 2.1, B], [h - .55, 2.54, A],
+      [h + .55, 2.54], [h + 1.4, 1.88, A], [h + 1.78, 2, B], [h + 2, 1.4]
+    );
+    stem.push([45.5, 1.05], [46.12, 1.77, A], [46.6, 1.85, B], [47.55, 2.55, A],
+      [48.18, 2.44, B], [49.75, 1.04, A], [centre[1] - 4.5 * crown, .6 * crown]);
+    turn(O, stem, I, 12, 1);
+    pan(centre, crown, 0, false, 2);
+    taper(centre, 20.35, 1.48, 0);
+
+    // Each pair has its own sweep and a smaller returning volute. Keeping the
+    // cups on separate vertical axes leaves all seven flames clear of the iron.
+    const arms = [
+      {
+        x: 13, y: 53, r: 1,
+        bow: [[1.4, 37], [3.74, 36.4], [5.64, 36.46], [7.29, 37.2],
+          [8.58, 38.6], [9.53, 40.6], [10.34, 43.4], [11.36, 45.66], [13, 47.2]],
+        scroll: [[2.15, 36.9], [3.9, 37.71], [5.02, 39.3], [5.27, 41.11],
+          [4.97, 42.45], [5.34, 43.66], [6.27, 44.16], [7.23, 43.91],
+          [7.64, 43.12, .46], [7.21, 42.54, .34]],
+        bud: [8.2, 38.2, .04, 3.45],
+      },
+      {
+        x: 26.5, y: 45, r: 1.04,
+        bow: [[1.4, 28.5], [4.43, 27.32], [7.34, 26.87], [10.31, 27.18],
+          [13.28, 28.46], [15.64, 30.63], [17.78, 33.79], [19.65, 35.59],
+          [21.95, 36.48], [24.08, 36.98], [25.55, 37.72], [26.5, 39.13]],
+        scroll: [[2.09, 28.36], [4.52, 29.51], [7.16, 31.98], [9.64, 33.13],
+          [11.62, 33.03], [12.81, 31.85], [12.72, 30.15], [11.6, 29.16],
+          [10.22, 29.15], [9.42, 30.09, .53], [9.72, 31.08, .42], [10.66, 31.05, .31]],
+        bud: [17.74, 33.65, .21, 5.43],
+      },
+      {
+        x: 40, y: 37, r: 1.1,
+        bow: [[1.5, 20], [4.16, 19.12], [8.28, 17.04], [12.19, 15.82],
+          [16.23, 15.67], [20.07, 16.71], [23.11, 18.67], [26.32, 22.28],
+          [29.59, 25.27], [32.43, 26.76], [35.21, 27.24], [37.36, 27.77],
+          [39.12, 28.94], [40, 30.72]],
+        scroll: [[2, 20], [5.95, 20.04], [9.54, 21.39], [13.57, 23.51],
+          [17.19, 24.13], [19.68, 23.38], [21.07, 21.61], [21, 19.77],
+          [19.72, 18.23], [17.97, 17.91], [16.37, 18.86], [16.1, 20.39],
+          [16.91, 21.51], [18.05, 21.45, .52], [18.48, 20.57, .41], [17.96, 20.01, .31]],
+        bud: [29.43, 25.26, .3, 6.4],
+      },
+    ];
+    for (const [index, { x, y, r, bow, scroll, bud }] of arms.entries()) {
+      for (const sign of [-1, 1]) {
+        const dir = times(X, sign), cup = [x * sign, y, 0];
+        const id = index * 2 + (sign < 0 ? 1 : 2);
+        curve(O, dir, Y, bow, .96 + .09 * index);
+        curve(O, dir, Y, scroll, .61, A);
+        const axis = unit(plus(Y, dir, bud[2]));
+        leaf([bud[0] * sign, bud[1], 0], cross(axis, Z), axis, Z, bud[3], .87 + .14 * index, B, .54);
+        // Each pendant knop closes the tray at its exact lower rim.
+        turn(cup, [[-10.37 * r, .13], [-8.5 * r, 1.07, A], [-8.12 * r, 1.08, B],
+          [-7.52 * r, .81], [-6.71 * r, 1.36, A], [-5.8 * r, 1.31],
+          [-5.36 * r, 1.08, B], [-4.5 * r, .6 * r]], I, 12, 1);
+        pan(cup, r, id, false, 2);
+        taper(cup, 17.4, 1.21, id);
+      }
+    }
+  }
   function desk() {
+    if (grand) return grandDesk();
     // Three swept feet spring from the lower knop. The central stem is
     // deliberately slim between the turned bronze collars.
     for (let j = 0; j < 3; j++) {
@@ -484,7 +572,8 @@ module.exports = function gothic(type, part = 'body', icon = false, large = fals
     const v = unit(plus(b, a, -1)),
       len = Math.hypot(...plus(a, b, -1));
     if (icon) return bar([a, b], u, 0.69, I);
-    const links = rise ? 12 : 10;
+    // Continue alternating pairs so the end links meet the same anchors.
+    const links = rise ? 12 + 2 * Math.round((rise - 12) / 12) : 10;
     const step = len / links,
       half = step * 0.5 + 0.214;
     for (let i = 0; i <= links; i++) {

@@ -6,7 +6,6 @@ import net.minecraft.block.HorizontalFacingBlock;
 import net.minecraft.block.ShapeContext;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.Items;
 import net.minecraft.state.StateManager;
 import net.minecraft.state.property.EnumProperty;
 import net.minecraft.util.ActionResult;
@@ -116,8 +115,7 @@ public final class BlindBlock extends HorizontalFacingBlock {
 
     @Override public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
                                         Hand hand, BlockHitResult hit) {
-        var held = player.getStackInHand(hand);
-        if (held.isOf(Items.DEBUG_STICK) || held.isOf(asItem()) || player.isSneaking()) return ActionResult.PASS;
+        if (player.isSneaking() || !PrimaryUse.available(state, player, hand)) return ActionResult.PASS;
         if (!world.isClient && player instanceof net.minecraft.server.network.ServerPlayerEntity server) {
             return SwitchLights.adjustBlind(server, pos, state.get(POSITION).next())
                     ? ActionResult.CONSUME : ActionResult.FAIL;

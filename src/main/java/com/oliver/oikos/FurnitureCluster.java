@@ -20,7 +20,8 @@ final class FurnitureCluster {
         if (!next.isOf(start.getBlock())) return false;
         boolean table = start.getBlock() instanceof TableBlock;
         boolean mirror = start.getBlock() instanceof MirrorBlock;
-        if (!table && !mirror && !(start.getBlock() instanceof BedsideBlock)
+        boolean sofa = start.getBlock() instanceof SofaBlock;
+        if (!table && !mirror && !sofa && !(start.getBlock() instanceof BedsideBlock)
                 && !(start.getBlock() instanceof DressingTableBlock)) return false;
         var right = table ? Direction.EAST : start.get(FACING).rotateYCounterclockwise();
         Direction[] axes = table ? new Direction[]{Direction.NORTH,Direction.EAST,Direction.SOUTH,Direction.WEST}
@@ -50,7 +51,8 @@ final class FurnitureCluster {
                 cells.add(at);
             }
         }
-        var target = !table && wide ? start.with(FACING, start.get(FACING).getOpposite()) : next;
+        // A facing edit reverses a wide run in place. A dye edit keeps its orientation.
+        var target = !table && wide && start.get(FACING) != next.get(FACING) ? next.with(FACING, start.get(FACING).getOpposite()) : next;
         for (int i = 0; i < cells.size(); i++) {
             var at = cells.get(i);
             if (world.loaded(at) && world.state(at) == start && world.set(at, target)) continue;

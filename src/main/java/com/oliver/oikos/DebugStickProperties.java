@@ -29,10 +29,25 @@ public final class DebugStickProperties {
     public static Boolean editCluster(ServerPlayerEntity player, World world, BlockPos pos, BlockState next) {
         var old = world.getBlockState(pos);
         if (!next.isOf(old.getBlock())) return null;
+        if (old.getBlock() instanceof BathroomBlock) {
+            if (old.contains(BathroomBlock.OFFSET)
+                    && old.with(BathroomBlock.OFFSET, next.get(BathroomBlock.OFFSET)) == next) return null;
+            // Only one-cell fixtures can accept vanilla's single-cell turn.
+            if (!BathroomBlock.isPaired(old) && old.with(BathroomBlock.FACING, next.get(BathroomBlock.FACING)) == next) {
+                return BathroomBlock.headroom(world, pos, next) ? null : Boolean.FALSE;
+            }
+            for (var control : BathroomBlock.CONTROLS) {
+                if (old.contains(control) && old.cycle(control) == next) {
+                    return BathroomBlock.toggle(world, pos, old, player, control);
+                }
+            }
+            return false;
+        }
         if (old.getBlock() instanceof WindowBlock) {
             return WindowBlock.edit(new BookshelfDoorBlock.ServerPanel(world, player, true), pos, next);
         }
         if (old.getBlock() instanceof JoineryBlock joinery) {
+            if (JoineryBlock.depth(old) != JoineryBlock.depth(next)) return null;
             return joinery.editFacing(new BookshelfDoorBlock.ServerPanel(world, player, true),
                     pos, next.get(JoineryBlock.FACING));
         }
@@ -53,7 +68,8 @@ public final class DebugStickProperties {
         if (old.getBlock() instanceof BlindBlock) {
             return SwitchLights.rotateBlind(player, pos, next.get(BlindBlock.FACING));
         }
-        if (old.getBlock() instanceof TableBlock || old.getBlock() instanceof BedroomFurniture) {
+        if (old.getBlock() instanceof TableBlock || old.getBlock() instanceof BedroomFurniture
+                || old.getBlock() instanceof SofaBlock) {
             return FurnitureCluster.edit(new BookshelfDoorBlock.ServerPanel(world, player, true), pos, next);
         }
         if (BookshelfDoorBlock.isDoor(old)) {
@@ -62,14 +78,59 @@ public final class DebugStickProperties {
         return null;
     }
 
+    /** Preflight the auxiliary cells that mirror a normal block-state change. */
+    public static boolean applyOptions(ServerPlayerEntity player, BlockPos pos, BlockState old, BlockState next) {
+        World world = player.getServerWorld();
+        if (world.getBlockState(pos) != old || !next.isOf(old.getBlock())) return false;
+        var block = old.getBlock();
+        if (block instanceof CabinetBlock) {
+            var other = CabinetBlock.partner(world, pos, old);
+            if (other != null && !editable(player, world, other)) return false;
+        }
+        if (block instanceof ChairBlock) {
+            var other = old.get(ChairBlock.HALF) == net.minecraft.block.enums.DoubleBlockHalf.LOWER ? pos.up() : pos.down();
+            if (!editable(player, world, other) || !world.getBlockState(other).isOf(block)
+                    || world.getBlockState(other).get(ChairBlock.HALF) == old.get(ChairBlock.HALF)
+                    || next.get(ChairBlock.TUCKED) && !ChairBlock.canTuck(world, pos, next)) return false;
+        }
+        if (block instanceof CeilingLightBlock) {
+            for (var side : net.minecraft.util.math.Direction.Type.VERTICAL) {
+                for (BlockPos at = pos.offset(side); world.isInBuildLimit(at) && world.getBlockState(at).isOf(block);
+                     at = at.offset(side)) if (!editable(player, world, at)) return false;
+            }
+        }
+        if (block instanceof BathroomBlock) return BathroomBlock.applyOptions(world, player, pos, old, next);
+        // The door, joinery and blind planners each handle one operation at a time.
+        if (BookshelfDoorBlock.isDoor(old) && old.get(BookshelfDoorBlock.OPEN) != next.get(BookshelfDoorBlock.OPEN)
+                && old.cycle(BookshelfDoorBlock.OPEN) != next) return false;
+        if (block instanceof BlindBlock && old.get(BlindBlock.POSITION) != next.get(BlindBlock.POSITION)
+                && old.get(BlindBlock.FACING) != next.get(BlindBlock.FACING)) return false;
+        if (block instanceof JoineryBlock && JoineryBlock.depth(old) != JoineryBlock.depth(next)
+                && old.get(JoineryBlock.FACING) != next.get(JoineryBlock.FACING)) return false;
+        Boolean handled = editCluster(player, world, pos, next);
+        if (handled != null) return handled;
+        return next.canPlaceAt(world, pos) && world.setBlockState(pos, next, net.minecraft.block.Block.NOTIFY_ALL);
+    }
+
+    private static boolean editable(ServerPlayerEntity player, World world, BlockPos pos) {
+        return world.isChunkLoaded(pos) && world.isInBuildLimit(pos)
+                && world.getWorldBorder().contains(pos) && world.canPlayerModifyAt(player, pos);
+    }
+
     public static Collection<Property<?>> visible(Collection<Property<?>> properties, BlockState state,
                                                    BlockView world, BlockPos pos) {
         var block = state.getBlock();
+        if (block instanceof BathroomBlock && state.contains(BathroomBlock.SECONDARY)) {
+            return properties.stream().filter(p -> BathroomBlock.CONTROLS.contains(p)
+                    || p == BathroomBlock.FACING && !BathroomBlock.isPaired(state)).toList();
+        }
+        if (block instanceof SofaBlock) return java.util.List.of(SofaBlock.SILK, SofaBlock.FACING);
         if (block instanceof RailingBlock) return java.util.List.of(RailingBlock.SPACING);
-        if (block instanceof JoineryBlock) return java.util.List.of(JoineryBlock.FACING);
+        if (block instanceof JoineryBlock) return state.contains(JoineryBlock.LAYERS)
+                ? java.util.List.of(JoineryBlock.FACING, JoineryBlock.LAYERS) : java.util.List.of(JoineryBlock.FACING);
         if (block instanceof SwitchBlock) return java.util.List.of();
         if (block instanceof FourPosterBedBlock) return java.util.List.of(FourPosterBedBlock.BEDDING);
-        if (block instanceof SpiralStairBlock) return java.util.List.of(SpiralStairBlock.FACING, SpiralStairBlock.CAP);
+        if (block instanceof SpiralStairBlock) return java.util.List.of();
         if (block instanceof WindowBlock) return java.util.List.of(WindowBlock.GLASS, WindowBlock.SILL_SIDE,
                 WindowBlock.FACING, WindowBlock.OPEN);
         if (block instanceof WoodLayerBlock) {

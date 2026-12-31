@@ -186,9 +186,15 @@ class PictureLightBlockTest {
         for (var lamp : Oikos.LIGHTS) {
             var fixture = lamp.fixture();
             assertSame(lamp, assertInstanceOf(BlockItem.class, lamp.asItem()).getBlock());
-            int variants = fixture.spotlight() ? 1 : lamp.wallMounted() ? 64 : fixture.pendant() ? 32 : 8;
-            int options = fixture.picture() || fixture == LightFixture.MODERN_TABLE || fixture.deskLamp() ? 2
-                    : fixture == LightFixture.GOTHIC_TABLE ? 3 : 1;
+            int variants = fixture.spotlight() ? 1 : lamp.wallMounted() ? 64 : fixture.pendant() ? 32
+                    : fixture == LightFixture.GOTHIC_DESK ? 12 : 8;
+            int options = fixture.picture() || fixture == LightFixture.MODERN_TABLE || fixture.deskLamp() ? 2 : 1;
+            if (fixture.tableLamp()) {
+                options *= 7;
+                assertEquals(SilkColour.IVORY, lamp.getDefaultState().get(silkProperty(fixture)));
+            }
+            assertEquals(fixture == LightFixture.GEORGIAN_TABLE || fixture == LightFixture.MODERN_TABLE,
+                    lamp.getDefaultState().contains(FABRIC));
             assertEquals(variants * 2 * options, lamp.getStateManager().getStates().size());
             assertEquals(fixture == LightFixture.GOTHIC_TABLE, lamp.getDefaultState().contains(SILK));
             assertEquals(fixture == LightFixture.MODERN_TABLE, lamp.getDefaultState().contains(SHADE));
@@ -236,7 +242,7 @@ class PictureLightBlockTest {
             assertEquals(block.fixture().id.endsWith("_desk_lamp"), start.contains(DIAGONAL));
             if (!start.contains(DIAGONAL)) continue;
             assertFalse(diagonal(start));
-            var state = start.with(LIT, false).with(SIZE, Size.LARGE);
+            var state = start.with(LIT, false).with(sizeProperty(block.fixture()), Size.LARGE);
             for (int i = 0; i < 8; i++) {
                 assertEquals(names.get(i), DebugStickProperties.deskHeading(state));
                 for (float side : new float[]{-22.4f, 0, 22.4f}) {
@@ -267,7 +273,7 @@ class PictureLightBlockTest {
                 assertSame(state, DebugStickProperties.turnDeskLamp(next, true));
                 state = next;
             }
-            assertSame(start.with(LIT, false).with(SIZE, Size.LARGE), state);
+            assertSame(start.with(LIT, false).with(sizeProperty(block.fixture()), Size.LARGE), state);
         }
     }
 
@@ -299,6 +305,25 @@ class PictureLightBlockTest {
     }
 
     @Test
+    void onlyGothicDeskHasAGrandSizeAndAllSavedSizesKeepTheirNames() {
+        var lookup = Registries.BLOCK.getReadOnlyWrapper();
+        for (var block : Oikos.LIGHTS) {
+            if (block.fixture().spotlight()) continue;
+            var property = sizeProperty(block.fixture());
+            boolean candle = block.fixture() == LightFixture.GOTHIC_DESK;
+            assertEquals(candle, property.getValues().contains(Size.GRAND));
+            assertEquals(candle, block.getDefaultState().contains(CANDLE_SIZE));
+            if (!candle) continue;
+            assertEquals(48, block.getStateManager().getStates().size());
+            for (var state : block.getStateManager().getStates()) {
+                var data = NbtHelper.fromBlockState(state);
+                assertEquals(state.get(property).asString(), data.getCompound("Properties").getString("size"));
+                assertSame(state, NbtHelper.toBlockState(lookup, data));
+            }
+        }
+    }
+
+    @Test
     void adjustableFixturesHaveLargerPickTargetsAndSpotlightsHaveOneSize() {
         var world = new Wall();
         for (var lamp : Oikos.LIGHTS) {
@@ -307,11 +332,12 @@ class PictureLightBlockTest {
                 assertEquals(java.util.Set.of(LIT), java.util.Set.copyOf(standard.getProperties()));
                 continue;
             }
-            assertEquals(Size.SMALL, standard.get(SIZE));
+            var property = sizeProperty(lamp.fixture());
+            assertEquals(Size.SMALL, standard.get(property));
             for (var dir : Direction.Type.HORIZONTAL) {
                 var small = standard.with(FACING, dir);
-                var large = small.cycle(SIZE);
-                assertEquals(Size.LARGE, large.get(SIZE));
+                var large = small.cycle(property);
+                assertEquals(Size.LARGE, large.get(property));
                 assertFalse(large.cycle(LIT).get(LIT));
                 var a = small.getOutlineShape(world, WALL).getBoundingBox();
                 var b = large.getOutlineShape(world, WALL).getBoundingBox();

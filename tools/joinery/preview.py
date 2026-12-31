@@ -11,10 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cabinets.preview import ASSETS, OUT, COPPER, INK, font, page, put, render_mesh
 
 
-def read():
+def read_bank(path):
     groups = {}
-    directory = ASSETS/'joinery'
-    with gzip.open(directory/'meshes.bin.gz') as stream:
+    with gzip.open(path) as stream:
         assert stream.read(4) == b'OIK2'
         def count():
             return struct.unpack('>H', stream.read(2))[0]
@@ -23,8 +22,19 @@ def read():
             name = stream.read(count()).decode()
             groups[name] = np.frombuffer(stream.read(count()*dtype.itemsize), dtype=dtype)
         assert not stream.read()
+    return groups
+
+
+def read(*, fitted=False):
+    directory = ASSETS/'joinery'
+    groups = read_bank(directory/'meshes.bin.gz')
     with gzip.open(directory/'sections.json.gz') as file:
-        return groups, json.load(file)
+        designs = json.load(file)
+    if fitted:
+        groups.update(read_bank(directory/'gothic_alcove.bin.gz'))
+        for index, section in enumerate(designs['gothic_alcove']['sections']):
+            section['meshes'] = [f'alcove_gothic/{index}']
+    return groups, designs
 
 
 def assembly(groups, design, width, height):
@@ -60,7 +70,7 @@ def assembly(groups, design, width, height):
 
 
 def proof():
-    groups, designs = read()
+    groups, designs = read(fitted=True)
     image, draw = page('Arches, surrounds and alcoves', 2650, 1660)
     draw.text((2592, 116), 'Walnut and oak    /    Three blocks wide', font=font(24), fill=COPPER, anchor='rs')
     draw.line((58, 155, 2592, 155), fill='#cebfaf', width=2)

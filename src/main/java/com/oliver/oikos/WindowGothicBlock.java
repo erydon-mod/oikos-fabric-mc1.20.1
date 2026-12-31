@@ -13,9 +13,11 @@ import net.minecraft.util.shape.VoxelShape;
 import net.minecraft.util.shape.VoxelShapes;
 import net.minecraft.world.BlockView;
 
-/** ERYDON Gothic window. The leaded head stays fixed as the leaves below it open. */
+/** Single-column timber casements. Each fixed head stays in place as the leaves below it open. */
 public final class WindowGothicBlock extends WindowBlock {
+    static final java.util.List<String> STYLES = java.util.List.of("gothic", "modern", "romanesque", "byzantine");
     public static final EnumProperty<Join> JOIN = EnumProperty.of("join", Join.class);
+    private final Ledge ledge;
 
     public enum Join implements StringIdentifiable {
         HINGE_LEFT("hinge_left"), HINGE_RIGHT("hinge_right"),
@@ -36,7 +38,7 @@ public final class WindowGothicBlock extends WindowBlock {
     }
 
     public enum Wing { NONE, LH, RH }
-    /** single distinguishes the extra opposite jamb of an isolated moving leaf. */
+    /** Only the original Gothic pattern has an opposite jamb on an isolated leaf. */
     public record Layout(boolean top, boolean bottom, boolean single, Wing wing, Wing topRail) {}
 
     // No persisted piece/sill flags and no per-position cache. The furthest read is
@@ -53,7 +55,18 @@ public final class WindowGothicBlock extends WindowBlock {
     }
 
     public WindowGothicBlock(Settings settings, String wood) {
-        super(settings, wood, "gothic");
+        this(settings, wood, "gothic");
+    }
+
+    WindowGothicBlock(Settings settings, String wood, String style) {
+        super(settings, wood, style);
+        ledge = switch (style) {
+            case "modern" -> Ledge.MODERN;
+            case "romanesque" -> Ledge.ROMANESQUE;
+            case "byzantine" -> Ledge.BYZANTINE;
+            case "gothic" -> Ledge.GOTHIC;
+            default -> throw new IllegalArgumentException(style);
+        };
         setDefaultState(getDefaultState().with(JOIN, Join.HINGE_LEFT));
     }
 
@@ -119,12 +132,20 @@ public final class WindowGothicBlock extends WindowBlock {
         SINGLE_RH(VoxelShapes.union(LEAF_RH.north(), box(14.5, 0, 0, 16, 16, 4))),
         POST_LEFT(box(0, 0, 0, 4, 16, 4)),
         POST_RIGHT(box(12, 0, 0, 16, 16, 4)),
+        MODERN_HEAD_LH(wing(0, 3, true, true)),
+        MODERN_HEAD_RH(wing(0, 3, false, true)),
+        ROMAN_HEAD_LH(wing(0, 3.75, true, true)),
+        ROMAN_HEAD_RH(wing(0, 3.75, false, true)),
+        ROMAN_LH(wing(0, 3.75, true, false)),
+        ROMAN_RH(wing(0, 3.75, false, false)),
+        FAN_HEAD_LH(wing(1.65, 2.75, true, true)),
+        FAN_HEAD_RH(wing(1.65, 2.75, false, true)),
+        FAN_LH(wing(1.65, 2.75, true, false)),
+        FAN_RH(wing(1.65, 2.75, false, false)),
         EMPTY(VoxelShapes.empty());
 
         private final VoxelShape[] rotations = new VoxelShape[4];
         private final VoxelShape[] withSill = new VoxelShape[4];
-        private final VoxelShape[] outward = new VoxelShape[4];
-        private final VoxelShape[] inward = new VoxelShape[4];
 
         Shape(VoxelShape north) {
             rotations[0] = north;
@@ -133,20 +154,29 @@ public final class WindowGothicBlock extends WindowBlock {
 
         static {
             for (Shape shape : values()) {
-                int corner = shape == TURN_LEFT || shape == POST_LEFT ? 3
-                        : shape == TURN_RIGHT || shape == POST_RIGHT ? 1 : 0;
-                shape.withSill[0] = VoxelShapes.union(shape.north(), sill(corner, 0, 4, 0, 1.5));
-                shape.outward[0] = VoxelShapes.union(shape.withSill[0], sill(corner, -2.25, 0, -.875, .75));
-                shape.inward[0] = VoxelShapes.union(shape.withSill[0], sill(corner, 4, 6.25, -.875, .75));
+                shape.withSill[0] = VoxelShapes.union(shape.north(), sill(shape.corner(), 0, 4, 0, 1.5));
                 for (int i = 1; i < 4; i++) {
                     shape.withSill[i] = turn(shape.withSill[i - 1]);
-                    shape.outward[i] = turn(shape.outward[i - 1]);
-                    shape.inward[i] = turn(shape.inward[i - 1]);
                 }
             }
         }
 
         VoxelShape north() { return rotations[0]; }
+
+        int corner() {
+            return this == TURN_LEFT || this == POST_LEFT ? 3
+                    : this == TURN_RIGHT || this == POST_RIGHT ? 1 : 0;
+        }
+
+        // Match the moving sash, fixed jamb and top rail of the stone casements.
+        private static VoxelShape wing(double jamb, double depth, boolean left, boolean head) {
+            double x = left ? 16 - jamb - depth : jamb;
+            VoxelShape leaf = box(x, 0, 0, x + depth, head ? .85 : 16, 16 - jamb);
+            if (head) return VoxelShapes.union(FRAME.north(), leaf);
+            if (jamb == 0) return leaf;
+            double base = left ? 16 - jamb : 0;
+            return VoxelShapes.union(leaf, box(base, 0, 0, base + jamb, 16, 4));
+        }
 
         private static VoxelShape sill(int corner, double z0, double z1, double y0, double y1) {
             VoxelShape primary = box(0, y0, z0, 16, y1, z1);
@@ -170,6 +200,24 @@ public final class WindowGothicBlock extends WindowBlock {
 
         static Shape select(BlockState state, Layout row) {
             if (!state.get(OPEN)) return frame(state);
+            Wing wing = row.top() ? row.topRail() : row.wing();
+            if (wing != Wing.NONE) {
+                boolean left = wing == Wing.LH;
+                switch (((WindowGothicBlock) state.getBlock()).style) {
+                    case "modern" -> {
+                        if (row.top()) return left ? MODERN_HEAD_LH : MODERN_HEAD_RH;
+                        return left ? LEAF_LH : LEAF_RH;
+                    }
+                    case "romanesque" -> {
+                        if (row.top()) return left ? ROMAN_HEAD_LH : ROMAN_HEAD_RH;
+                        return left ? ROMAN_LH : ROMAN_RH;
+                    }
+                    case "byzantine" -> {
+                        if (row.top()) return left ? FAN_HEAD_LH : FAN_HEAD_RH;
+                        return left ? FAN_LH : FAN_RH;
+                    }
+                }
+            }
             if (row.top()) return switch (row.topRail()) {
                 case LH -> HEAD_LH;
                 case RH -> HEAD_RH;
@@ -187,6 +235,34 @@ public final class WindowGothicBlock extends WindowBlock {
         }
     }
 
+    /** Only the Gothic moulding hangs below the block. Projecting tips are selectable, not solid. */
+    private enum Ledge {
+        GOTHIC(2.25, -.875, .75, Shape.LEAF_LH, Shape.LEAF_RH, Shape.SINGLE_LH, Shape.SINGLE_RH),
+        MODERN(2.27, 0, 1.5, Shape.LEAF_LH, Shape.LEAF_RH),
+        ROMANESQUE(2.4, 0, 1.5, Shape.ROMAN_LH, Shape.ROMAN_RH),
+        BYZANTINE(2.29, 0, 1.5, Shape.FAN_LH, Shape.FAN_RH);
+
+        private final VoxelShape[][] outlines = new VoxelShape[Shape.values().length][];
+
+        Ledge(double projection, double bottom, double top, Shape... leaves) {
+            for (var shape : new Shape[]{Shape.FRAME, Shape.TURN_LEFT, Shape.TURN_RIGHT,
+                    Shape.POST_LEFT, Shape.POST_RIGHT, Shape.EMPTY}) {
+                build(shape, projection, bottom, top);
+            }
+            for (var leaf : leaves) build(leaf, projection, bottom, top);
+        }
+
+        private void build(Shape shape, double projection, double bottom, double top) {
+            var variants = outlines[shape.ordinal()] = new VoxelShape[8];
+            variants[0] = VoxelShapes.union(shape.withSill[0], Shape.sill(shape.corner(), -projection, 0, bottom, top));
+            variants[4] = VoxelShapes.union(shape.withSill[0], Shape.sill(shape.corner(), 4, 4 + projection, bottom, top));
+            for (int turn = 1; turn < 4; turn++) {
+                variants[turn] = WindowBlock.turn(variants[turn - 1]);
+                variants[turn + 4] = WindowBlock.turn(variants[turn + 3]);
+            }
+        }
+    }
+
     @Override public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
         if (!state.get(OPEN)) return Shape.frame(state).rotations[rotation(state)];
         Layout row = layout(state, world, pos);
@@ -199,7 +275,7 @@ public final class WindowGothicBlock extends WindowBlock {
         Shape shape = Shape.select(state, row);
         int index = rotation(state);
         if (row.bottom() && state.get(SILL_SIDE) != SillSide.NONE) {
-            return (state.get(SILL_SIDE) == SillSide.INWARD ? shape.inward : shape.outward)[index];
+            return ledge.outlines[shape.ordinal()][index + (state.get(SILL_SIDE) == SillSide.INWARD ? 4 : 0)];
         }
         // Even with no glass or collision, the run can still be closed from its centre.
         return (shape == Shape.EMPTY ? Shape.FRAME : shape).rotations[index];

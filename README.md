@@ -2,9 +2,31 @@
 
 [![Verify](https://github.com/erydon-mod/oikos/actions/workflows/verify.yml/badge.svg)](https://github.com/erydon-mod/oikos/actions/workflows/verify.yml)
 
-A furniture mod for **Minecraft 1.20.1 on Fabric**. Combine polished building blocks, lighting, bedroom furniture, mirrors, tables, chairs, wall panelling, decorative cabinets, double-sided bookshelves and hidden doors in polished walnut, oak and ebony. Choose dark leather or pale alum-tawed bindings for the books.
+A furniture mod for **Minecraft 1.20.1 on Fabric**. Combine polished building blocks, lighting, bedroom furniture, mirrors, sofas, tables, chairs, wall panelling, decorative cabinets, double-sided bookshelves and hidden doors in polished walnut, oak and ebony. Fit a bathroom in white ceramic and bronze. Choose dark leather or pale alum-tawed bindings for the books.
 
-**1.0.51** gives every Oikos room light the spotlight’s eight-block reach with compatible shaders. Light starts fading at four blocks and reaches half strength at six. Both sizes have the same range.
+**1.0.67** centres furniture, lights and joinery in the inventory and Axiom item palette. The sofa icon shows two seats. Place one seat at a time and add more side by side.
+
+**1.0.66** uses ERYDON Cinzel type and stone controls in the block options and lighting menus. Use the shared **J** shortcut for Creative builders. Aim at a block to preview its options, then choose **Apply**. Drag the preview to turn it. Use **Shift + J** for the switch designer. Aim at a light and press **J** to edit just that fitting.
+
+Right-click to use a fitting. Click the exposed face with a matching piece to make it thicker. **Shift + right-click** places a separate block. With matching [panelling](#building-a-panelled-wall), Shift thickens all faces together. With a configured [switch](#light-switches), it adds another circuit.
+
+The debug stick selects with left-click and changes with right-click. Sneak to cycle backwards.
+
+**1.0.64** fixes lighting across sofa cushions and backs. Light can now pass through the gaps between the carved frame and the seat.
+
+**1.0.63** adds [sofas](#sofas-and-silk) in three styles and three woods. Match the upholstery to your bedding and table lamps with seven silk colours.
+
+**1.0.62** fixes a freeze during map previews of baths. Place shower blocks on top or on the sides to extend the enclosure. Each section can have a different height.
+
+**1.0.61** lets you raise entire shower enclosures and position a sink across a join without occupying its neighbours. Bath taps move to the middle as the bath widens. Pedestal sink rims are one block high and toilet seats match the bidet rim.
+
+**1.0.60** gives each bathroom suite a single resizable sink. Extend a shower in either direction to make a walk-in enclosure. Directional light passes through the shower glass and reaches the openings beneath the fittings.
+
+**1.0.59** added [three bathroom suites](#fitting-a-bathroom) with running water. Choose Modern, Georgian or Gothic fittings, widen a bath or shower, or fit a basin to a table or cabinet.
+
+**1.0.55** softens candles and restores each fitting’s shorter range. Modern and Georgian flush lights cast a soft glow across the ceiling and nearby walls while keeping their downward beam. Light reaches the inside of closed blinds, the recessed fields of thin panelling and individual spiral stair treads. Oak, walnut and ebony herringbone have shallow joints with LabPBR parallax enabled.
+
+**1.0.51** gave every Oikos room light the spotlight’s eight-block reach with compatible shaders. Electric lights still start fading at four blocks and reach half strength at six in both sizes.
 
 **1.0.50** adds [spiral stairs](docs/spiral-stairs.png) and [Georgian and Gothic windows](docs/timber-windows.png) in oak, walnut and ebony. You can [turn a corner](docs/panelling-corners.png) with panelling in one block space. Existing panels keep their placement, thickness and inlay. Modern door icons show the straight bronze lever in all three woods. The slats on [lowered, open blinds](docs/blinds.png) now slope down towards the front. With compatible shaders, sconces on thin panelling can light the recessed door and arch beside them.
 
@@ -34,7 +56,7 @@ A furniture mod for **Minecraft 1.20.1 on Fabric**. Combine polished building bl
 
 With Lithotheca 1.0.4, point at furniture or select it in the hotbar. **Forms** finds companion pieces such as a panel door and its matching wall panels. **Finishes** keeps the shape while you compare woods. An imported profile takes priority over the included catalogue.
 
-[Lighting](docs/lighting.png) · [Switches](docs/light-switches.png) · [Ceilings](docs/coffered-ceiling.png) · [Cornices](docs/cornices.png) · [Parquet](docs/parquet.png) · [Boards](docs/floorboards.png) · [Inlay](docs/floor-inlays.png) · [Tables](docs/tables.png) · [Chairs](docs/chairs.png) · [Wall panelling](docs/panelling.png) · [Cabinets](docs/cabinets.png) · [Tall cupboards](docs/cabinet-stacks.png) · [Displays](docs/cabinet-displays.png) · [Leather shelves](docs/bookshelf.png) · [Alum-tawed shelves](docs/alum-tawed-library.png) · [Hidden doors](docs/alum-tawed-doors.png) · [Report an issue](https://github.com/erydon-mod/oikos/issues)
+[Bathrooms](docs/bathrooms.png) · [Lighting](docs/lighting.png) · [Switches](docs/light-switches.png) · [Ceilings](docs/coffered-ceiling.png) · [Cornices](docs/cornices.png) · [Parquet](docs/parquet.png) · [Boards](docs/floorboards.png) · [Inlay](docs/floor-inlays.png) · [Tables](docs/tables.png) · [Chairs](docs/chairs.png) · [Wall panelling](docs/panelling.png) · [Cabinets](docs/cabinets.png) · [Tall cupboards](docs/cabinet-stacks.png) · [Displays](docs/cabinet-displays.png) · [Leather shelves](docs/bookshelf.png) · [Alum-tawed shelves](docs/alum-tawed-library.png) · [Hidden doors](docs/alum-tawed-doors.png) · [Report an issue](https://github.com/erydon-mod/oikos/issues)
 
 ![Polished walnut, oak and ebony shelves with all twelve pairs of leather bindings](docs/bookshelf.png)
 
@@ -71,7 +93,7 @@ Use matching wood and face the racks the same way. The first row has diamond bin
 
 Right-click the cabinet or either open door, even while holding an item. To extend the rack, use a matching rack on the side, top or bottom of the case. Sneak to place other blocks against it. The [paired doors](docs/wine-rack-swing.gif) on the front and back of the whole connected run swing out together. Leave half a block clear behind the rack for the rear doors. Click again to close them. The bottles are decorative. Each tier has six arrangements, chosen by position so the bottles stay put.
 
-Each row has a recessed light strip. Press **J** in Creative and select the rack in the [switch designer](#light-switches). One marker controls the connected run, independently of the doors. The strips start off and emit Minecraft light level 12 when switched on. With Iris and Complementary Unbound r5, **Brightness** adjusts the light on the bottles and shelves in each case. Opening the glass leaves the lighting alone.
+Each row has a recessed light strip. Press **Shift + J** in Creative and select the rack in the [switch designer](#light-switches). One marker controls the connected run, independently of the doors. The strips start off and emit Minecraft light level 12 when switched on. With Iris and Complementary Unbound r5, **Brightness** adjusts the light on the bottles and shelves in each case. Opening the glass leaves the lighting alone.
 
 With ERYDON high-polish glazing enabled in supported Complementary shaders, the glass uses the same reflections as ERYDON crystal. The bronze frames have open diamonds, diagonal corner braces and paired pulls.
 
@@ -83,9 +105,43 @@ With ERYDON high-polish glazing enabled in supported Complementary shaders, the 
 
 Chairs retain their IDs. Break and replace any old chairs to add their taller backs.
 
+## Fitting a bathroom
+
+Find **Shower Cubicle**, **Bath**, **Sink**, **Toilet** and **Bidet** in ERYDON Oikos or Functional Blocks. All [three suites](docs/bathrooms.png) use white ceramic and bronze fittings.
+
+| Creative search | Details | Example |
+| --- | --- | --- |
+| `#style:modern` | Soft corners, flat spouts and a square rain head | `/give @s oikos:modern_shower_cubicle` |
+| `#style:georgian` | Rounded roll-top bath, turned feet and cross taps | `/give @s oikos:georgian_bath` |
+| `#style:gothic` | Faceted bowls and pointed arches moulded into the ceramic | `/give @s oikos:gothic_sink` |
+
+**Extend a [shower](docs/bathroom-expansion.png)** by placing a matching shower against one of its sides. Each section starts with a tray and a head two blocks high. Leave the front open for access. The controls stay on the rear wall.
+
+**Raise a section** by placing another shower on its top face. You can also aim at the floor of the tray from above. Each extra block raises just that section by one block. Break the top extension to bring its head back down. Repeat on neighbouring sections to make an even top.
+
+**Widen a bath** by placing matching sections side by side at the same height and facing. Start at the foot and leave space for the tap end. One set of taps sits in the middle, even when the centre falls between two sections.
+
+**Resize a [sink](docs/bathroom-sinks.png)** by pressing **J** in Creative and changing **Large**. Both sizes occupy one block and the bowl can overlap neighbouring blocks. You can also use the debug stick's `large` setting.
+
+**Position a sink** with **Offset** in the same menu or the debug stick. Choose `centre` for a wide basin that reaches into the blocks on both sides. Choose `left` or `right` to shift it half a block and centre it over a join. Existing wide basins keep their position.
+
+**Change the pedestal** by sneaking and right-clicking with both hands empty. Sinks start without a pedestal on Oikos tables and cabinets. A pedestal sink's ceramic rim is one block above the floor. Leave room above for the taps. Toilet seats and bidet rims sit at the same height.
+
+**Change the [Georgian bath](docs/georgian-bath.png) to solid bronze** with the vanilla debug stick. In Creative with operator permissions, left-click until `bronze` is selected. Right-click to change the entire bath. Set `bronze` back to `false` for white ceramic. This finish is exclusive to the Georgian bath.
+
+**Right-click** any part to [switch the water on or off](docs/bathroom-states.png). A joined bath or shower switches together. The toilet lid lifts and the bowl swirls until you switch it off. The settings survive a reload. Water stays inside the fixture. Use a pickaxe to recover each section. A sink, bath section or two-block shower section drops one item in Survival. Each extra shower block you place also returns one item.
+
+### Water and shaders
+
+With Complementary enabled, the water uses Daedalon’s stationary basin material. The client passes the water surface, streams and shower spray lines to the shader separately from the ceramic, glass and bronze. Oikos uses Daedalon’s bridge when installed. The standalone bridge supports Iris 1.7.6, Sodium 0.5.13 and Indium 1.0.36 for Minecraft 1.20.1. Without an active shader the water takes its colour from the biome. The illustrations show the geometry in an offline studio, with a sample colour for water.
+
+The client animates drops and ripples for up to 12 nearby fittings within 14 blocks and plays water sounds for the nearest four. The Minimal particle setting leaves the steady streams and pools visible.
+
+![The three suites, from modern to Gothic](docs/bathrooms.png)
+
 ## Building a table
 
-Search for **Table** in Creative. Place one section for a **half-block coffee table**. Place another of the same kind on top to raise it to **dining height** within the same block. You can also sneak and click the side with the matching item. Breaking a full table section in Survival returns both items. Existing dining tables keep their height.
+Search for **Table** in Creative. Place one section for a **half-block coffee table**. Place another of the same kind on top to raise it to **dining height** within the same block. Click the side to extend the table. Shift and click the top to place a separate table above it. Breaking a full table section in Survival returns both items. Existing dining tables keep their height.
 
 Click the side to lengthen a table, add another row to widen it, or turn a corner. Each fresh section starts low. Only sections of the same wood, style and height join. The legs sit about three pixels in from each edge on the 64-pixel grid. A rectangle has four legs at any size. An L has six, including a shared post where the two inner rails meet. Fill in that corner and the extra post disappears. Remove a section to move the legs and trim back to the new edges.
 
@@ -103,7 +159,7 @@ The Gothic apron has three pierced arches per block. Its lozenges meet at each j
 
 Search for **Chair** in Creative. All five designs come in oak, walnut and ebony. They face you when placed on the floor. Allow a one-block footprint and two clear blocks of height. The four period chairs stand **1.5 blocks** tall with seats at **45/64** of a block. The Shell has a lower, reclined back that reaches **79/64 of a block** (about 1.23 m). Breaking either half in Survival drops one chair. The chairs are decorative and have no sitting action.
 
-**To tuck a chair in**, face it towards the side of a full-height table. Empty both hands and right-click the seat or back. Click again to pull it out. This works with every chair and either wood. The Klismos, Shell, Georgian and Gothic chairs slide 26/64 of a block (about 41 cm). The Thronos moves 5/64 (about 8 cm) so its arms clear the edge.
+**To tuck a chair in**, face it towards the side of a full-height table. Right-click the seat or back with an empty hand or a different item. Click again to pull it out. This works with every chair and either wood. The Klismos, Shell, Georgian and Gothic chairs slide 26/64 of a block (about 41 cm). The Thronos moves 5/64 (about 8 cm) so its arms clear the edge.
 
 If two chairs face the same table section at right angles, pull one out before tucking the other in. The Thronos stops short enough to share that corner. Removing the table in front of a tucked chair pulls it back out.
 
@@ -123,17 +179,25 @@ The Shell has a dished wooden seat sized to pass between the table legs with a d
 
 ![Klismos, thronos, Georgian, Gothic and Shell chairs in walnut above and oak below](docs/chairs.png)
 
+## Sofas and silk
+
+Search for **Sofa** in Creative. Choose Modern, Georgian Chesterfield or Gothic in oak, walnut or ebony. One block makes an armchair. Place another of the same style and wood beside either arm to extend it. The new seat copies the direction and silk, and the arms move to the ends. Break a seat to shorten or split the sofa.
+
+Choose `silk` with the debug stick to recolour the whole sofa. Choose `facing` to turn an armchair or reverse a joined sofa. A Modern sofa starts in moss, a Georgian in dark blue and a Gothic in burgundy.
+
+[The seven colours](docs/silks.png) are duck egg, burgundy, ivory, white, light grey, dark blue and moss. The same dyes work on bedding and fabric table lampshades. With supported versions of Complementary Unbound, the second thread colour catches the light as you move. Without the shader, the cloth keeps its base colour.
+
 ## Furnishing a bedroom
 
 Search for **Four-Poster Bed**, **Bedside Table**, **Dressing Table** or **Mirror** in Creative. Each comes in oak, walnut and ebony, in Georgian, Gothic and Modern styles. The matching tall cabinets serve as wardrobes.
 
-**Beds** need two free blocks from foot to head and three blocks of clear height. Add matching beds along either long side to extend the canopy. Set `bedding` with the debug stick on any part to change all the joined linen to one of eight colours. Each mattress still has its own sleeping place and respawn point. Click a mattress or post to sleep.
+**Beds** need two free blocks from foot to head and three blocks of clear height. Add matching beds along either long side to extend the canopy. Set `bedding` with the debug stick on any part to change all the joined bedding to one of the seven [silks](#sofas-and-silk). Each mattress still has its own sleeping place and respawn point. Click a mattress or post to sleep.
 
 **Dressing tables** stand one metre high. Place matching sections side by side to extend a dressing table or bedside table. Put a chair in front of a dressing table, empty both hands and right-click to tuck it in. Bedside tables are five eighths of a block tall. Desk and [table lamps](#lighting) sit on any section with a free block above it.
 
 [See the dressing tables with lamps](docs/dressing-tables.png)
 
-**Mirrors** follow the depth of the panelling behind them. Place matching tiles on the same plane to extend the glass across or upwards. The stepped bronze trim, Georgian shells or Gothic spandrels move to the new perimeter. With ERYDON, Iris 1.7.6 and Complementary Unbound r5 the glass uses ERYDON’s Silver Gloss finish. Compatible packs lift the shadows in the reflected room, keep the glass flat across tile joins and limit light and texture sampling near block edges. Ordinary Silver Gloss covers retain their own finish. Every mirror uses the existing reflection pass. Features outside the screen or missing from the shader’s world data can still disappear. Without shaders the glass is plain silver.
+**Mirrors** follow the depth of the panelling behind them. Place matching tiles on the same plane to extend the glass across or upwards. The stepped bronze trim, Georgian shells or Gothic spandrels move to the new perimeter. With Iris 1.7.6 and supported Complementary Unbound r5 shaders, the nearest visible mirror projects the surrounding room. You can look straight into it and see the wall behind you. Joined tiles share one view. This local view uses nearby loaded blocks and leaves out entities, fluids and other mirrors. Distant mirrors and uncovered areas keep their normal material, including ERYDON Silver Gloss where available. Without shaders the glass is plain silver.
 
 ## Building in polished wood
 
@@ -144,7 +208,7 @@ Search for **Polished Oak**, **Polished Walnut** or **Polished Ebony** in Creati
 - **Vertical Slice** — Aim at a corner of the floor to start a square post. Click either inside face to widen it. To fill the joint between two walls of panelling, start at 1/8, widen to taste, then click the top to continue the post in the same corner. Each segment has its own thickness.
 - **Shallow Stairs** — Face uphill. Place the Bottom section, then the Top one block farther along at the same level. Together they rise one block in four quarter-height steps. Repeat the pair one block higher. Both sections turn corners.
 
-The three layer shapes grow in eighths up to 8/8. Click a broad face of a horizontal layer to add another. Sneak and click any face of a matching piece to thicken it in place. Mining returns one item per layer.
+The three layer shapes grow in eighths up to 8/8. Click a broad face of a horizontal layer to add another. Hold Shift to place a separate piece on the face you click. Mining returns one item per layer.
 
 ## Building a spiral stair
 
@@ -154,12 +218,12 @@ Leave a 3×3 space and place **Spiral Stairs** in the centre. Stack the posts to
 
 ## Fitting timber windows
 
-Search for **Georgian** or **Gothic** in the Oikos tab. The oak versions are `oikos:oak_window_french_georgian` and `oikos:oak_window_gothic`.
+Search for **Window** in the Oikos tab. Georgian, Gothic, Modern, Romanesque and Byzantine windows come in oak, walnut and ebony. Each Byzantine column has its own sun fan, even when several windows stand side by side. Stack three blocks for two columns of five tall crystal panes beneath the fan. The glazing bars match the timber frame.
 
-- Place matching blocks side by side or stack them. The frame lines up with the edge of a 2/8 vertical layer or single wall of panelling. A Georgian window has a fixed fanlight. The top row of a Gothic window is a fixed pointed arch, so build at least two rows for opening leaves.
+- Place matching blocks side by side or stack them. The frame lines up with the edge of a 2/8 vertical layer or single wall of panelling. The top row is fixed. Build at least two rows for opening leaves.
 - At a free end, face across the run and click the window with another matching window to turn the corner in the same block. Sneak to extend the run instead.
-- Right-click a vertical face with an empty hand to open or close the connected windows. Wide windows open at the ends. Redstone can open a run, which stays open when power is removed.
-- Use the debug stick to put the sill inside, outside or remove it. The two mirrored glass options put the reflective surface on opposite faces. Moving the sill from outside to inside reverses that surface.
+- Right-click a vertical face to open or close the connected windows. Use a matching piece to keep building. Wide windows open at the ends. Redstone can open a run, which stays open when power is removed.
+- Aim at a window and press **J** in Creative to change the glass, put the sill inside or outside, or remove it. The two mirrored glass options put the reflective surface on opposite faces. Moving the sill from outside to inside reverses that surface.
 
 ![Georgian and Gothic windows closed and open in all three woods](docs/timber-windows.png)
 
@@ -167,7 +231,7 @@ Search for **Georgian** or **Gothic** in the Oikos tab. The oak versions are `oi
 
 Search for **Floorboard**, **Herringbone** or **Basketweave** in Creative. Oak, walnut and ebony herringbone use square-ended staves laid parallel to the block edges. They meet at right angles to form a diagonal zigzag. The basketweave has oak ribbons with walnut centres and small oak diamonds set into walnut squares.
 
-With LabPBR shaders, ebony herringbone uses the fine grain relief of plain ebony. The grain follows each stave and the dark joints sit flush, softening reflections along the edges without changing the wood colour.
+With LabPBR parallax enabled, the narrow joints sit slightly below the polished staves in all three woods. Ebony keeps the fine grain of plain ebony, following the direction of each stave.
 
 | Pattern | Block | Layer | Stairs |
 | --- | --- | --- | --- |
@@ -189,13 +253,15 @@ Each floorboard is **⅓ m wide and 2 m long**. The boards run east to west. A s
 
 ### Laying a connected border
 
+Inlaid blocks, layers and stairs carry the border on their exposed sides and underside as well as on top. Use the same blocks for a floor, a wall or a ceiling. Each surface forms its own border automatically. Thin edges show the corresponding slice of the full pattern.
+
 Search for **Inlay** in Creative. Choose the Georgian compass rose, Gothic quatrefoil or Modern square key. All three fit polished timber, floorboards, herringbone and basketweave. The line is oak in walnut and ebony, or walnut in oak. All three basketweave borders meet the same plain two-wood centre.
 
 1. For a continuous herringbone floor, fill the whole area with one block such as `oikos:oak_herringbone_gothic_block`. Only the perimeter shows the inlay. A different wood or trim starts a separate border.
-2. You can also lay a one-block rim of polished inlay around plain herringbone of the same wood. For a 5 × 5 square, try 16 `oikos:oak_polished_gothic_block` around 9 `oikos:oak_herringbone_block`. The parquet continues under the trim, including at the corners. The exposed sides stay polished. Where several plain patterns meet, the rim keeps its polished top. For irregular shapes, use the inlaid herringbone throughout.
-3. Extend the run onto matching stairs or layers. A top-aligned or full-height layer meets a full block. A stair can carry the line across a rise of up to half a block, including the step between successive stair blocks. Vertical risers stay plain.
+2. You can also lay a one-block rim of polished inlay around plain herringbone of the same wood. For a 5 × 5 square, try 16 `oikos:oak_polished_gothic_block` around 9 `oikos:oak_herringbone_block`. The parquet continues under the trim, including at the corners. Each face follows its own neighbours. Where several plain patterns meet, that face keeps its polished grain. For irregular shapes, use the inlaid herringbone throughout.
+3. Extend the run onto matching stairs or layers. A top-aligned or full-height layer meets a full block. A stair can carry the line across a rise of up to half a block, including the step between successive stair blocks. The interior stair riser stays plain, just as it does on stone stairs.
 
-The 6 × 6 timber repeat and the 47-tile border overlay are independent. Synapheia selects one border tile for the block and maps each tread to its part of that tile. A fully surrounded block needs no overlay. Inlaid floorboards, basketweave and herringbone always keep their chosen pattern.
+The 6 × 6 timber repeat and 47 border tiles are independent. Synapheia selects a border tile for each direction and maps each tread to its part of the top tile. A fully surrounded face shows the grain alone. Inlaid floorboards, basketweave and herringbone always keep their chosen pattern.
 
 ![Full-size borders crossing stairs and landings, with a Gothic frame around plain herringbone](docs/inlay-stairs.png)
 
@@ -209,10 +275,13 @@ Type `#style:modern`, `#style:georgian` or `#style:gothic` in Creative search to
 
 Search for **Panelling** in Creative. Each panel starts at **1/8** of a block and has the same carving on both sides. Panelling uses the same placement controls as ERYDON multiface layers.
 
+- **Choose sides** in Creative with **J**. Toggle North, South, East, West, Ceiling or Floor. Add a second side before switching the last one off. The preview updates immediately. Choose **Apply** to save the layout, layers and inlay together.
 - **Start a run** by right-clicking the wall, floor or ceiling you want to line. The panel sits against that surface.
 - **Turn a corner** with a matching panel in hand. Right-click the side of the small centre post facing the wall you want to cover. You can also click the adjoining wall directly. The post helps you aim and leaves the passage clear.
-- **Thicken the panelling** by sneaking and right-clicking the panel with the same item. All faces in that block grow together by **1/8**, up to **8/8**.
+- **Thicken the panelling** with **Shift + right-click** while holding the same panel. This keeps ordinary clicks free to add faces. All faces in that block grow together by **1/8**, up to **8/8**.
 - **Copy a corner** in Creative with Ctrl + Pick Block. Place it in an empty space to repeat the layout, thickness and inlay.
+
+Floor and ceiling faces automatically use the matching coffered ceiling design in the chosen wood. Wall faces retain their panelling, including at corners. Georgian and Gothic inlay choices carry through to the coffers.
 
 All six faces can share a block space. Use the same wood and style throughout that block. Each wall follows the height of its own run, so a tall arch can meet a low dado at a corner. Panels placed in earlier builds already work as the first face.
 
@@ -267,9 +336,15 @@ Search for **Arch**, **Alcove** or **Fireplace Surround**. Choose Georgian, Goth
 - Alcoves join in widths of one to three. Four columns form two equal niches.
 - For a fireplace, start with three columns and three rows. Leave out the bottom centre block for a surround without a hearth.
 
+Search for **Arch Layer** to build a shallow arch in oak, walnut or ebony. Place the first piece against a wall. Click its edge, top or underside to extend the opening. Each section starts at **1/8** of a block. Click the exposed front with the same item to add an eighth. Hold Shift to place a separate piece in front. You can thicken individual sections up to **8/8**. Mining returns one item per layer. Use the regular **Arch** for automatically fitted panel doors.
+
+![Georgian walnut, Gothic oak and Modern ebony arches at one, three and eight layers](docs/arch-layers.png)
+
 On an older assembly, add or remove a section to refresh the whole design.
 
 The two corners above the opening on a Gothic arch carry the same four-lobed carving and contrasting wood as the wall panelling. Both sides have the detail, even without a door.
+
+Gothic alcoves carry the same inlaid carving on the front. A single alcove has two small quatrefoils. Wider niches add diamond inlays beside each quatrefoil.
 
 ![Gothic oak arch with walnut inlay beside matching wall panels](docs/gothic-arch.png)
 
@@ -283,7 +358,7 @@ Search for **Railing** in Creative. Modern railings have horizontal blades betwe
 - **Make it taller.** Place another row directly on top. Matching panels carry their uprights through the join, with feet at the bottom and finials at the top. Extend just part of a row for a stepped screen.
 - **Follow a stair.** Place sections on slabs, ordinary stairs or shallow stairs and continue onto the landings. A second row follows the incline of the first. The railings also recognise ERYDON ramps and sloping glazing.
 - **Follow a layered floor.** Place the railings on Oikos, ERYDON, Botanikos lawn or Conquest layers. Other layered floors with a full, flat surface are measured to the nearest eighth of a block. Each upright sits on its own support and the rails slope between them. Straight runs can continue from eight layers up to the next block row. For angled runs keep the sections in one block row. For an older floating run, change the post spacing once to refit the whole run to the floor. Cycle back to the original spacing if you want to keep it.
-- **Change the posts.** Right-click the side with an empty hand. The whole connected run, including stacked sections, cycles through decorative posts every two, three, four or five blocks, at junctions only, or none. The default is every four. Slim uprights stay in place when the decorative posts are off.
+- **Change the posts.** Right-click the side with an empty hand or a different item. The whole connected run, including stacked sections, cycles through decorative posts every two, three, four or five blocks, at junctions only, or none. The default is every four. Slim uprights stay in place when the decorative posts are off.
 
 ![Iron and bronze railings in three styles, with a stair, oblique return and double-height screen](docs/railings.png)
 
@@ -308,10 +383,10 @@ Find the twenty fittings in Creative by searching for a fitting or using the ERY
 | Style | Freestanding | Wall | Ceiling |
 | --- | --- | --- | --- |
 | Modern | Curved desk lamp and polished bronze cube table lamp | Angled picture light and shaded sconce | Spotlights, flush disc and wide bar pendant |
-| Georgian | Brass desk lamp and slim table lamp with a white shade | Bronze picture light and Selenephos uplighter | Flush bowl and suspended Selenephos uplighter |
+| Georgian | Brass desk lamp and slim table lamp with a silk shade | Bronze picture light and Selenephos uplighter | Flush bowl and suspended Selenephos uplighter |
 | Gothic | Desk candlestick and brass urn table lamp with a fluted silk shade | Two or three candles | Eight or twelve candles on a wheel |
 
-**Plan the reach.** With Iris and Complementary Unbound r5, all twenty fittings hold their main light at full strength for four blocks. It falls to half at six blocks and zero at eight. Measure vertically from the opening for a beam and in any direction from the flame group for candles. Beam width, shadows, the angle of the surface and the soft glow around a shade still affect how bright the surface looks. Wine rack strips light only the inside of their case.
+**Plan the reach.** With Iris and Complementary Unbound r5, electric fittings hold their main beam at full strength for four blocks. It falls to half at six blocks and zero at eight. Measure vertically from the opening. For candles, measure in any direction from the flame group. Standard and large candles reach 1.69 and 2.25 blocks on a desk, 2.17 and 2.75 on a wall and 3.47 and 3.88 on a chandelier. Beam width, shadows, the angle of the surface and the soft glow around a shade still affect how bright the surface looks. Wine rack strips light only the inside of their case.
 
 **Fit a spotlight** by clicking the underside of a solid ceiling, top slab, Oikos or ERYDON coffer, horizontal layer or ERYDON ceiling cover. Leave the block directly underneath free. The fitting follows the surface through all eight layer heights. It measures 12 cm across with a 2 cm rim and projects 1 cm into the room.
 
@@ -329,15 +404,17 @@ The 20° beam shines straight down. Three blocks below the lens the pool of ligh
 
 **Light an alcove** by placing a wall fitting in the air just in front of its upper section. Select `offset` with the debug stick and right-click to slide the whole fitting inward, in eighths of a block. Start with `4` on an ERYDON alcove. The default `0` follows the wall or panelling. The deepest setting is 7/8 including any automatic panel recess. The click target and light source follow the fitting.
 
-**Light a sculpture** by setting `extended=true` on either picture light. The longer arm puts the aperture 55/64 of a block out from the plate. The Modern light also aims more steeply downwards. Use the short arm for paintings. DAEDALON busts and statues cast shadows from a smaller solid core so that light can reach the carved surface.
+**Light a sculpture** by setting `extended=true` on either picture light. The longer arm puts the aperture 55/64 of a block out from the plate. Both styles direct their wash back towards the supporting wall, including on the long arm. Use the short arm for paintings. DAEDALON busts and statues cast shadows from a smaller solid core so that light can reach the carved surface.
 
 **Place a desk lamp, table lamp or candlestick** on a bedside table, either half of a dressing table, a coffee or dining table, a solid top face, a slab or a flat horizontal layer. Leave the block above the surface free. The base, click target and light follow the exact height of the top, even on the thinnest board.
 
 **Turn a desk lamp** by selecting `facing` with the debug stick. Right-click to turn it 45° or sneak and right-click to go backwards. Placement also follows the nearest of eight directions. The Georgian and Modern beams follow the lamp head. The Gothic candlestick casts light in all directions.
 
+**For a seven-candle candelabrum**, aim at the Gothic Desk Candlestick in Creative and press **J**. Choose **Size → Grand** and **Apply**. Small has one candle and Large has three. Grand sits on a single block and measures 1.37 blocks across and 1.31 blocks high. With supported shaders its light reaches up to 4.75 blocks. Like the other candles, it leaves vanilla light levels unchanged.
+
 [Compare the eight angles and the new flush light icons](docs/lamp-directions.png)
 
-**Choose a table lamp** by searching for `Table Lamp` in Creative. The Modern lamp has a square linen shade on a 25 cm cube of polished bronze. Left-click with a debug stick to select `shade`, then right-click to alternate between `square` and `round`. The Georgian lamp has a slender brass stem and a small toggle at the foot. Use `facing` to choose which side the toggle sits on. Use `shade` on the Gothic lamp to choose ivory, duck egg or warm grey silk. The lit material keeps the silk colour separate from the warm pool of light.
+**Choose a table lamp** by searching for `Table Lamp` in Creative. Fabric shades start in ivory. Use the debug stick to set `silk` on a Modern or Georgian lamp, or `shade` on a Gothic lamp. The Modern lamp keeps its separate `shade` control for square and round shapes. On the Georgian lamp, `facing` chooses which side the toggle sits on.
 
 [Gothic candle tips](docs/candlelight.gif) move between three poses at staggered intervals. With compatible shaders the light on nearby surfaces also varies slightly. This leaves Minecraft light levels unchanged.
 
@@ -345,7 +422,7 @@ The 20° beam shines straight down. Three blocks below the lens the pool of ligh
 
 Existing Georgian and Gothic table lamps keep their positions and switch links. After the update, a placed Georgian lamp takes the new slender design and a Gothic table lantern becomes the urn lamp.
 
-**For visible light on nearby surfaces**, use Iris 1.7.6 and Complementary Unbound r5 for Minecraft 1.20.1. Select labPBR under RP Support for the polished metal. Directional Blocklight controls how surfaces catch light. Georgian sconces and suspended bowls send most light upwards, with a softer glow through the bowl. The flush bowl spreads light down and to the sides. Picture lights wash the frame, desk lamps light the work surface and the Modern pendant casts a broad strip along the table. Table lamps cast light down onto the top and a softer glow through the shade. Opaque shades keep the light below them. The Gothic tapers give off a soft glow in every direction. The wax scatters light around the candle body while the flame, wick and metalwork keep their own finishes.
+**For visible light on nearby surfaces**, use Iris 1.7.6 and Complementary Unbound r5 for Minecraft 1.20.1. Select labPBR under RP Support for the polished metal. Directional Blocklight controls how surfaces catch light. Georgian sconces and suspended bowls send most light upwards, with a softer glow through the bowl. Both flush lights cast a soft glow onto the ceiling and nearby walls alongside their downward beam. Picture lights wash the frame, desk lamps light the work surface and the Modern pendant casts a broad strip along the table. Table lamps cast light down onto the top and a softer glow through the shade. Opaque shades keep the light below them. Gothic tapers cast a short glow in every direction. The range varies from about 1.7 blocks for the single desk candle to just under four for the large chandelier. The wax scatters light around the candle body while the flame, wick and metalwork keep their own finishes.
 
 ![Georgian, Gothic and Modern table lamps at the same scale](docs/table-lamps.png)
 
@@ -355,7 +432,7 @@ The effect is visual. Minecraft light levels and mob spawning stay unchanged. Wi
 
 ## Light switches
 
-1. Stand in the room and press **J** in Creative, or right-click a blank switch. The shortcut is under **ERYDON Oikos** in Controls. In Survival it opens an existing switch in your inventory.
+1. Stand in the room and press **Shift + J** in Creative, or right-click a blank switch. For an individual fitting, aim at it in Creative and press **J**. Preview its options and choose **Apply** to change that light. The shortcut is under **ERYDON Oikos** in Controls. In Survival it opens an existing switch in your inventory.
 2. Drag to turn the room, or choose **Plan** for a view from above. Use the slider or scroll over the room to set a radius of 2–18 blocks. The designer remembers it when you close the screen or restart Minecraft. The teal diamond marks your position. The preview looks around columns, cuts away the near wall and hides the ceiling. Hanging lanterns have simplified models so you can see where they sit. Walls, windows and closed bookcases limit the view. Reopen the designer after moving or adding fittings.
 3. Click a **+** to link a fitting. Click its tick or its name to unlink it. Open **All devices** to show just the markers you want, such as **Spotlights**, **Lanterns**, **Wine racks** or **Blinds**. **Lights only** excludes racks and blinds. **Link shown** adds all the matches in range, up to 64 devices per switch. The radius and filter leave your existing links intact. **Test switch** still operates the whole circuit.
 4. Each connected blind or wine rack has one marker. Give the switch a name of up to 28 characters, choose Georgian, Gothic or Modern and select **Add to inventory**. Editing a switch item updates that item in its existing slot.
@@ -368,7 +445,7 @@ The effect is visual. Minecraft light levels and mob spawning stay unchanged. Wi
 
 **Making room for a switch.** In Creative, the designer tries the hotbar, any extra Lithotheca slots, then the main inventory. If they are all full, select a slot and check the stack shown. **Drop and save** drops the entire stack at your feet and puts your switch in its place. **Back** or **Esc** returns to the editor with your name and links intact. If the chosen stack changes, the designer asks you to choose again.
 
-**Finding a saved switch.** The switch you just saved appears first, with its slot shown beneath its name. Press **J** and choose **Inventory** to see every switch you carry, including those made in earlier builds. Lithotheca numbers start at 1 in its extra strip. Count bag rows from the top and slots from the left. Click the name to edit its links.
+**Finding a saved switch.** The switch you just saved appears first, with its slot shown beneath its name. Press **Shift + J** and choose **Inventory** to see every switch you carry, including those made in earlier builds. Lithotheca numbers start at 1 in its extra strip. Count bag rows from the top and slots from the left. Click the name to edit its links.
 
 Choose **Hold** to close the designer with the switch in hand. A switch in either hotbar stays in its slot. A switch in your bag or offhand moves to a free hotbar slot. If the hotbar is full, the two items trade places.
 
@@ -382,7 +459,13 @@ You can mix Oikos fittings, ERYDON wall lights, Modern lights and pendants, and 
 
 Search **Coffered Ceiling** in Creative. Choose Georgian dentils, Gothic lozenges or a Modern stepped frame in oak, walnut or ebony. Each block makes one square bay with the carved side facing down. Lay them side by side for a continuous grid.
 
-Click the underside with an Oikos pendant or flush light. The finished ceiling rose sits directly against the recessed wood. The Modern bar fits inside the moulding and its two cables splay out to the light. Pendants hang at the same height as on a flat ceiling. Add another pendant underneath to lengthen the drop.
+A new bay starts at **1/8** against the top of its block. Click its underside with the same ceiling to add a layer downwards, up to **8/8**. Click an edge to extend the grid. Hold Shift to place a separate bay below. Breaking it returns one item per layer. Ceilings already in your world keep their full depth.
+
+![Coffered ceiling profiles at one, three and eight layers](docs/coffer-layers.png)
+
+Click the underside with an Oikos pendant, spotlight or flush light. A small fitting sits inside the carving. A large flush light spans the rim. The Modern bar fits inside the moulding and its two cables splay out to the light. Pendants change the length of their stays so the bowl hangs at the same height as on a flat ceiling. Add another pendant underneath to lengthen the drop.
+
+Keep adjacent bays at the same depth around oversized fittings. A deeper neighbour can hide the edge of a large Modern or Georgian flush light or the stays of a large Georgian or Gothic pendant.
 
 ![Georgian oak coffers with a suspended bowl and flush lights](docs/coffered-ceiling.png)
 
@@ -403,7 +486,7 @@ The cornice drops a quarter of a block and projects 3/16 into the room. It follo
 
 Search for **Cabinet** in Creative. Place a single cabinet under a bookshelf, or put a matching cabinet directly on top to form a pair of full-height doors. You can place blocks against the top or bottom without sneaking. A matching cabinet inherits the facing even when placed from the opposite side.
 
-**Right-click the front** of either half with an empty hand or any item except the debug stick to swing the doors open or closed. The doors stay where you leave them. Clicking the back, sides, top or bottom leaves the doors alone.
+**Right-click the front** of either half to swing the doors open or closed. The doors stay where you leave them. Clicking the back, sides, top or bottom leaves the doors alone.
 
 Cabinets are decorative and have no inventory. Items and display settings from the 1.0.5 test build do not transfer.
 
@@ -475,14 +558,17 @@ Left-click with a debug stick to select a property and right-click to change it.
 | Vertical layers and slices | `layers` and `facing` |
 | Stairs | `facing` and, on regular stairs, `half` |
 | Spiral stairs | `facing` and `cap` for the landing |
-| Georgian and Gothic windows | `glass`, `sill_side`, `facing` and `open` across the connected windows |
+| Timber windows | `glass`, `sill_side`, `facing` and `open` across the connected windows |
 | Tables | `height` (low or full) across the joined tabletop |
+| Georgian baths | `bronze` across the whole bath |
 | Mirrors, bedsides, dressing tables, arches, alcoves and surrounds | `facing` across the assembly |
+| Arch layers | `facing` across the assembly and `layers` on the selected section |
 | Four-poster beds | `bedding` across all joined mattresses |
 | Slatted blinds | `position` and `facing` across the blind |
 | Wine racks | `open`, `lit` and `facing` across the run. A wide run flips within its plane. |
 | Railings and Georgian walls | `spacing` across connected runs and stacked sections |
 | Panel doors | `facing`, `open` and `offset` across the doorway |
+| Sofas | `silk` and `facing` across all joined seats |
 | Chairs | `facing`, plus `tucked` when the chair can slide in or out |
 | Cabinets | `display`, `facing`, `open` and, on carved doors, `inlay` |
 | Panelling | `facing`, `layers` and `inlay` where the panel has a decorative motif |
@@ -491,9 +577,9 @@ Left-click with a debug stick to select a property and right-click to change it.
 | Wall lights | `facing`, `lit` and `offset`, plus `extended` on picture lights and `size` on the Gothic sconce |
 | Flush ceiling lights | `lit` and `size` |
 | Spotlights | `lit` |
-| Gothic table lamp | `lit`, `size` and `shade` |
-| Modern table lamp | `lit`, `size` and `shade` (square or round) |
-| Georgian table lamp | `lit`, `size` and `facing` |
+| Gothic table lamp | `lit`, `size` and `shade` (silk colour) |
+| Modern table lamp | `lit`, `size`, `silk` and `shade` (square or round) |
+| Georgian table lamp | `lit`, `size`, `silk` and `facing` |
 | Desk lamps | `lit`, `size` and `facing` in 45° steps |
 | Pendants | `lit`, `size` and `facing` |
 
@@ -531,7 +617,7 @@ Each railing stores its spacing, support profile and waterlogging. The same bake
 
 A switch block keeps up to four names and circuits in a single block entity with no ticker. The client receives only the names for the inscriptions. A brief press animates the control. Lights store their own power state and can be linked to any number of switches. The server validates the selected positions, owner item or placed switch, and modification rights. Room discovery runs on opening the editor. The preview keeps a local vertex buffer and releases it on close.
 
-Oikos ceiling lights select their recessed mounting geometry at mesh time. Coffers retain a timber support for fixed-height vanilla chains and lanterns, Erydon pendants and Daedalon hanging lights. No extra block, block entity or stored mount property is needed. All three woods use the 36 Synapheia grain tiles. The underside of the solid deck stops the light from an uplighter.
+The ceiling's `layers` property defaults to 8 when loading older worlds. Item placement starts at 1. The one-layer profile has a one-pixel carving under a one-pixel deck. Deeper bays keep the original three-pixel carving. Oikos lights select their mounting geometry at mesh time. Coffers retain a fitted timber support for fixed-height vanilla chains and lanterns, Erydon pendants and Daedalon hanging lights. No extra block, block entity or stored mount property is needed. All three woods use the 36 Synapheia grain tiles. The underside of the solid deck stops the light from an uplighter.
 
 Fittings use baked meshes. Pendant blocks share the ceiling plate, extension and lower assembly between switch states. Only the lowest block emits. The metal stays opaque. The bulbs, diffusers and flames use separate emissive LabPBR sprites. Lights have no block entities or tickers.
 
@@ -555,7 +641,7 @@ Table sections read four neighbours and check diagonals only between two connect
 
 The Modern table lamp base, cabinet brass and the Thronos gilt use ERYDON’s flat bronze colour (`#e5a01d`) and LabPBR specular map (`255, 255, 0, 255`). With a compatible ERYDON metal renderer and Complementary Unbound in LabPBR mode, Oikos registers its sprites for the same coloured reflections as ERYDON bronze. The lookup is built at atlas upload. Polished bronze fittings, pulls and the Thronos crest use the bronze profile. Georgian and Gothic table lamps retain their lighter brass finish. Both book collections use the embedded profile with a 70% mask for the gold leaf. Their LabPBR map uses `213, 255, 0, 255` for about 70% smoothness after Complementary squares the red channel. The green channel keeps the metallic material code. Without ERYDON, the reduced smoothness still applies but the embedded coverage adjustment is unavailable. A separate sprite keeps cabinet brass independent of copper, glass and silver. Oikos also works without ERYDON, using the shader pack’s native response.
 
-Breaking a piece of Oikos furniture creates up to 16 dust particles, regardless of how many boxes make up its outline. Each half of a chair gets eight. Ordinary mining hits and other mods’ particles are unchanged.
+Breaking a piece of Oikos furniture creates up to 16 dust particles, regardless of how many boxes make up its outline. Each part of a chair, bath or shower gets eight. Ordinary mining hits and other mods’ particles are unchanged.
 
 Panelling uses static chunk geometry and the same 6×6 Synapheia wood maps and LabPBR finish. The renderer caches each profile on first use and shares the geometry across all three woods. Both faces come from the same carving, with a single surface around each exposed edge. An opaque full block against a face hides its carving. Layers one and two compress the deepest grooves to make room for both faces. The cornice keeps its full relief at every thickness. All eight depths use the grain tile at the panel’s position. Each wall in a corner chooses its carving from the matching faces above and below it. Collision follows the occupied layers on all six sides. Only players holding matching panelling see the centre target. Panels have no block entities or tickers.
 
@@ -575,15 +661,23 @@ Use a JDK 17 toolchain and the Gradle wrapper. Run `./gradlew check` or `.\gradl
 
 The checked-in resources are ready to use. To edit the native artwork and geometry, install the Python packages in `tools/requirements.txt`.
 
+Five shared mesh files are frozen. The joinery importer bypassed ERYDON's fitted surfaces, the spiral caps used different heights and the panelling, cabinet and chair designs contain overlapping details. Their exporters stop before writing any files. See `tools/frozen-geometry.cjs` for the affected parts. Fit each family and its inventory models together before enabling its exporter. The existing floor cutouts and thin panelling veneers retain their original treatment only for the legacy registrations and profiles. A fully open bookshelf door now meets the wall at the exact hinge plane.
+
+Run `python -B tools/test_model_authoring.py` with Node.js available. Set `ERYDON_SOURCE` to the ERYDON checkout for the optional import and regeneration checks. The tests use temporary output folders. Check assembled areas, material boundaries, grain alignment, winding and neighbour culling before accepting any changed geometry digest.
+
 - `tools/materials.py` defines the dark leather bindings and the two periodic wood grains.
 - `tools/alum_tawed.py` defines the pale bindings and their shelf layouts.
 - `tools/bookshelf.py` defines the cabinet, book shapes and shelf layouts.
-- `python tools/generate.py` rebuilds the block textures, models, states, tags and loot.
-- `node tools/spiral/generate.cjs <erydon-checkout>` imports the spiral stair geometry and collision shapes. Run `SpiralStairModelTest` and then `python tools/spiral/preview.py build/test-runtime/spiral-stairs.json` to check the assembled flight.
-- `python tools/windows/generate.py <erydon-checkout>` builds the shared window meshes from ERYDON 2.1.6. Run `python tools/windows/check_gothic_head.py <erydon-checkout> --preview` for the geometry checks and comparison, then `python tools/windows/window_preview.py` for both styles and poses.
-- `tools/gothic.cjs` draws the shared tracery and inlay. After changing it, rebuild both the cabinet and panelling meshes. `tools/moulding.cjs` gives their bevels the same mitred corners.
-- `node tools/cabinets/generate.cjs` rebuilds the shared cabinet meshes, palette, LabPBR maps and inventory models using Node.js without additional packages.
+- `python tools/generate.py` checks the frozen Georgian and Gothic panelling models and supported floor inlays before rebuilding the other block textures, models, states, tags and loot.
+- Run `SpiralStairModelTest` and then `python tools/spiral/preview.py build/test-runtime/spiral-stairs.json` to check the assembled flight.
+- `python tools/windows/generate.py <erydon-checkout> --check` compares the emitted timber windows with the stored geometry and lead texture without writing files. The importer rejects face offsets and unreviewed geometry changes before export. Run `python tools/windows/check_gothic_head.py <erydon-checkout> --preview` for the Gothic head comparison. Use `python tools/windows/window_preview.py` for Georgian and Gothic windows or add `--casements <output.png>` for Modern, Romanesque and Byzantine windows.
+- `tools/moulding.cjs` defines the mitred corners. The shared tracery and inlay in `tools/gothic.cjs` are frozen with the panelling and cabinets.
 - `python tools/cabinets/preview.py` renders the cabinet and interior illustrations.
+- `node tools/bathroom/generate.cjs` rebuilds the shared bathroom meshes and icons. The main Python generator supplies the bathroom palette and LabPBR maps.
+- `python tools/bathroom/water.py` draws the drop and ripple masks.
+- `python tools/bathroom/preview.py` renders the suites, joined sections, sink sizes, Georgian finishes and water settings.
+- `python tools/sofas/generate.py` cuts the three sofa designs into singles, pairs, ends and repeating centres. Use `--check` to verify the shipped bank, including the seams and smooth normals. The woods and silks share those meshes.
+- `python tools/silk/generate.py` builds solid dyes, borders and their material maps from `SilkColour`. Run `python tools/silk/preview.py` to compare the bed and shade colours without shaders.
 - `node tools/bedroom/generate.cjs` cuts the four-posters, dressing tables, bedsides and mirror frames into block-sized meshes. All three woods share the same rotations. Run the main Python generator for the silver and linen maps. Use `python tools/bedroom/preview.py` to check the raised tops and lamps.
 - `node tools/lights/generate.cjs` rebuilds the light fittings and switch plates, including the suspension sections and inventory icons. The main Python generator uses `tools/lights/fixture.py` and `tools/lights/collection.py` for the material maps and fallback models.
 - `python tools/parquet/generate.py` cuts the seven parquet and floorboard sheets into matching colour, normal and specular tiles.
@@ -591,20 +685,19 @@ The checked-in resources are ready to use. To edit the native artwork and geomet
 - After `./gradlew check`, run `python tools/parquet/border_preview.py build/test-runtime/inlay-stairs.json` to review the actual emitted stair and landing meshes. If using `oikosBuildDir`, use its `test-runtime` directory.
 - `node tools/cornices/generate.cjs` builds the three cornice profiles, their mitres, short extensions and inventory models.
 - `node tools/coffers/generate.cjs` rebuilds the ceiling carvings, fitting mounts and inventory views.
+- After `CofferModelTest`, run `python tools/coffers/layers.py build/test-runtime/coffer-layers.json` to rebuild the depth comparison from the rendered quads.
 - `python tools/lights/preview.py --plaques` renders the three bronze plaques from the packed models with sample lettering. Minecraft uses the active game font.
 - `node tools/switches/icons.cjs` rebuilds the switch designer icons using the Node.js package `sharp`.
 - `node tools/tables/generate.cjs` rebuilds the table tops, legs and edging.
 - `python tools/tables/preview.py` renders both table heights and joined pairs.
-- `node tools/chairs/generate.cjs` rebuilds all five chair designs and their inventory silhouettes.
 - `python tools/chairs/preview.py` renders the chair views.
 - `node tools/wine/generate.cjs` builds the frames, light strips, bottle groups and palette. Run `node tools/wine/glazing.cjs` for the paired doors and crystal maps, then `python tools/wine/preview.py` to see the assembled racks and the swing.
 - `python tools/ebony.py` compares the two ebony finishes and renders both binding sets.
 - `node tools/railings/wall.cjs <erydon-checkout>` imports the original Georgian wall models. Run `python tools/railings/walls.py` for the timber variants.
 - `node tools/railings/generate.cjs` builds the three sets of metalwork. Run `python tools/railings/preview.py` for the assembled railings and the eight layer heights.
-- `node tools/panelling/generate.cjs` rebuilds the shared panelling meshes.
-- `node tools/joinery/generate.cjs <erydon-checkout>` imports the ERYDON architectural sections, shapes and icons. The Gothic carving is in `tools/joinery/spandrel.cjs`. Use `python tools/joinery/preview.py` to review the openings.
-- After importing the joinery, run `python tools/panelling/crowns.py <erydon-checkout>` to measure the timber arch meshes and ERYDON Romanesque stone reveals. Run `python tools/panelling/arch_matrix.py` to compare all nine timber pairings and the swing of a three-wide Gothic door.
-- `node tools/panelling/doors.cjs` builds both faces of each door, the trim and the handles. Use `python tools/panelling/door_preview.py` after building the panelling and joinery meshes to check the fittings, the placement plan and the single, paired and recessed doors. Add `--swing` for the animated study or `--fitted` for the arch designs and placement diagram.
+- Use `python tools/joinery/preview.py` to review the stored openings.
+- Run `python tools/panelling/crowns.py <erydon-checkout>` to measure the timber arch meshes and ERYDON Romanesque stone reveals. Run `python tools/panelling/arch_matrix.py` to compare all nine timber pairings and the swing of a three-wide Gothic door.
+- `node tools/panelling/doors.cjs` builds both faces of each door, the trim and the handles. Use `python tools/panelling/door_preview.py` with the stored panelling and joinery meshes to check the fittings, the placement plan and the single, paired and recessed doors. Add `--swing` for the animated study or `--fitted` for the arch designs and placement diagram.
 - `python tools/joinery/blinds.py` and `python tools/lights/preview.py` render the blind positions, silk shades and candle poses. Add `--flicker` to the lighting preview for the animated study, `--directions` for desk lamps and flush lights or `--spotlights` for all four rim finishes.
 - `python tools/panelling/preview.py` renders the panelling and thickness examples.
 - After running `PanellingModelTest`, use `python tools/panelling/corners.py build/test-runtime/panelling-corners.json` to render the inside and outside of three connected corners.

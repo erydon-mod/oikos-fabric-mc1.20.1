@@ -225,6 +225,7 @@ function split(mesh, depth, native = false) {
 }
 
 if (require.main === module) {
+  require('../frozen-geometry.cjs')('chairs');
   const dir = path.resolve(__dirname, '../../src/main/resources/assets/oikos/chairs');
   const models = new Map();
   for (const [name, build] of Object.entries({klismos, ...require('./styles.cjs'), shell: require('./shell.cjs')})) {

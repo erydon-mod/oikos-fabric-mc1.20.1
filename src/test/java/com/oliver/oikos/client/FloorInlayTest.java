@@ -2,6 +2,7 @@ package com.oliver.oikos.client;
 
 import com.oliver.oikos.Oikos;
 import com.oliver.oikos.WoodLayerBlock;
+import net.fabricmc.fabric.api.renderer.v1.material.BlendMode;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
@@ -10,6 +11,7 @@ import net.minecraft.block.enums.StairShape;
 import net.minecraft.client.render.block.BlockModels;
 import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.render.model.BakedQuad;
+import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.texture.Sprite;
 import net.minecraft.client.util.ModelIdentifier;
 import net.minecraft.util.math.BlockPos;
@@ -17,7 +19,10 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.world.BlockRenderView;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Proxy;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -50,6 +55,44 @@ class FloorInlayTest {
     }
 
     @Test
+    void futureDesignsCannotInheritTheCutoutOrThinVeneerTreatment() {
+        withAtlas(atlas -> {
+            assertEquals(108, Oikos.INLAID.size());
+            Oikos.INLAID.forEach((path, surface) -> FloorInlay.requireLegacy(path, surface.trim()));
+            assertThrows(IllegalArgumentException.class, () ->
+                    FloorInlay.requireLegacy("oak_polished_new_block", "oak_new"));
+            assertThrows(IllegalArgumentException.class, () ->
+                    FloorInlay.requireLegacy("oak_polished_modern_block", "oak_new"));
+            for (int depth : List.of(1, 2, 3, 8)) {
+                float z = 4.125f / 64;
+                assertEquals(com.oliver.oikos.PanellingBlock.recess(z, depth, false),
+                        com.oliver.oikos.PanellingBlock.recess(z, depth, true));
+            }
+        });
+    }
+
+    // The texture's left and bottom edges in world coordinates. A ceiling
+    // flips the floor vertically. The east and north walls face the other way.
+    private static BlockPos[] ring(Direction face) {
+        Direction left = switch (face) {
+            case UP, DOWN, SOUTH -> Direction.WEST;
+            case NORTH -> Direction.EAST;
+            case WEST -> Direction.NORTH;
+            case EAST -> Direction.SOUTH;
+        };
+        Direction bottom = switch (face) {
+            case UP -> Direction.SOUTH;
+            case DOWN -> Direction.NORTH;
+            default -> Direction.DOWN;
+        };
+        var right = left.getOpposite();
+        var top = bottom.getOpposite();
+        return new BlockPos[]{POS.offset(left), POS.offset(left).offset(bottom),
+                POS.offset(bottom), POS.offset(right).offset(bottom), POS.offset(right),
+                POS.offset(right).offset(top), POS.offset(top), POS.offset(left).offset(top)};
+    }
+
+    @Test
     void plainAndInlaidNeighboursSelectTheSame47TilesWithoutChangingTheGrain() {
         withAtlas(atlas -> {
             var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
@@ -60,8 +103,7 @@ class FloorInlayTest {
             var seen = new HashSet<Integer>();
             var map = new HashMap<BlockPos, BlockState>();
             var terrain = new SodiumTerrain(view(map), POS);
-            var ring = new BlockPos[]{POS.west(), POS.south().west(), POS.south(), POS.south().east(),
-                    POS.east(), POS.east().north(), POS.north(), POS.north().west()};
+            var ring = ring(Direction.UP);
             for (int mask = 0; mask < 256; mask++) {
                 int tile = Synapheia.connectedTileIndex(mask);
                 seen.add(tile);
@@ -78,7 +120,7 @@ class FloorInlayTest {
                     int[] count = new int[1];
                     render(map, POS, model).forEach(q -> {
                         if (q.lightFace() != Direction.UP) return;
-                        int index = q.y(0) > 1 ? TRIM+tile : grain;
+                        int index = q.material().blendMode() == BlendMode.CUTOUT_MIPPED ? TRIM+tile : grain;
                         assertEquals(atlas[index].getFrameU(0), q.u(0));
                         assertEquals(Direction.UP, q.cullFace());
                         count[0]++;
@@ -94,6 +136,160 @@ class FloorInlayTest {
             var centre = model(models, atlas, BlockModels.getModelId(plain));
             terrain.render(() -> assertEquals(1, centre.getQuads(plain, Direction.UP, null).size()));
         });
+    }
+
+    @Test
+    void undersideAndEachWallReadAll47TilesInTheirOwnPlane() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var floor = Oikos.INLAID.get(FLOOR + "_block");
+            var self = floor.block().getDefaultState();
+            var plain = Oikos.PARQUET.get("walnut_herringbone_block").getDefaultState();
+            var model = model(models, atlas, BlockModels.getModelId(self));
+            var map = new HashMap<BlockPos, BlockState>();
+            var seen = new HashSet<Integer>();
+            for (int mask = 0; mask < 256; mask++) {
+                int tile = Synapheia.connectedTileIndex(mask);
+                if (!seen.add(tile)) continue;
+                var ink = artwork(floor.trim(), tile);
+                for (Direction face : Direction.values()) {
+                    if (face == Direction.UP) continue;
+                    var neighbours = ring(face);
+                    for (var neighbour : List.of(self, plain)) {
+                        map.clear();
+                        map.put(POS, self);
+                        for (int i = 0; i < 8; i++) if ((mask & (1 << i)) != 0) map.put(neighbours[i], neighbour);
+                        assertFitted(model, atlas, self, map, face, tile, ink);
+                    }
+                }
+            }
+            assertEquals(47, seen.size());
+        });
+    }
+
+    @Test
+    void partialWallsAndUndersidesClipToTheOriginalGrainAndLeaveInternalRisersBare() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (String shape : List.of("layer", "stairs")) {
+                var floor = Oikos.INLAID.get(FLOOR + "_" + shape);
+                var ink = artwork(floor.trim(), 0);
+                for (var state : floor.block().getStateManager().getStates()) {
+                    var model = model(models, atlas, BlockModels.getModelId(state));
+                    assertFitted(model, atlas, state, Map.of(POS, state), null, 0, ink);
+                }
+            }
+        });
+    }
+
+    private static BitSet artwork(String trim, int tile) {
+        var path = "/assets/oikos/textures/block/inlay/" + trim + "/" + tile + ".png";
+        try (var input = FloorInlayTest.class.getResourceAsStream(path);
+             var image = NativeImage.read(input)) {
+            var pixels = image.copyPixelsRgba();
+            var ink = new BitSet(pixels.length);
+            for (int i = 0; i < pixels.length; i++) if (pixels[i] >>> 24 == 255) ink.set(i);
+            return ink;
+        } catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+    }
+
+    // A stair tread and its neighbour can have the same projection but different
+    // depth or cull buckets. Compare the partition with each original plane.
+    private record Plane(Direction face, Direction cull, float depth) {
+        static Plane of(Direction face, Direction cull, float x, float y, float z) {
+            return new Plane(face, cull, switch (face.getAxis()) {
+                case X -> x;
+                case Y -> y;
+                case Z -> z;
+            });
+        }
+    }
+
+    private static BitSet rectangle(float u, float v, float oppositeU, float oppositeV) {
+        int x0 = Math.round(128*Math.min(u, oppositeU)), x1 = Math.round(128*Math.max(u, oppositeU));
+        int y0 = Math.round(128*Math.min(v, oppositeV)), y1 = Math.round(128*Math.max(v, oppositeV));
+        assertTrue(x1 > x0 && y1 > y0);
+        var pixels = new BitSet(128*128);
+        for (int y = y0; y < y1; y++) pixels.set(128*y+x0, 128*y+x1);
+        return pixels;
+    }
+
+    private static void assertFitted(BakedModel model, Sprite[] atlas, BlockState state,
+                                     Map<BlockPos, BlockState> world, Direction only, int tile, BitSet ink) {
+        var remaining = new HashMap<Plane, BitSet>();
+        for (var surface : PolishedGeometry.of(state)) {
+            var face = surface.side();
+            if (face == Direction.UP || only != null && face != only) continue;
+            var a = surface.a();
+            var c = surface.c();
+            var plane = Plane.of(face, surface.cull(), a.x(), a.y(), a.z());
+            remaining.computeIfAbsent(plane, key -> new BitSet()).or(rectangle(
+                    Synapheia.u(face, a.x(), a.z()), Synapheia.v(face, a.y(), a.z()),
+                    Synapheia.u(face, c.x(), c.z()), Synapheia.v(face, c.y(), c.z())));
+        }
+        var buckets = new HashMap<Direction, List<BakedQuad>>();
+        Runnable read = () -> {
+            for (int i = 0; i < 7; i++) {
+                var bucket = i == 6 ? null : Direction.byId(i);
+                if (only != null && only != bucket) continue;
+                var quads = model.getQuads(world == null ? null : state, bucket, null).stream()
+                        .filter(q -> q.getFace() != Direction.UP).toList();
+                buckets.put(bucket, quads);
+                for (var quad : quads) {
+                    var side = quad.getFace();
+                    int grain = world == null ? 0 : Synapheia.repeatTileIndex(POS.getX(), POS.getY(), POS.getZ(), side);
+                    boolean trim = quad.getSprite() == atlas[TRIM + tile];
+                    if (!trim) assertSame(atlas[grain], quad.getSprite(), side::toString);
+                    int[] data = quad.getVertexData();
+                    Plane plane = null;
+                    float[] u = new float[4], v = new float[4];
+                    for (int j = 0; j < 4; j++) {
+                        int k = j*8;
+                        float x = Float.intBitsToFloat(data[k]), y = Float.intBitsToFloat(data[k+1]);
+                        float z = Float.intBitsToFloat(data[k+2]);
+                        var here = Plane.of(side, bucket, x, y, z);
+                        if (j == 0) plane = here;
+                        else assertEquals(plane, here);
+                        u[j] = Synapheia.u(side, x, z);
+                        v[j] = Synapheia.v(side, y, z);
+                        int normal = data[k+7];
+                        assertEquals(side.getOffsetX()*127, (byte) normal);
+                        assertEquals(side.getOffsetY()*127, (byte) (normal >>> 8));
+                        assertEquals(side.getOffsetZ()*127, (byte) (normal >>> 16));
+                        assertEquals(quad.getSprite().getFrameU(16*u[j]), Float.intBitsToFloat(data[k+4]));
+                        assertEquals(quad.getSprite().getFrameV(16*v[j]), Float.intBitsToFloat(data[k+5]));
+                    }
+                    assertTrue((u[1]-u[0])*(v[2]-v[0]) < (u[2]-u[0])*(v[1]-v[0]), "Inward winding");
+                    var left = remaining.get(plane);
+                    assertNotNull(left, "Face moved off its substrate or into another cull bucket");
+                    var area = rectangle(u[0], v[0], u[2], v[2]);
+                    int before = left.cardinality();
+                    left.andNot(area);
+                    assertEquals(area.cardinality(), before-left.cardinality(), "Overlapping or overhanging wood");
+                    if (side.getAxis().isHorizontal() && bucket == null) assertFalse(trim, "Internal riser");
+                    else if (trim) {
+                        area.andNot(ink);
+                        assertTrue(area.isEmpty(), "Transparent texel on a solid border");
+                    } else assertFalse(area.intersects(ink), "Untrimmed wood inside the border");
+                }
+            }
+        };
+        if (world == null) read.run();
+        else new SodiumTerrain(view(world), POS).render(read);
+        remaining.forEach((plane, left) -> assertTrue(left.isEmpty(), plane::toString));
+        if (world == null) return;
+        var indices = new HashMap<Direction, Integer>();
+        render(world, POS, model).forEach(q -> {
+            if (q.lightFace() == Direction.UP || only != null && only != q.lightFace()) return;
+            assertEquals(BlendMode.SOLID, q.material().blendMode());
+            var bucket = q.cullFace();
+            var baked = buckets.get(bucket).get(indices.merge(bucket, 1, Integer::sum) - 1);
+            assertEquals(baked.getFace(), q.lightFace());
+            assertArrayEquals(baked.getVertexData(), q.toBakedQuad(baked.getSprite()).getVertexData());
+        });
+        buckets.forEach((bucket, quads) -> assertEquals(quads.size(), indices.getOrDefault(bucket, 0)));
     }
 
     @Test
@@ -165,7 +361,8 @@ class FloorInlayTest {
         new SodiumTerrain(view(map),POS).render(() -> {
             for (Direction side : new Direction[]{Direction.UP,null}) {
                 for (var q : model.getQuads(state,side,null)) {
-                    if (q.getFace() != Direction.UP || Float.intBitsToFloat(q.getVertexData()[1])*8 % 1 != 0) continue;
+                    if (q.getFace() != Direction.UP) continue;
+                    if (java.util.Arrays.asList(atlas).subList(TRIM, TRIM + FloorInlay.TILES).contains(q.getSprite())) continue;
                     assertSame(top,q.getSprite());
                     hits[0]++;
                 }
@@ -173,7 +370,7 @@ class FloorInlayTest {
         });
         assertEquals(state.getBlock() instanceof StairsBlock ? 2 : 1,hits[0]);
         render(map,POS,model).forEach(q -> {
-            if (q.lightFace() != Direction.UP || q.y(0)*8 % 1 != 0) return;
+            if (q.lightFace() != Direction.UP || q.material().blendMode() == BlendMode.CUTOUT_MIPPED) return;
             assertEquals(top.getFrameU(16*q.x(0)),q.u(0));
             hits[0]--;
         });
@@ -222,7 +419,7 @@ class FloorInlayTest {
                 for (var quad : model.getQuads(state,side,null)) {
                     if (quad.getFace() != Direction.UP) continue;
                     var data = quad.getVertexData();
-                    if (Float.intBitsToFloat(data[1])*8 % 1 == 0) continue;
+                    if (java.util.Arrays.asList(atlas).subList(0, TRIM).contains(quad.getSprite())) continue;
                     assertSame(sprite,quad.getSprite());
                     for (int i = 0; i < 32; i += 8) {
                         assertEquals(sprite.getFrameU(16*Float.intBitsToFloat(data[i])),Float.intBitsToFloat(data[i+4]));
@@ -234,7 +431,7 @@ class FloorInlayTest {
         });
         assertTrue(count[0] >= 1 && count[0] <= 3);
         render(map,pos,model).forEach(q -> {
-            if (q.lightFace() != Direction.UP || q.y(0)*8 % 1 == 0) return;
+            if (q.lightFace() != Direction.UP || q.material().blendMode() != BlendMode.CUTOUT_MIPPED) return;
             for (int i = 0; i < 4; i++) {
                 assertEquals(sprite.getFrameU(16*q.x(i)),q.u(i));
                 assertEquals(sprite.getFrameV(16*q.z(i)),q.v(i));
@@ -248,10 +445,15 @@ class FloorInlayTest {
     void everyInventoryShapeAndEveryTreadGetsTheCorrectBorderHeight() {
         withAtlas(atlas -> {
             var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var masks = new HashMap<String, BitSet>();
             Oikos.INLAID.forEach((id, floor) -> {
                 var icon = model(models, atlas, new ModelIdentifier("oikos", id, "inventory"));
                 assertTrue(icon.isVanillaAdapter());
                 assertTrue(hasTrim(icon, atlas, null));
+                var shape = floor.block().getDefaultState();
+                if (shape.getBlock() instanceof StairsBlock) shape = shape.with(StairsBlock.FACING, Direction.SOUTH);
+                assertFitted(icon, atlas, shape, null, null, 0,
+                        masks.computeIfAbsent(floor.trim(), trim -> artwork(trim, 0)));
                 for (var state : floor.block().getStateManager().getStates()) {
                     var model = model(models, atlas, BlockModels.getModelId(state));
                     assertTrue(SodiumTerrain.furniture(model));
@@ -270,7 +472,11 @@ class FloorInlayTest {
                 float y = Float.intBitsToFloat(q.getVertexData()[1]);
                 if (q.getSprite() == atlas[0]) at.add(y);
                 else {
-                    trim.add(y - 1/1024f);
+                    // Compare projected tread heights. The old cutout is allowed
+                    // within two Sodium position steps, never required to move.
+                    float tread = Math.round(y * 8) / 8f;
+                    assertEquals(tread, y, 1/1024f);
+                    trim.add(tread);
                     assertSame(atlas[TRIM], q.getSprite());
                     int[] data = q.getVertexData();
                     for (int i = 0; i < 32; i += 8) {

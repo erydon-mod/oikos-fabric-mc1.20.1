@@ -133,7 +133,7 @@ def render(wood, style, display=0, angle=0, yaw=12, pitch=8, size=500, height=1)
 
 
 def render_mesh(wood, geometry, yaw, pitch, size, palette_name='cabinet/palette', *,
-                materials=None, wood_tiles=None, background=None, emissive=()):
+                materials=None, wood_tiles=None, background=None, emissive=(), backdrop=None):
     kinds, v, tiles = geometry
     pts, uv = v[:, :, :3], v[:, :, 3:]
     normals = np.cross(pts[:, 2]-pts[:, 0], pts[:, 3]-pts[:, 1])
@@ -147,7 +147,9 @@ def render_mesh(wood, geometry, yaw, pitch, size, palette_name='cabinet/palette'
             depth[y, x] = np.maximum(z, depth[y, x])
     screen, bounds = project(pts, camera_space, size*1.5)
     pixels = np.zeros((int(bounds[1]), int(bounds[0]), 4))
-    if background is not None:
+    if backdrop is not None:
+        pixels[:, :, :3] = np.asarray(backdrop)/255
+    elif background is not None:
         # Open-backed glazing transmits the page behind it. Leave untouched
         # pixels transparent so the study can still be placed on the page.
         pixels[:, :, :3] = np.asarray(ImageColor.getrgb(background))/255
@@ -183,9 +185,13 @@ def render_mesh(wood, geometry, yaw, pitch, size, palette_name='cabinet/palette'
             sx, sy, sz = (weights @ shadow[i, tri]).T
             sun = sz >= depth[np.rint(sy).astype(int), np.rint(sx).astype(int)] - 1.5
             lit = .52 + .17*max(0, n @ eye) + .17*max(0, n[1]) + .44*max(0, n @ light[2])*sun
-            rgb = base*lit[:, None] + (.04 + .65*metal[:, None])*gloss[:, None]*specular
             if k in emissive:
                 rgb = base
+            elif backdrop is not None:
+                # Preserve highlight detail on large white or metal surfaces.
+                rgb = base*(.87*lit[:, None]) + (.07+.41*metal[:, None])*gloss[:, None]*specular
+            else:
+                rgb = base*lit[:, None] + (.04 + .65*metal[:, None])*gloss[:, None]*specular
             if k == 3:
                 # The palette stores tint and opacity. Studio lights are evaluated
                 # per view, including grazing reflections on the cut stemware.
@@ -193,8 +199,9 @@ def render_mesh(wood, geometry, yaw, pitch, size, palette_name='cabinet/palette'
                 rgb = base*mix + (1-mix)*pixels[y, x, :3]
                 fresnel = (1-n @ eye)**5
                 window = max(0, 1-abs(abs(reflected[0])-.78)*6)
-                rgb += (.08+fresnel*.5)*specular + (.78*specular*mix)
-                rgb += mix*(window*.81 + .28*abs(reflected[1]))
+                highlight = (.08+fresnel*.5)*specular + (.78*specular*mix)
+                highlight += mix*(window*.81 + .28*abs(reflected[1]))
+                rgb += highlight if backdrop is None else .26*highlight*(1-rgb)
             pixels[y, x, :3] = rgb
             pixels[y, x, 3] = 1.
     image = Image.fromarray(np.clip(pixels*255, 0, 255).astype('uint8'))

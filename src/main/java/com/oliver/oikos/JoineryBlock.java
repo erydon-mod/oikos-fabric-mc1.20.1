@@ -5,10 +5,14 @@ import net.minecraft.block.BlockState;
 import net.minecraft.block.HorizontalFacingBlock;
 import net.minecraft.block.ShapeContext;
 import net.minecraft.item.ItemPlacementContext;
+import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.state.StateManager;
 import net.minecraft.state.property.IntProperty;
+import net.minecraft.state.property.Properties;
+import net.minecraft.util.BlockMirror;
 import net.minecraft.util.BlockRotation;
+import net.minecraft.util.function.BooleanBiFunction;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.shape.VoxelShape;
@@ -16,6 +20,7 @@ import net.minecraft.util.shape.VoxelShapes;
 import net.minecraft.world.BlockView;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldAccess;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayDeque;
 import java.util.HashSet;
@@ -27,6 +32,7 @@ import java.util.function.BiConsumer;
  * affected run. Terrain workers, light propagation and collision never scan it. */
 public abstract class JoineryBlock extends HorizontalFacingBlock {
     public final String wood, style, form;
+    public static final IntProperty LAYERS = Properties.LAYERS;
     public static final int LEFT = 1, RIGHT = 2, ABOVE = 4, BELOW = 8;
     // Keep 1.0.37's three jamb values readable until the run is next edited.
     private static final int FIRST = 3;
@@ -34,12 +40,15 @@ public abstract class JoineryBlock extends HorizontalFacingBlock {
     private final JoineryLayout layout;
     private final IntProperty section;
 
-    static JoineryBlock create(Settings settings, String wood, String style, String form) {
+    static JoineryBlock create(Settings settings, String wood, String style, String kind) {
+        boolean layered = kind.equals("arch_layer");
+        String form = layered ? "arch" : kind;
         var layout = JoineryLayout.forDesign(style, form);
         var property = IntProperty.of("jamb", 0, FIRST + layout.size() - 1);
         return new JoineryBlock(settings, wood, style, form, layout, property) {
             @Override protected void appendProperties(StateManager.Builder<Block, BlockState> builder) {
                 builder.add(FACING, property);
+                if (layered) builder.add(LAYERS);
             }
         };
     }
@@ -52,19 +61,65 @@ public abstract class JoineryBlock extends HorizontalFacingBlock {
         this.form = form;
         this.layout = layout;
         this.section = section;
-        setDefaultState(getDefaultState().with(FACING, Direction.NORTH).with(section, 0));
+        var initial = getDefaultState().with(FACING, Direction.NORTH).with(section, 0);
+        setDefaultState(initial.contains(LAYERS) ? initial.with(LAYERS, 1) : initial);
     }
 
-    @Override public BlockState getPlacementState(ItemPlacementContext context) {
+    public static int depth(BlockState state) {
+        return state.contains(LAYERS) ? state.get(LAYERS) : 8;
+    }
+
+    @Nullable BlockState grow(BlockState state, Direction side, ItemStack item, boolean direct, boolean sneak) {
+        // BlockItem also probes the next cell when the targeted face cannot grow.
+        int layers = depth(state);
+        if (sneak || !direct || layers >= 8 || !item.isOf(asItem()) || side != state.get(FACING)) return null;
+        return state.with(LAYERS, layers + 1);
+    }
+
+    private @Nullable BlockState grow(BlockState state, ItemPlacementContext context) {
+        return grow(state, context.getSide(), context.getStack(), context.canReplaceExisting(),
+                context.shouldCancelInteraction());
+    }
+
+    @Override public boolean canReplace(BlockState state, ItemPlacementContext context) {
+        return state.contains(LAYERS) ? grow(state, context) != null : super.canReplace(state, context);
+    }
+
+    @Override public @Nullable BlockState getPlacementState(ItemPlacementContext context) {
         var side = context.getSide();
-        var other = context.getWorld().getBlockState(context.getBlockPos().offset(side.getOpposite()));
-        var facing = other.isOf(this) && other.get(FACING).getAxis() != side.getAxis()
-                ? other.get(FACING) : context.getHorizontalPlayerFacing().getOpposite();
-        return getDefaultState().with(FACING, facing);
+        var pos = context.getBlockPos();
+        if (getDefaultState().contains(LAYERS)) {
+            var existing = context.getWorld().getBlockState(pos);
+            if (existing.isOf(this)) return grow(existing, context);
+        }
+        var support = context.getWorld().getBlockState(pos.offset(side.getOpposite()));
+        return placement(side, context.getHorizontalPlayerFacing(), support);
+    }
+
+    BlockState placement(Direction side, Direction player, BlockState support) {
+        var state = getDefaultState();
+        if (support.isOf(this) && support.get(FACING).getAxis() != side.getAxis())
+            return state.with(FACING, support.get(FACING));
+        if (state.contains(LAYERS)) {
+            // Arch facing points out of the wall. Vertical boards store their anchor instead.
+            if (support.getBlock() instanceof WoodLayerBlock board && board.kind() == WoodLayerBlock.Kind.VERTICAL
+                    && support.get(FACING).getAxis() != side.getAxis())
+                return state.with(FACING, support.get(FACING).getOpposite());
+            if (side.getAxis().isHorizontal()) return state.with(FACING, side);
+        }
+        return state.with(FACING, player.getOpposite());
     }
 
     @Override public BlockState rotate(BlockState state, BlockRotation rotation) {
         return state.with(FACING, rotation.rotate(state.get(FACING)));
+    }
+
+    @Override public BlockState mirror(BlockState state, BlockMirror mirror) {
+        if (mirror == BlockMirror.NONE || !state.contains(LAYERS)) return super.mirror(state, mirror);
+        int part = state.get(section);
+        int reversed = part >= FIRST ? FIRST + layout.reflected(part - FIRST)
+                : part == LEFT ? RIGHT : part == RIGHT ? LEFT : 0;
+        return state.with(FACING, mirror.apply(state.get(FACING))).with(section, reversed);
     }
 
     private static boolean same(BlockState a, BlockState b) {
@@ -74,6 +129,20 @@ public abstract class JoineryBlock extends HorizontalFacingBlock {
     static BlockState read(BlockView view, BlockPos pos) {
         if (view instanceof World world && (!world.isInBuildLimit(pos) || !world.isChunkLoaded(pos))) return null;
         return view.getBlockState(pos);
+    }
+
+    // The same Modern section can be a one-row niche or the crown of a taller run.
+    // Only a free bottom edge needs a timber floor. A solid support owns its own top.
+    public static VoxelShape exposedAlcoveBase(BlockView world, BlockPos pos, BlockState state) {
+        if (world == null || pos == null) return VoxelShapes.fullCube();
+        var below = pos.down();
+        var support = read(world, below);
+        if (support == null || support.isAir()) return VoxelShapes.fullCube();
+        if (same(state, support)) return VoxelShapes.empty();
+        var cover = support.getCullingFace(world, below, Direction.UP);
+        if (cover.isEmpty()) return VoxelShapes.fullCube();
+        if (Block.isShapeFullCube(cover)) return VoxelShapes.empty();
+        return VoxelShapes.combineAndSimplify(VoxelShapes.fullCube(), cover, BooleanBiFunction.ONLY_FIRST);
     }
 
     @Override public void onBlockAdded(BlockState state, World world, BlockPos pos, BlockState old, boolean notify) {
@@ -280,19 +349,19 @@ public abstract class JoineryBlock extends HorizontalFacingBlock {
     public String[] meshes(int index) { return layout.meshes(index); }
 
     @Override public VoxelShape getCollisionShape(BlockState state, BlockView world, BlockPos pos, ShapeContext context) {
-        return layout.shape(index(state,world,pos),state.get(FACING),false);
+        return layout.shape(index(state,world,pos),state.get(FACING),false,depth(state));
     }
 
     public static VoxelShape shadow(BlockState state, BlockView world, BlockPos pos) {
         var frame = (JoineryBlock) state.getBlock();
-        return frame.layout.shape(frame.index(state,world,pos), state.get(FACING),true);
+        return frame.layout.shape(frame.index(state,world,pos), state.get(FACING),true,depth(state));
     }
 
     @Override
     public VoxelShape getCullingShape(BlockState state, BlockView world, BlockPos pos) {
         // Never resolve a legacy jamb from its neighbours during lighting.
         int fixed = index(state);
-        return fixed < 0 ? VoxelShapes.empty() : layout.shape(fixed, state.get(FACING), false);
+        return fixed < 0 ? VoxelShapes.empty() : layout.shape(fixed, state.get(FACING), false, depth(state));
     }
 
     @Override public boolean isTransparent(BlockState state, BlockView world, BlockPos pos) {
@@ -300,7 +369,7 @@ public abstract class JoineryBlock extends HorizontalFacingBlock {
         // the legacy preview path may query the world during light propagation.
         int fixed = index(state);
         return state.getFluidState().isEmpty() && (fixed < 0
-                || !Block.isShapeFullCube(layout.shape(fixed, state.get(FACING), false)));
+                || !Block.isShapeFullCube(layout.shape(fixed, state.get(FACING), false, depth(state))));
     }
 
     @Override public int getOpacity(BlockState state, BlockView world, BlockPos pos) { return 0; }
@@ -309,8 +378,8 @@ public abstract class JoineryBlock extends HorizontalFacingBlock {
         var shape = getCollisionShape(state,world,pos,context);
         // Void sections can be removed with the matching item or debug stick.
         // Leave the opening targetable through both faces of a recessed door.
-        return shape.isEmpty() && (context.isHolding(asItem()) || context.isHolding(Items.DEBUG_STICK))
-                ? VoxelShapes.fullCube() : shape;
+        if (!shape.isEmpty() || !(context.isHolding(asItem()) || context.isHolding(Items.DEBUG_STICK))) return shape;
+        return depth(state) == 8 ? VoxelShapes.fullCube() : box(state.get(FACING),0,0,0,64,64,8 * depth(state));
     }
 
     static VoxelShape box(Direction front, double x1, double y1, double z1, double x2, double y2, double z2) {

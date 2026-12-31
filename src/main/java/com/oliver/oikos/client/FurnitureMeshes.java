@@ -1,6 +1,8 @@
 package com.oliver.oikos.client;
 
 import net.fabricmc.fabric.api.renderer.v1.Renderer;
+import net.fabricmc.fabric.api.util.TriState;
+import net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView;
 import net.fabricmc.fabric.api.renderer.v1.material.BlendMode;
 import net.fabricmc.fabric.api.renderer.v1.material.RenderMaterial;
 import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
@@ -19,9 +21,9 @@ import java.util.zip.GZIPInputStream;
 
 /** Shared OIK1 loader. Orient first, then project every board onto the Synapheia grid. */
 class FurnitureMeshes {
-    static final int WOOD = 0, INLAY = 1, PALETTE = 2, GLASS = 3, BRASS = 4;
+    static final int WOOD = 0, INLAY = 1, PALETTE = 2, GLASS = 3, BRASS = 4, WATER = 5, JET = 6;
     final Renderer renderer;
-    final Sprite palette, brass;
+    final Sprite palette, brass, water;
     private final Map<String, Mesh[]> groups = new HashMap<>();
 
     FurnitureMeshes(Renderer renderer, String asset, Sprite palette) {
@@ -32,11 +34,23 @@ class FurnitureMeshes {
     record Finish(Sprite sprite, RenderMaterial material) {}
 
     FurnitureMeshes(Renderer renderer, String asset, Sprite palette, Sprite brass, Finish... finishes) {
+        this(renderer, asset, palette, brass, null, finishes);
+    }
+
+    FurnitureMeshes(Renderer renderer, String asset, Sprite palette, Sprite brass, Sprite water) {
+        this(renderer, asset, palette, brass, water, new Finish[0]);
+    }
+
+    private FurnitureMeshes(Renderer renderer, String asset, Sprite palette, Sprite brass,
+                            Sprite water, Finish[] finishes) {
+        this.water = water;
         this.renderer = renderer;
         this.palette = palette;
         this.brass = brass;
         RenderMaterial solid = renderer.materialFinder().blendMode(BlendMode.SOLID).find();
         RenderMaterial translucent = renderer.materialFinder().blendMode(BlendMode.TRANSLUCENT).find();
+        RenderMaterial liquid = water == null ? null : renderer.materialFinder().blendMode(BlendMode.TRANSLUCENT)
+                .disableDiffuse(true).ambientOcclusion(TriState.FALSE).find();
         MeshBuilder[] builders = new MeshBuilder[4];
         for (int i = 0; i < 4; i++) builders[i] = renderer.meshBuilder();
 
@@ -49,7 +63,10 @@ class FurnitureMeshes {
                 // OIK2 keeps the authors' floating point positions for wood-only
                 // components. World-aligned grain replaces all stored UVs.
                 boolean floatBoards = magic == 0x4f494b32;
-                if (!floatBoards && magic != 0x4f494b31) throw new IOException("Unknown furniture mesh version");
+                // OIK3 carries the fitted fabric normal at each vertex. Silk UVs
+                // stay local until the state selects its dye at emission time.
+                boolean tailored = magic == 0x4f494b33;
+                if (!floatBoards && !tailored && magic != 0x4f494b31) throw new IOException("Unknown furniture mesh version");
                 int count = input.readUnsignedShort();
                 for (int group = 0; group < count; group++) {
                     String name = input.readUTF();
@@ -58,7 +75,7 @@ class FurnitureMeshes {
                     // as timber sills that cross the boundaries of their cell.
                     boolean window = name.startsWith("window/");
                     // Round downlights and inventory icons never need the other three orientations.
-                    boolean fixed = (floatBoards || window || finishes.length != 0) && name.endsWith("/icon")
+                    boolean fixed = (floatBoards || tailored || window || finishes.length != 0) && name.endsWith("/icon")
                             || name.contains("_spotlight") || name.equals("spotlight/back");
                     var emitters = new QuadEmitter[4];
                     for (int i = 0; i < 4; i++) emitters[i] = builders[i].getEmitter();
@@ -66,13 +83,19 @@ class FurnitureMeshes {
                         int kind = input.readUnsignedByte();
                         Sprite material = kind == BRASS ? brass : palette;
                         RenderMaterial surface = kind == GLASS ? translucent : solid;
-                        if (kind > BRASS) {
+                        // The bathroom bank uses the first two optional finish slots for water.
+                        boolean isWater = water != null && (kind == WATER || kind == JET);
+                        boolean silk = tailored && (kind == 5 || kind == 6);
+                        if (isWater) {
+                            material = water;
+                            surface = liquid;
+                        } else if (kind > BRASS && !silk) {
                             int index = kind - BRASS - 1;
                             if (index >= finishes.length) throw new IOException("Unknown finish in " + name);
                             material = finishes[index].sprite();
                             surface = finishes[index].material();
                         }
-                        if (material == null && kind >= PALETTE) {
+                        if (!silk && material == null && kind >= PALETTE) {
                             throw new IOException("Unknown material in " + name);
                         }
                         for (int i = 3; i >= 0; i--) {
@@ -82,7 +105,20 @@ class FurnitureMeshes {
                             float z = floatBoards ? input.readFloat() : input.readShort() / 16384f;
                             float u = floatBoards ? 0 : input.readUnsignedShort() / 1024f;
                             float v = floatBoards ? 0 : input.readUnsignedShort() / 1024f;
-                            if (kind >= PALETTE) {
+                            if (tailored) {
+                                float nx = -input.readByte() / 127f;
+                                float ny = input.readByte() / 127f;
+                                float nz = input.readByte() / 127f;
+                                if (silk) {
+                                    emitters[Direction.NORTH.getHorizontal()].normal(i, nx, ny, nz);
+                                    if (!fixed) {
+                                        emitters[Direction.EAST.getHorizontal()].normal(i, -nz, ny, nx);
+                                        emitters[Direction.SOUTH.getHorizontal()].normal(i, -nx, ny, -nz);
+                                        emitters[Direction.WEST.getHorizontal()].normal(i, nz, ny, -nx);
+                                    }
+                                }
+                            }
+                            if (kind >= PALETTE && !isWater && !silk) {
                                 u = material.getFrameU(u);
                                 v = material.getFrameV(v);
                             }
@@ -95,8 +131,10 @@ class FurnitureMeshes {
                         for (QuadEmitter out : emitters) {
                             if (fixed && out != emitters[Direction.NORTH.getHorizontal()]) continue;
                             int tag = kind;
-                            if (floatBoards || window && kind == WOOD) tag |= projectBoard(out);
-                            else finishFace(out, kind < PALETTE);
+                            if (floatBoards || window && kind == WOOD || tailored && kind < PALETTE)
+                                tag |= projectBoard(out);
+                            else if (!silk) finishFace(out, kind < PALETTE);
+                            if (isWater) projectWater(out, water, name.contains("_large_sink/"));
                             if (surface.emissive()) out.lightmap(0xf000f0, 0xf000f0, 0xf000f0, 0xf000f0);
                             out.color(-1, -1, -1, -1).colorIndex(-1).tag(tag).material(surface).emit();
                         }
@@ -112,9 +150,29 @@ class FurnitureMeshes {
         }
     }
 
+    // Contained water uses a one-block repeat. Cuts at cell boundaries
+    // coincide with the texture wrap, including across the width of a run.
+    private static void projectWater(QuadEmitter out, Sprite sprite, boolean wideBasin) {
+        var axis = out.lightFace().getAxis();
+        // The pedestal sink's stream sits one tile above its owning block.
+        // Pick a single tile per side so a vertex on a seam stays on that side.
+        int row = axis == Direction.Axis.Y ? 0 : cell(out.y(0), out.y(1), out.y(2), out.y(3));
+        for (int i = 0; i < 4; i++) {
+            float u = axis == Direction.Axis.X ? out.z(i) : out.x(i);
+            float v = axis == Direction.Axis.Y ? out.z(i) : 1 + row - out.y(i);
+            // A wide basin uses one continuous water tile across its 1.5 m rim.
+            if (wideBasin && axis == Direction.Axis.Y) {
+                u = .5f + (u - .5f) * (2f / 3);
+                v = .5f + (v - .5f) * (2f / 3);
+            }
+            out.uv(i, u, v);
+        }
+        out.spriteBake(sprite, MutableQuadView.BAKE_NORMALIZED);
+    }
+
     // Projecting crests and mouldings have already been cut at tile seams.
     // Keep each piece in its own atlas tile without moving the geometry.
-    private static int projectBoard(QuadEmitter out) {
+    static int projectBoard(QuadEmitter out) {
         Direction face = out.lightFace();
         int dx = face.getAxis() == Direction.Axis.X ? 0 : cell(out.x(0),out.x(1),out.x(2),out.x(3));
         int dy = face.getAxis() == Direction.Axis.Y ? 0 : cell(out.y(0),out.y(1),out.y(2),out.y(3));

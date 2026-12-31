@@ -19,12 +19,24 @@ names = literal_eval(re.search(r"const materials = (\[.*?\]);", source, re.S)[1]
 
 @cache
 def maps(name):
-    root = ASSETS / "textures/block/lights"
+    root = ASSETS / "textures/block" / ("silk" if name.startswith("silk/") else "lights")
+    name = name.removeprefix("silk/")
     return tuple(np.asarray(Image.open(root / (name + s + ".png")).convert("RGBA"))
                  for s in ("", "_s"))
 
 
-def render(key, variant, height, frame=None, *, heading=None):
+def textile(key, name, dye="ivory"):
+    """Map the stored shade and binding tags to the same textiles as LightFixtureModel."""
+    if key.endswith("_table_lamp"):
+        material = name.removesuffix("_lit")
+        if material == "binding":
+            return "silk/" + dye + "_border"
+        if material in ("oyster", "silk_ivory") or material == "porcelain" and key == "georgian_table_lamp":
+            return "silk/" + dye
+    return name
+
+
+def render(key, variant, height, frame=None, *, heading=None, dye="ivory"):
     """Sample each solid-colour face at its UV centre. All three tips share a single camera."""
     candle = frame is not None
     icon = variant == "/icon"
@@ -45,6 +57,9 @@ def render(key, variant, height, frame=None, *, heading=None):
         elif key.endswith("_light_switch"):
             view = camera(0, 0)
             width, centre, span = height, 27, 32
+        elif key.endswith("_table_lamp") and heading is None:
+            view = camera(10, 9)
+            width, centre, span = round(height * .69), 26.25 if key == "georgian_table_lamp" else 21.5, 57
         elif heading is not None:
             view = camera(heading, 18)
             width, centre, span = height, 22, 51
@@ -68,7 +83,7 @@ def render(key, variant, height, frame=None, *, heading=None):
     pixels = np.zeros((h, width, 4), dtype=np.uint8)
     for i in np.flatnonzero(visible):
         name = names[kinds[i] - 5]
-        albedo, spec = maps(name)
+        albedo, spec = maps(textile(key, name, dye))
         scale = albedo.shape[1] / 16
         u, v = (vertices[i, :, 3:].mean(axis=0) * scale).astype(int)
         offset = (frame or 0) * 16 if len(albedo) > albedo.shape[1] else 0
@@ -169,10 +184,10 @@ def proof():
     image, d = page("Gothic lighting", 1740, 1100)
     d.text((1682, 116), "Pleated silk    /    Off and lit", font=font(23), fill=COPPER, anchor="rs")
     d.line((58, 157, 1682, 157), fill="#cebfaf", width=2)
-    for x, cloth, title in [(318, "/warm_grey", "Warm grey"), (870, "/duck_egg", "Duck egg"),
-                            (1422, "", "Ivory")]:
+    for x, cloth, title in [(318, "light_grey", "Light grey"), (870, "duck_egg", "Duck egg"),
+                            (1422, "ivory", "Ivory")]:
         for dx, pose in [(-128, "/off"), (128, "/on")]:
-            put(image, render("gothic_table_lamp", cloth + pose, 356), x + dx, 193)
+            put(image, render("gothic_table_lamp", pose, 356, dye=cloth), x + dx, 193)
         d.text((x, 570), title, font=font(30, True), anchor="mt", fill=INK)
     d.rectangle((58, 646, 1682, 1004), fill="#292529")
     for x, frame in [(318, 2), (870, 0), (1422, 1)]:

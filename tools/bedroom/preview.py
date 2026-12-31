@@ -6,11 +6,16 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cabinets.preview import COPPER, INK, OUT, font, groups, page, project_wood, put, render_mesh
-from lights.preview import names
+from lights.preview import names, textile
 
 
 # Keep the bedroom shade separate from the lamp materials with the same tag.
-LAMPS = {64 + i: 'lights/' + name for i, name in enumerate(names, 5)}
+def lamp_finishes(style):
+    result = {}
+    for i, name in enumerate(names, 5):
+        surface = textile(style + '_table_lamp', name)
+        result[64+i] = surface if surface.startswith('silk/') else 'lights/' + name
+    return result
 
 
 def dresser(style, joined):
@@ -44,7 +49,7 @@ def collection():
         for joined, wood, yaw, pitch, size, bottom in ((False, 'walnut', 23, 14, 492, 696),
                                                       (True, 'oak', 12, 9, 655, 1292)):
             view = render_mesh(wood, dresser(style, joined), yaw, pitch, size,
-                               palette_name='bedroom/shade', materials=LAMPS)
+                               palette_name='bedroom/shade', materials=lamp_finishes(style))
             put(image, view, x, bottom-view.height)
         draw.text((x, 748), style.title(), font=font(35, True), fill=INK, anchor='mt')
     image.save(OUT/'dressing-tables.png')

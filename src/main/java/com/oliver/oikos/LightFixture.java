@@ -24,10 +24,10 @@ public enum LightFixture {
 
     GOTHIC_TABLE("gothic_table_lamp", Mount.DESK, 0, 29.5, 0, 0, 55, 1, Aim.DOWN),
 
-    // Candle groups have no aim. Use the flame centre, half span, softness and output.
-    GOTHIC_DESK("gothic_desk_lamp", Mount.DESK, 0, 38.25, 0, new Candle(0, .17f, 3.8f)),
-    GOTHIC_WALL("gothic_wall_sconce", Mount.WALL, 42, 15, 14.75, new Candle(11, .18f, 3.2f)),
-    GOTHIC_PENDANT("gothic_pendant_light", Mount.CEILING, 64, -36, 0, new Candle(31.92, .62f, 4.8f)),
+    // Candle groups have no aim. Use the flame centre, half span, reach, softness and output.
+    GOTHIC_DESK("gothic_desk_lamp", Mount.DESK, 0, 38.25, 0, new Candle(0, 108f/64, .17f, 3.8f)),
+    GOTHIC_WALL("gothic_wall_sconce", Mount.WALL, 42, 15, 14.75, new Candle(11, 139f/64, .18f, 3.2f)),
+    GOTHIC_PENDANT("gothic_pendant_light", Mount.CEILING, 64, -36, 0, new Candle(31.92, 222f/64, .62f, 4.8f)),
 
     BRASS_SPOTLIGHT("brass_spotlight"),
     SILVER_SPOTLIGHT("silver_spotlight"),
@@ -42,7 +42,7 @@ public enum LightFixture {
     public final Mount mount;
     public final double mountY, sourceY, sourceDepth;
     public final float slope, reach, spread, aspect;
-    public record Candle(double halfSpan, float softness, float power) {}
+    public record Candle(double halfSpan, float reach, float softness, float power) {}
     @Nullable public final Candle flames;
 
     LightFixture(String id, Mount mount, double pivot, double dy, double dz, double slope,
@@ -63,7 +63,7 @@ public enum LightFixture {
         this.sourceDepth = (mount == Mount.WALL ? 0 : 32) + dz;
         this.slope = (float) slope;
         // A negative reach encodes a downward beam in the light grid.
-        this.reach = aim == Aim.DOWN ? -REACH : REACH;
+        this.reach = candle != null ? candle.reach() : aim == Aim.DOWN ? -REACH : REACH;
         this.spread = (float) Math.tan(Math.toRadians(halfAngle));
         this.aspect = (float) aspect;
         this.flames = candle;
@@ -82,6 +82,10 @@ public enum LightFixture {
 
     public boolean picture() {
         return this == MODERN_PICTURE || this == GEORGIAN_PICTURE;
+    }
+
+    public boolean tableLamp() {
+        return this == MODERN_TABLE || this == GEORGIAN_TABLE || this == GOTHIC_TABLE;
     }
 
     public boolean deskLamp() {

@@ -165,8 +165,14 @@ public class PanellingBlock extends HorizontalFacingBlock implements Waterloggab
     public static float recess(float z, int layers, boolean inlay) {
         if (layers >= 3 || z <= 2.5f / 64) return z;
         float scale = layers == 1 ? .21875f : .90625f;
-        // Retain the veneer clearance after chunk vertex quantisation.
-        return 2.5f / 64 + (z - 2.5f / 64) * scale - (inlay ? (1 - scale) / 1024 : 0);
+        float cut = 2.5f / 64 + (z - 2.5f / 64) * scale;
+        if (!inlay) return cut;
+        // Only the five original veneer planes in the frozen OIK1 bank
+        // use the old clearance under thin-wall compression. New profiles
+        // must fit the substrate instead of inheriting a depth adjustment.
+        float units = z * 16384;
+        boolean legacy = units == 922 || units == 1016 || units == 1018 || units == 1390 || units == 1976;
+        return legacy ? cut - (1 - scale) / 1024 : cut;
     }
 
     @Override
@@ -342,7 +348,7 @@ public class PanellingBlock extends HorizontalFacingBlock implements Waterloggab
         return join(state, world.getBlockState(pos.down()), world.getBlockState(pos.up()));
     }
 
-    static BlockState join(BlockState state, BlockState below, BlockState above) {
+    public static BlockState join(BlockState state, BlockState below, BlockState above) {
         if (!singleWall(state)) return state;
         boolean down = matches(state, below), up = matches(state, above);
         return select(state, above, down, up, down && storedPart(below).hasBelow(), up && storedPart(above).hasAbove());
@@ -428,13 +434,14 @@ public class PanellingBlock extends HorizontalFacingBlock implements Waterloggab
 
     static boolean canToggle(BlockState state, Direction face, boolean sneaking, ItemStack main, ItemStack off) {
         return hasVeneer(state) && panelFace(state, face) != null
-                && sneaking && main.isEmpty() && off.isEmpty();
+                && PrimaryUse.available(state, sneaking, main, off);
     }
 
     @Override
     public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
                               Hand hand, BlockHitResult hit) {
-        if (!canToggle(state, hit.getSide(), player.isSneaking(), player.getMainHandStack(), player.getOffHandStack())) {
+        if (hand != Hand.MAIN_HAND || !canToggle(state, hit.getSide(), player.isSneaking(),
+                player.getMainHandStack(), player.getOffHandStack())) {
             return ActionResult.PASS;
         }
         if (world.isClient) return ActionResult.SUCCESS;

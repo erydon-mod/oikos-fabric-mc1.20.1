@@ -103,14 +103,12 @@ public class WoodLayerBlock extends Block implements Waterloggable {
     BlockState grow(BlockState state, Direction side, ItemStack item, boolean direct, boolean sneaking) {
         // Vanilla also probes the adjacent cell when the clicked face cannot grow.
         int layers = state.get(LAYERS);
-        if (!direct || layers == 8 || !item.isOf(asItem())) return null;
-        if (!sneaking) {
-            if (kind == Kind.HORIZONTAL) {
-                if (side.getAxis().isHorizontal()) return null;
-            } else {
-                var exposed = state.get(FACING).getOpposite();
-                if (side != exposed && !(kind == Kind.SLICE && side == exposed.rotateYCounterclockwise())) return null;
-            }
+        if (sneaking || !direct || layers == 8 || !item.isOf(asItem())) return null;
+        if (kind == Kind.HORIZONTAL) {
+            if (side.getAxis().isHorizontal()) return null;
+        } else {
+            var exposed = state.get(FACING).getOpposite();
+            if (side != exposed && !(kind == Kind.SLICE && side == exposed.rotateYCounterclockwise())) return null;
         }
         var next = state.with(LAYERS, layers + 1);
         return layers == 7 ? next.with(WATERLOGGED, false) : next;
@@ -119,7 +117,7 @@ public class WoodLayerBlock extends Block implements Waterloggable {
     @Nullable
     private BlockState grow(BlockState state, ItemPlacementContext context) {
         return grow(state, context.getSide(), context.getStack(), context.canReplaceExisting(),
-                context.getPlayer() != null && context.getPlayer().isSneaking());
+                context.shouldCancelInteraction());
     }
 
     @Override

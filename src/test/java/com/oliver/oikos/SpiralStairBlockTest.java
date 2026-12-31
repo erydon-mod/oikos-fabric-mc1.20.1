@@ -61,7 +61,7 @@ class SpiralStairBlockTest {
             assertSame(shape, state.getCullingShape(view, P));
             assertEquals(1, shape.getMax(Direction.Axis.Y));
             assertTrue(state.exceedsCube());
-            assertEquals(List.of(FACING, CAP), DebugStickProperties.visible(stair.getStateManager().getProperties(), state, view, P));
+            assertEquals(List.of(), DebugStickProperties.visible(stair.getStateManager().getProperties(), state, view, P));
             for (var other : Oikos.SPIRALS.values()) {
                 var match = other.getDefaultState().with(FACING, state.get(FACING)).with(CAP, state.get(CAP));
                 assertSame(shape, match.getCollisionShape(view, P));

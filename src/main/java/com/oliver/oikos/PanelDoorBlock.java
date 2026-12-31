@@ -301,7 +301,6 @@ public final class PanelDoorBlock extends HorizontalFacingBlock {
 
     @Override public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
                                        Hand hand, BlockHitResult hit) {
-        if (player.getStackInHand(hand).isOf(asItem())) return ActionResult.PASS;
         return useDoor(state, world, pos, player, hand, hit);
     }
 }

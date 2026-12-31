@@ -3,20 +3,24 @@ import json
 import catalogue
 from pathlib import Path
 
+from PIL import Image
+
 from alum_tawed import collection as alum_tawed
 from bookshelf import (DIRECTIONS, JOINTS, ROWS, bindings, box, cabinet, door_inventory, doorway, end_books,
                        joint, layout, pull, reverse)
 from bedroom import resources as bedroom
+from silk.generate import generate as generate_silks
 from lights.collection import LIGHTS, materials as light_materials, silhouette
 from lights.fixture import diffuser, elements as light_elements
-from panelling.inventory import inventory as panel_inventory
-from polished import inlaid_models, polished_models
+from panelling import inventory as panel_icons
+from polished import inlaid_models, polished_models, verify_legacy_borders
 from materials import BOOKS, WOODS, brass, gilt, leather, rgb, veneer
 
 ROOT = Path(__file__).resolve().parents[1] / "src/main/resources"
 ASSETS = ROOT / "assets/oikos"
 PANEL_STYLES = ("modern", "gothic", "georgian")
 TABLE_STYLES = ("modern", "georgian", "gothic")
+DEFAULT_SILK = {"modern": "moss", "georgian": "dark_blue", "gothic": "burgundy"}
 CHAIR_STYLES = {"klismos": "greek", "thronos": "greek", "georgian": "georgian", "gothic": "gothic",
                 "shell": "modern"}
 
@@ -43,9 +47,18 @@ def model(name, parent, textures, elements=None):
 
 
 def register(name, variants, layered=False, lower_only=False, table=False, drop_if=None):
+    write(ASSETS / "blockstates" / (name+".json"), {"variants": variants})
+    return write_loot(name, layered, lower_only, table, drop_if)
+
+
+def write_loot(name, layered=False, lower_only=False, table=False, drop_if=None):
     bid = f"oikos:{name}"
     entry = {"type": "minecraft:item", "name": bid}
-    if lower_only or drop_if:
+    if isinstance(drop_if, tuple):
+        entry["conditions"] = [{"condition": "minecraft:any_of", "terms": [
+            {"condition": "minecraft:block_state_property", "block": bid, "properties": condition}
+            for condition in drop_if]}]
+    elif lower_only or drop_if:
         entry["conditions"] = [{"condition": "minecraft:block_state_property",
                                 "block": bid, "properties": drop_if or {"half": "lower"}}]
     if table:
@@ -60,7 +73,6 @@ def register(name, variants, layered=False, lower_only=False, table=False, drop_
              "conditions": [{"condition": "minecraft:block_state_property", "block": bid,
                              "properties": {"layers": str(layers)}}]}
             for layers in range(2, 9)]
-    write(ASSETS / "blockstates" / (name+".json"), {"variants": variants})
     write(ROOT / "data/oikos/loot_tables/blocks" / (name+".json"), {
         "type": "minecraft:block", "pools": [{
             "rolls": 1, "conditions": [{"condition": "minecraft:survives_explosion"}],
@@ -279,7 +291,8 @@ def register_panelling():
     panels = []
     for style in PANEL_STYLES:
         parent = "block/panelling/" + style
-        model(parent, "minecraft:block/block", {"particle": "#wood"}, panel_inventory(style))
+        if style not in panel_icons.FROZEN:
+            model(parent, "minecraft:block/block", {"particle": "#wood"}, panel_icons.inventory(style))
         for wood in WOODS:
             name = f"{wood}_{style}_panelling"
             other = "walnut" if wood == "oak" else "oak"
@@ -435,6 +448,14 @@ def chair_parts(design, half=None, tucked=False):
 def register_joinery():
     ids = []
     faces = {side: {"texture": "#wood"} for side in (*DIRECTIONS, "up", "down")}
+    # All arch layers use the same thin fallback. The placed Synapheia model
+    # follows the arch section, carving and layer count of the saved state.
+    def strip(x, y, width, height, omit):
+        return box(x, y, 56, width, height, 8, {s:f for s,f in faces.items() if s not in omit})
+    model("block/arch_layer", "minecraft:block/block", {"particle":"#wood"}, [
+        strip(0, 0, 7, 55, ("up",)), strip(57, 0, 7, 55, ("up",)),
+        strip(0, 55, 7, 9, ("down", "west")), strip(57, 55, 7, 9, ("down", "east")),
+        strip(7, 55, 50, 9, ("east", "west"))])
     for wood in WOODS:
         for part in ["blinds"] + [style+"_"+form for style in PANEL_STYLES for form in ("arch","alcove","surround")]:
             name = wood + "_" + part
@@ -450,13 +471,23 @@ def register_joinery():
                   "display":{"gui":{"rotation":[15,205,0],"scale":[.75]*3}}})
             ids.append(register(name, {f"facing={side}":{"model":"oikos:block/"+name,"y":i*90}
                                        for i, side in enumerate(DIRECTIONS)}))
+            if part.endswith("_arch"):
+                layer = name + "_layer"
+                model("block/" + layer, "oikos:block/arch_layer", {"wood": f"oikos:block/{wood}/0"})
+                write(ASSETS/f"models/item/{layer}.json", {"parent":"oikos:block/"+layer,
+                      "display":{"gui":{"rotation":[15,215,0],"scale":[.75]*3}}})
+                ids.append(register(layer, {f"facing={side}":{"model":"oikos:block/"+layer,"y":i*90}
+                                            for i, side in enumerate(DIRECTIONS)}, layered=True))
     return ids
+
+
+CASEMENTS = ("modern", "romanesque", "byzantine")
 
 
 def register_windows():
     ids = []
     for wood in WOODS:
-        for profile in ("french_georgian", "gothic"):
+        for profile in ("french_georgian", "gothic", *CASEMENTS):
             name = f"{wood}_window_{profile}"
             parent = "oikos:block/" + name
             frame = [{"from":[x,y,0], "to":[x+w,y+h,4],
@@ -483,7 +514,7 @@ def register_bedroom():
                 if piece == "mirror":
                     textures["silver"] = "oikos:block/bedroom/silver"
                 if piece == "four_poster_bed":
-                    textures["cloth"] = f"oikos:block/bedroom/{style}_cloth"
+                    textures["cloth"] = "oikos:block/silk/" + DEFAULT_SILK[style]
                     beds.append("oikos:" + name)
                 model("block/" + name, "minecraft:block/block", textures, bedroom.silhouette(piece))
                 angle = [8, 195, 0] if piece == "mirror" else [20, 215, 0]
@@ -525,6 +556,50 @@ def register_chairs():
     for kind in ("items", "blocks"):
         write(ROOT / f"data/oikos/tags/{kind}/chairs.json", {"replace": False, "values": chairs})
     return chairs
+
+
+def register_sofas():
+    # A compact vanilla silhouette for the particle sprite and external previews.
+    # The client supplies the fitted ends, centre sections and fabric normals.
+    ids = []
+    for style in TABLE_STYLES:
+        parts = []
+
+        def piece(x, y, z, w, h, d, surface, omit=()):
+            faces = {side: {"texture": "#" + surface} for side in (*DIRECTIONS, "up", "down") if side not in omit}
+            parts.append(box(x, y, z, w, h, d, faces))
+
+        gothic = style == "gothic"
+        arm = {"modern": 10, "georgian": 19, "gothic": 16}[style]
+        base = {"modern": 12, "georgian": 8, "gothic": 17}[style]
+        seat = 30 if style == "georgian" else 35
+        top = {"modern": 66, "georgian": 57, "gothic": 79}[style]
+        for x in (5, 53):
+            for z in (6, 51):
+                piece(x, 0, z, 6, base, 6, "wood", ("up",))
+        piece(2, base, 2, 60, 5, 60, "wood", ("up",))
+        piece(2, base+5, 2, 60, seat-base-5, 60, "cloth", ("down",))
+        piece(2, seat, 42, 60, top-seat, 20, "cloth", ("down",))
+        for x in (2, 62-arm):
+            piece(x, seat, 3, arm, (57 if style == "georgian" else 53)-seat, 39,
+                  "wood" if gothic else "cloth", ("down", "south"))
+        if gothic:
+            piece(2, top, 49, 60, 9, 10, "wood", ("down",))
+            piece(9, 88, 49, 46, 8, 10, "wood", ("down",))
+        for wood in WOODS:
+            name = f"{wood}_{style}_sofa"
+            model("block/" + name, "minecraft:block/block", {
+                "wood": f"oikos:block/{wood}/0", "particle": "#wood",
+                "cloth": "oikos:block/silk/" + DEFAULT_SILK[style]}, parts)
+            write(ASSETS / f"models/item/{name}.json", {
+                "parent": "oikos:block/" + name,
+                "display": {"gui": {"rotation": [20, 215, 0], "scale": [.62 if gothic else .74]*3,
+                                    "translation": [0, -2 if gothic else 0, 0]}}})
+            ids.append(register(name, {f"facing={side}": {"model": "oikos:block/" + name, "y": i*90}
+                                       for i, side in enumerate(DIRECTIONS)}))
+    for kind in ("items", "blocks"):
+        write(ROOT / f"data/oikos/tags/{kind}/sofas.json", {"replace": False, "values": ids})
+    return ids
 
 
 def table_parts(style, low=False):
@@ -592,6 +667,62 @@ def register_tables():
     for kind in ("items", "blocks"):
         write(ROOT / f"data/oikos/tags/{kind}/tables.json", {"replace": False, "values": tables})
     return tables
+
+
+FIXTURES = ("shower_cubicle", "bath", "sink", "toilet", "bidet")
+
+
+def register_bathrooms():
+    # Four 16px bands allow up to four mip levels without crossing materials.
+    colour = Image.new("RGBA", (64, 64))
+    specular = Image.new("RGBA", (64, 64))
+    for i, (rgba, gloss) in enumerate([((245, 245, 240, 255), 217), ((162, 211, 224, 48), 244),
+                                       ((62, 174, 211, 164), 237), ((128, 211, 234, 103), 206)]):
+        bounds = (16*i, 0, 16*i+16, 64)
+        colour.paste(rgba, bounds)
+        specular.paste((gloss, 12, 0, 255), bounds)
+    art("bathroom", "palette", {"": colour, "_s": specular,
+                                "_n": Image.new("RGBA", (64, 64), (128, 128, 255, 255))})
+    fixtures = []
+    # Distinct model ids ensure valve, pedestal and finish changes invalidate the chunk mesh.
+    for finish in ("ceramic", "ceramic_counter", "ceramic_large", "ceramic_large_counter", "bronze"):
+        particle = "oikos:block/cabinet/brass" if finish == "bronze" else "minecraft:block/white_concrete"
+        for state in ("off", "on"):
+            model(f"block/bathroom/{finish}_{state}", "minecraft:block/block", {"particle": particle}, [])
+    for style in TABLE_STYLES:
+        for fixture in FIXTURES:
+            name = f"{style}_{fixture}"
+            paired = fixture in ("shower_cubicle", "bath")
+            finishes = (("", "ceramic"),)
+            if fixture == "sink":
+                finishes = tuple(
+                    (f"large={large},pedestal={pedestal}", "ceramic" + size + mount)
+                    for large, size in (("false", ""), ("true", "_large"))
+                    for pedestal, mount in (("true", ""), ("false", "_counter")))
+            elif name == "georgian_bath":
+                finishes = (("bronze=false", "ceramic"), ("bronze=true", "bronze"))
+            variants = {}
+            for angle, facing in enumerate(("north", "east", "south", "west")):
+                for value, state in (("true", "on"), ("false", "off")):
+                    for prop, finish in finishes:
+                        props = [f"facing={facing}", f"on={value}"]
+                        if prop:
+                            props.extend(prop.split(","))
+                        key = ",".join(sorted(props))
+                        variants[key] = {"model": f"oikos:block/bathroom/{finish}_{state}", "y": 90*angle}
+            scale = .83 if fixture in ("shower_cubicle", "bath") else .76
+            write(ASSETS / "models/item" / (name + ".json"), {
+                "parent": "oikos:block/bathroom/ceramic_off",
+                "display": {"gui": {"rotation": [26, 215, 0], "scale": [scale]*3}}})
+            # Only the tray owns the original two blocks. Each paid vertical
+            # extension also returns its own item, even when it is a middle.
+            drop = {"secondary": "false"} if paired else None
+            if fixture == "shower_cubicle":
+                drop = (drop, {"extension": "true"})
+            fixtures.append(register(name, variants, drop_if=drop))
+    for kind in ("items", "blocks"):
+        write(ROOT / f"data/oikos/tags/{kind}/bathrooms.json", {"replace": False, "values": fixtures})
+    return fixtures
 
 
 SPOTLIGHT_RIMS = {"brass": "brass", "silver": "silver", "black": "black_gloss", "white": "white_gloss"}
@@ -676,14 +807,8 @@ def register_picture_light():
 
 
 def register_trim(profile):
-    ids = [f"oikos:{wood}_{style}_{profile}" for style in PANEL_STYLES for wood in WOODS]
-    for bid in ids:
-        write(ROOT / f"data/oikos/loot_tables/blocks/{bid.split(':')[1]}.json", {
-            "type": "minecraft:block", "pools": [{
-                "rolls": 1, "conditions": [{"condition": "minecraft:survives_explosion"}],
-                "entries": [{"type": "minecraft:item", "name": bid}]
-            }]
-        })
+    ids = [write_loot(f"{wood}_{style}_{profile}", layered=profile == "coffered_ceiling")
+           for style in PANEL_STYLES for wood in WOODS]
     for kind in ("blocks", "items"):
         write(ROOT / f"data/oikos/tags/{kind}/{profile}s.json", {"replace": False, "values": ids})
     return ids
@@ -696,11 +821,13 @@ def style_tags(inlaid):
     profiles["georgian"].append("georgian_wall")
     profiles["georgian"].append("window_french_georgian")
     profiles["gothic"].append("window_gothic")
+    for style in CASEMENTS:
+        profiles.setdefault(style, []).append("window_" + style)
     for design, style in CHAIR_STYLES.items():
         profiles.setdefault(style, []).append(f"{design}_chair")
     for style in TABLE_STYLES:
-        profiles.setdefault(style, []).append(f"{style}_table")
-        profiles[style].extend(f"{style}_{form}" for form in ("arch","alcove","surround","panel_door"))
+        profiles.setdefault(style, []).extend([f"{style}_table", f"{style}_sofa"])
+        profiles[style].extend(f"{style}_{form}" for form in ("arch","arch_layer","alcove","surround","panel_door"))
         profiles[style].extend(f"{style}_{piece}" for piece in bedroom.PIECES)
     for style, members in profiles.items():
         ids = [f"oikos:{wood}_{profile}" for profile in members for wood in WOODS]
@@ -711,11 +838,15 @@ def style_tags(inlaid):
             ids.append(f"oikos:{style}_light_switch")
             ids.extend(inlaid[style])
             ids.extend(f"oikos:{metal}_{style}_railing" for metal in RAIL_METALS)
+        if style in TABLE_STYLES:
+            ids.extend(f"oikos:{style}_{fixture}" for fixture in FIXTURES)
         for kind in ("items", "blocks"):
             write(ROOT / f"data/style/tags/{kind}/{style}.json", {"replace": False, "values": ids})
 
 
 def generate():
+    panel_icons.verify_frozen(ASSETS)
+    verify_legacy_borders(WOODS, PANEL_STYLES)
     model("block/bookshelf", "minecraft:block/block", {"particle": "#wood"}, cabinet())
     model("block/door_case", "minecraft:block/block", {"particle": "#wood"}, cabinet(door=True))
     model("block/door_frame", "minecraft:block/block", {"particle": "#wood"}, doorway())
@@ -746,7 +877,9 @@ def generate():
     racks = register_wine_racks()
     cabinets = register_cabinets()
     panels = register_panelling() + register_panel_doors()
+    generate_silks()
     chairs = register_chairs()
+    sofas = register_sofas()
     tables = register_tables()
     suites = register_bedroom()
     joinery = register_joinery() + register_timber_walls()
@@ -765,11 +898,12 @@ def generate():
         write(ROOT / f"data/oikos/tags/{kind}/inlaid_flooring.json", {"replace": False, "values": bordered})
     lights = register_picture_light()
     railings = register_railings()
-    write(ROOT / "data/minecraft/tags/blocks/mineable/pickaxe.json", {"replace":False,"values":lights+railings})
+    fittings = lights + railings + register_bathrooms()
+    write(ROOT / "data/minecraft/tags/blocks/mineable/pickaxe.json", {"replace": False, "values": fittings})
     style_tags(inlaid)
-    timber = ids + doors + racks + cabinets + panels + chairs + tables + suites + polished + trim + parquet + bordered + joinery
+    timber = ids + doors + racks + cabinets + panels + chairs + sofas + tables + suites + polished + trim + parquet + bordered + joinery
     write(ROOT / "data/minecraft/tags/blocks/mineable/axe.json", {"replace": False, "values": timber})
-    catalogue.generate(ROOT, write, timber + lights + railings)
+    catalogue.generate(ROOT, write, timber + fittings)
     for tag in ("oikos/tags/blocks/bookshelves",
                 "oikos/tags/items/bookshelves"):
         write(ROOT / "data" / (tag+".json"), {"replace": False, "values": ids + doors})

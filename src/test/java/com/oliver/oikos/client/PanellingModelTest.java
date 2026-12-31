@@ -8,7 +8,12 @@ import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.render.block.BlockModels;
+import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.render.model.BakedQuad;
+import net.minecraft.client.render.model.Baker;
+import net.minecraft.client.render.model.ModelBakeSettings;
+import net.minecraft.client.render.model.UnbakedModel;
+import net.minecraft.util.Identifier;
 import net.minecraft.client.texture.Sprite;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
@@ -40,7 +45,16 @@ class PanellingModelTest {
         var block = (PanellingBlock) state.getBlock();
         var fallback = bake(block.wood() + "_" + block.style() + "_panelling", state.get(FACING), sprites[0]);
         return assertInstanceOf(PanellingModel.class, models.wrap(fallback, BlockModels.getModelId(state),
-                null, texture -> {
+                new Baker() {
+                    public UnbakedModel getOrLoadModel(Identifier id) { throw new AssertionError(id); }
+                    public BakedModel bake(Identifier id, ModelBakeSettings rotation) {
+                        assertEquals("block/" + block.wood() + "_" + block.style() + "_coffered_ceiling", id.getPath());
+                        return BookshelfPreviewTest.bake(id.getPath().substring(6), Direction.NORTH, sprites[0], path -> {
+                            String[] parts = path.split("/");
+                            return sprites[timberOffset(parts[1]) + Integer.parseInt(parts[2])];
+                        });
+                    }
+                }, texture -> {
                     String path = texture.getTextureId().getPath();
                     int tile = Integer.parseInt(path.substring(path.lastIndexOf('/') + 1));
                     return sprites[timberOffset(path.split("/")[1]) + tile];
@@ -97,13 +111,55 @@ class PanellingModelTest {
                     .findFirst().orElseThrow().getDefaultState().with(INLAY, true);
             int one = veneers(models, sprites, gothic) / 2;
             assertTrue(one > 0);
+            int ceiling = veneers(models, sprites, withFaces(gothic, bit(Direction.UP))) / 2;
+            assertTrue(ceiling > 0);
             for (var face : List.of(Direction.DOWN, Direction.NORTH, Direction.EAST)) {
+                int perFace = face == Direction.DOWN ? ceiling : one;
                 var pair = withFaces(gothic, bit(face) | bit(face.getOpposite()));
-                assertEquals(4 * one, veneers(models, sprites, pair.with(LAYERS, 3)));
-                assertEquals(2 * one, veneers(models, sprites, pair.with(LAYERS, 4)));
-                assertEquals(2 * one, veneers(models, sprites, pair.with(LAYERS, 8)));
+                assertEquals(4 * perFace, veneers(models, sprites, pair.with(LAYERS, 3)));
+                assertEquals(2 * perFace, veneers(models, sprites, pair.with(LAYERS, 4)));
+                assertEquals(2 * perFace, veneers(models, sprites, pair.with(LAYERS, 8)));
             }
-            assertEquals(6 * one, veneers(models, sprites, withFaces(gothic, 63)));
+            assertEquals(4 * one + 2 * ceiling, veneers(models, sprites, withFaces(gothic, 63)));
+        });
+    }
+
+    @Test void floorsAndCeilingsUseTheActualCofferInEveryTimberAndStyle() {
+        withAtlas(sprites -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (var block : Oikos.PANELLING) {
+                String name = block.wood() + "_" + block.style() + "_coffered_ceiling";
+                var source = bake(name, Direction.NORTH, sprites[0]);
+                // Subtract only the plain back and four outside walls of the source block.
+                int count = source.getQuads(null, null, null).size();
+                for (var face : Direction.values()) count += source.getQuads(null, face, null).size();
+                int relief = count - 5;
+                assertTrue(relief >= 40);
+                for (var side : List.of(Direction.UP, Direction.DOWN)) {
+                    for (int depth = 1; depth <= 8; depth++) {
+                        var state = withFaces(block.getDefaultState(), bit(side)).with(LAYERS, depth);
+                        var model = panel(models, state, sprites);
+                        var mesh = render(Map.of(POS, state), POS, model);
+                        int expected = 2 * relief + 4;
+                        assertEquals(expected, count(mesh), name);
+                        assertEquals(expected, model.getQuads(state, null, null).size());
+                        assertTrue(veneers(models, sprites, state) > 0);
+                        if (state.contains(INLAY)) {
+                            var plain = state.with(INLAY, false);
+                            assertEquals(0, veneers(models, sprites, plain));
+                            assertEquals(expected, count(render(Map.of(POS, plain), POS, model)));
+                        }
+                        int n = depth;
+                        mesh.forEach(q -> {
+                            assertEquals(1, q.faceNormal().length(), .015);
+                            for (int i = 0; i < 4; i++) {
+                                float y = side == Direction.DOWN ? q.y(i) : 1 - q.y(i);
+                                assertTrue(y >= 0 && y <= n / 8f);
+                            }
+                        });
+                    }
+                }
+            }
         });
     }
 

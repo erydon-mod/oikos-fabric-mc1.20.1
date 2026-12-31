@@ -80,13 +80,13 @@ public final class TableBlock extends Block {
     // Only raise the clicked top. The second, adjacent replacement probe must
     // never silently raise a table behind the one the player is pointing at.
     static boolean canRaise(BlockState state, ItemStack stack, Direction side, boolean direct, boolean sneaking) {
-        return direct && (side == Direction.UP || sneaking) && isLow(state) && stack.isOf(state.getBlock().asItem());
+        return !sneaking && direct && side == Direction.UP && isLow(state) && stack.isOf(state.getBlock().asItem());
     }
 
     @Override
     public boolean canReplace(BlockState state, ItemPlacementContext context) {
         return canRaise(state, context.getStack(), context.getSide(), context.canReplaceExisting(),
-                context.getPlayer() != null && context.getPlayer().isSneaking());
+                context.shouldCancelInteraction());
     }
 
     @Override

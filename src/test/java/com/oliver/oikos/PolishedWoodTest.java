@@ -68,12 +68,16 @@ class PolishedWoodTest {
                 var shape = state.getOutlineShape(WORLD, POS);
                 assertEquals(i / 8d, shape.getMax(growth.getAxis()));
                 assertEquals(board.kind() == Kind.SLICE ? i / 8d : 1, shape.getMax(Axis.X));
-                assertNull(board.grow(state, growth, stack, false, true));
-                assertNull(board.grow(state, WEST, stack, true, false));
                 var next = board.grow(state, growth, stack, true, false);
-                assertSame(next, board.grow(state, WEST, stack, true, true));
-                if (board.kind() == Kind.SLICE) assertSame(next, board.grow(state, EAST, stack, true, false));
                 if (i == 8) assertNull(next);
+                for (var side : Direction.values()) {
+                    boolean grows = side == growth || board.kind() == Kind.HORIZONTAL && side == DOWN
+                            || board.kind() == Kind.SLICE && side == EAST;
+                    assertSame(grows ? next : null, board.grow(state, side, stack, true, false));
+                    assertNull(board.grow(state, side, stack, true, true));
+                    assertNull(board.grow(state, side, stack, false, false));
+                    assertNull(board.grow(state, side, stack, false, true));
+                }
                 state = next;
             }
         }

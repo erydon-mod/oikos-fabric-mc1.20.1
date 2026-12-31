@@ -1,6 +1,9 @@
 package com.oliver.oikos.client;
 
 import com.oliver.oikos.RailingBlock;
+import com.oliver.oikos.PictureLightBlock;
+import com.oliver.oikos.SinkProjection;
+import com.oliver.oikos.SofaBlock;
 import com.oliver.oikos.SpiralStairBlock;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
@@ -14,10 +17,13 @@ import net.minecraft.util.math.ChunkSectionPos;
 import net.minecraft.world.BlockView;
 import net.minecraft.world.chunk.WorldChunk;
 
-/** Client-thread section hints for projecting rails and spiral stairs. No chunk loads or block
+/** Client-thread section hints for projecting rails, stairs, taps and sofa backs. No chunk loads or block
  * scans. A removal may leave a harmless extra candidate until chunk unload. */
 public final class RailingSections {
     private static final LongOpenHashSet SECTIONS = new LongOpenHashSet();
+    // Sofa backs only cross the cell directly above. Keep their sections
+    // out of the wider search used for spiral stairs and oblique railings.
+    private static final LongOpenHashSet SOFAS = new LongOpenHashSet();
     private static BlockView owner;
 
     private RailingSections() {}
@@ -37,6 +43,7 @@ public final class RailingSections {
         if (world == owner) return;
         owner = world;
         SECTIONS.clear();
+        SOFAS.clear();
     }
 
     private static void index(WorldChunk chunk, boolean loaded) {
@@ -45,10 +52,28 @@ public final class RailingSections {
             long id = ChunkSectionPos.asLong(chunk.getPos().x, chunk.sectionIndexToCoord(i), chunk.getPos().z);
             var section = sections[i];
             if (loaded && !section.isEmpty() && section.hasAny(s ->
-                    s.getBlock() instanceof RailingBlock || s.getBlock() instanceof SpiralStairBlock)) {
+                    s.getBlock() instanceof RailingBlock || s.getBlock() instanceof SpiralStairBlock
+                            || SinkProjection.above(s) || PictureLightBlock.grand(s))) {
                 SECTIONS.add(id);
             } else SECTIONS.remove(id);
+            if (loaded && !section.isEmpty() && section.hasAny(RailingSections::highBack)) SOFAS.add(id);
+            else SOFAS.remove(id);
         }
+    }
+
+    private static boolean highBack(BlockState state) {
+        return state.getBlock() instanceof SofaBlock sofa && !sofa.style().equals("georgian");
+    }
+
+    static boolean sofaBelow(BlockView world, BlockPos cell) {
+        return world == owner && !SOFAS.isEmpty() && SOFAS.contains(ChunkSectionPos.asLong(
+                cell.getX() >> 4, (cell.getY() - 1) >> 4, cell.getZ() >> 4));
+    }
+
+    static void sofaChanged(BlockView world, BlockPos pos, BlockState state) {
+        if (!highBack(state)) return;
+        use(world);
+        SOFAS.add(ChunkSectionPos.asLong(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4));
     }
 
     static boolean near(BlockView world, BlockPos pos) {
@@ -73,7 +98,9 @@ public final class RailingSections {
 
     public static void changed(ClientWorld world, BlockPos pos, BlockState before, BlockState after) {
         if (before == after) return;
-        if (after.getBlock() instanceof SpiralStairBlock) mark(world, pos);
+        sofaChanged(world, pos, after);
+        if (after.getBlock() instanceof SpiralStairBlock || SinkProjection.above(after)
+                || PictureLightBlock.grand(after)) mark(world, pos);
         if (after.getBlock() instanceof RailingBlock) {
             mark(world, pos);
             // Spacing and stair profiles all use the same JSON model.

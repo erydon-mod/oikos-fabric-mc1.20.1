@@ -4,8 +4,8 @@
     "particle": "oikos:block/lights/bronze",
     "black": "oikos:block/lights/black",
     "bronze": "oikos:block/lights/bronze",
-    "binding": "oikos:block/lights/binding",
-    "oyster": "oikos:block/lights/oyster"
+    "binding": "oikos:block/silk/ivory_border",
+    "oyster": "oikos:block/silk/ivory"
   },
   "elements": [
     {

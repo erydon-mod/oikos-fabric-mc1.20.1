@@ -12,10 +12,7 @@ import net.minecraft.block.enums.SlabType;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.fluid.FluidState;
 import net.minecraft.fluid.Fluids;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.BucketItem;
 import net.minecraft.item.ItemPlacementContext;
-import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.state.StateManager;
@@ -292,11 +289,8 @@ public final class RailingBlock extends Block implements Waterloggable {
 
     @Override public ActionResult onUse(BlockState state, World world, BlockPos pos,
                                         PlayerEntity player, Hand hand, BlockHitResult hit) {
-        var held = player.getStackInHand(hand);
-        if (hand != Hand.MAIN_HAND || !player.canModifyBlocks() || player.isSneaking()
-                || !hit.getSide().getAxis().isHorizontal() || held.isOf(Items.DEBUG_STICK)
-                || held.getItem() instanceof BlockItem || held.getItem() instanceof BucketItem
-                || player.getOffHandStack().getItem() instanceof BucketItem) return ActionResult.PASS;
+        if (!player.canModifyBlocks() || player.isSneaking() || !hit.getSide().getAxis().isHorizontal()
+                || !PrimaryUse.available(state, player, hand)) return ActionResult.PASS;
         if (world.isClient) return ActionResult.SUCCESS;
         var next = state.cycle(SPACING).get(SPACING);
         boolean changed = editSpacing(new BookshelfDoorBlock.ServerPanel(world, player, true), pos, next);

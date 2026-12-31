@@ -40,7 +40,7 @@ public final class SodiumTerrain {
     // on to the next block. Never share this storage with a cached model,
     // a separate worker, an item or a positionless preview.
     public static final class Scratch {
-        private final int[][] data = new int[2200][]; // Largest panel-mounted sconce plus its spigot.
+        private final int[][] data = new int[3600][]; // Includes the 3,546-face Georgian armchair. Allocate rows on demand.
         private QuadEmitter editor;
     }
 
@@ -114,8 +114,8 @@ public final class SodiumTerrain {
         return model instanceof TableModel || model instanceof ChairModel || model instanceof CabinetModel || model instanceof PanellingModel || model instanceof PanelDoorModel
                 || model instanceof BookshelfModel || model instanceof OpenDoorModel || model instanceof PictureLightModel
                 || model instanceof LightFixtureModel || model instanceof PolishedModel || model instanceof CofferModel
-                || model instanceof JoineryModel || model instanceof CorniceModel || model instanceof BedroomModel
-                || model instanceof RailingModel || model instanceof WineRackModel
+                || model instanceof JoineryModel || model instanceof CorniceModel || model instanceof BedroomModel || model instanceof SofaModel
+                || model instanceof RailingModel || model instanceof WineRackModel || model instanceof BathroomModel
                 || model instanceof WindowModel || model instanceof SpiralStairModel;
     }
 

@@ -68,7 +68,7 @@ class PictureLightingTest {
             assertEquals(1, out.split("uniform vec4 oikosLightView").length - 1);
             assertTrue(out.contains("dot(optics, oikosCandleChange)"));
             assertEquals(1, out.split("uniform float oikosIntensity").length - 1);
-            assertTrue(out.contains("oikosLightAt(playerPos, worldGeoNormal)"));
+            assertTrue(out.contains("oikosLightAt(playerPos, worldGeoNormal, worldGeoNormal)"));
             assertTrue(out.indexOf("blockLighting +=") < out.indexOf("blockLighting *="));
             assertSame(out, PictureLightShader.adapt(pass, out, null));
             var held = source.replace("blockLighting *= 1.00;", "blockLighting *= 0.5;\nblockLighting *= 1.00;");
@@ -82,6 +82,37 @@ class PictureLightingTest {
         }
         assertSame(source, PictureLightShader.adapt("shadow", source, null));
         assertNull(PictureLightShader.adapt("gbuffers_terrain", null, null));
+    }
+
+    @Test
+    void mappedNormalsOnlyAffectTheReceivingAngleInPassesWithTheRequiredInputs() {
+        var source = """
+                uniform mat4 gbufferModelViewInverse;
+                void DoLighting(inout vec4 color, vec3 playerPos, vec3 normalM, vec3 worldGeoNormal) {
+                    vec3 blockLighting = lightmapXM * blocklightCol;
+                    blockLighting *= 1.00;
+                    vec3 finalDiffuse = ao * (blockLighting + ambient);
+                    color.rgb *= finalDiffuse;
+                }
+                """;
+        String projected = "oikosLightAt(playerPos, worldGeoNormal, mat3(gbufferModelViewInverse) * normalM)";
+        var result = PictureLightShader.adapt("gbuffers_terrain", source, null);
+        assertTrue(result.contains(projected));
+        assertTrue(result.contains("!wax && dot(surfaceNormal, ray) >= 0.0"));
+        assertTrue(result.contains("dot(shadedNormal, -normalize(ray))"));
+        assertTrue(result.contains("smoothstep(0.5 * reach, reach, drop)"));
+        assertTrue(result.contains("smoothstep(0.12, 1.0, range2 / reach2)"));
+        assertTrue(result.contains("oikosCandleFade(range2, reach * reach)"));
+        assertTrue(result.contains("beam *= oikosCandleFade(range2, reach2)"));
+        assertTrue(result.contains("candleEnergy += light * light;"));
+        assertTrue(result.contains("candleEnergy += value * value;"));
+        assertTrue(result.contains("return mix(soft, beam * cosine,"));
+        assertTrue(result.contains("if (wax) return 0.34 * beam;"));
+        assertTrue(result.indexOf("if (wax) return") < result.indexOf("candleEnergy += light * light;"));
+        assertTrue(result.contains("min(wash + sqrt(candleEnergy), 3.5) * (1.5 * oikosIntensity)"));
+        for (var fallback : List.of(source.replace("normalM", "normal"), source.replace("gbufferModelViewInverse", "m"))) {
+            assertFalse(PictureLightShader.adapt("gbuffers_terrain", fallback, null).contains(projected));
+        }
     }
 
     @Test
@@ -139,7 +170,7 @@ class PictureLightingTest {
                 default -> false;
             };
             boolean diffuser = f == LightFixture.GEORGIAN_WALL || f == LightFixture.GEORGIAN_PENDANT
-                    || f == LightFixture.GEORGIAN_FLUSH || f == LightFixture.GEORGIAN_TABLE
+                    || f == LightFixture.GEORGIAN_FLUSH || f == LightFixture.MODERN_FLUSH || f == LightFixture.GEORGIAN_TABLE
                     || f == LightFixture.GOTHIC_TABLE || f == LightFixture.MODERN_TABLE;
             assertEquals(diffuser, PictureLighting.optics(f).y > 0, f.id);
             assertEquals(diffuser || f.spotlight(), PictureLighting.optics(f).z > 0, f.id);
@@ -284,11 +315,13 @@ class PictureLightingTest {
         var scene = new Scene() {
             @Override public BlockState getBlockState(BlockPos pos) {
                 assertTrue(pos.getY() < 1, "do not trace the cover containing the lens");
-                assertFalse(pos.getY() == 0 && pos.getX() == 1, "avoid irrelevant lookups");
+                // One adjacent cell can own a projecting spiral tread. The next cannot.
+                assertFalse(pos.getY() == 0 && Math.abs(pos.getX()) >= 2, "avoid irrelevant lookups");
                 return super.getBlockState(pos);
             }
         };
         scene.blocks.put(BlockPos.ORIGIN.up(), Blocks.STONE.getDefaultState());
+        scene.blocks.put(BlockPos.ORIGIN.east(), Blocks.STONE.getDefaultState());
         assertEquals(0, PictureLighting.volume(scene, origin, Direction.NORTH, fixture).m10());
         scene.blocks.put(BlockPos.ORIGIN, Blocks.OAK_SLAB.getDefaultState());
         assertNotEquals(0, PictureLighting.volume(scene, origin, Direction.NORTH, fixture).m10());
@@ -347,9 +380,46 @@ class PictureLightingTest {
                 assertEquals(PictureLightBlock.sourceDepth(state), 2 * (tag % 1), 1e-6);
                 assertEquals(PictureLightBlock.source(world, pos, state), lamp.origin());
                 assertTrue(lamp.bounds().contains(lamp.origin()) || lamp.cone().y < 0);
-                if (light.fixture() == LightFixture.MODERN_PICTURE && state.get(PictureLightBlock.EXTENDED)) {
-                    assertEquals(-.32f, lamp.cone().x);
+                if (light.fixture().picture()) {
+                    double depth = (state.get(PictureLightBlock.EXTENDED) ? 55 : light.fixture().sourceDepth) / 64.;
+                    assertWallWash(lamp, front, depth);
+                    var mount = Vec3d.ofCenter(pos).offset(front, -.5 - state.get(PictureLightBlock.OFFSET) / 8.);
+                    var back = lamp.origin().offset(front, -depth);
+                    assertEquals(mount.x, back.x, 1e-6);
+                    assertEquals(mount.z, back.z, 1e-6);
+                } else {
+                    assertTrue(tag >= 5, "only picture lights should use the wall wash");
                 }
+            }
+        }
+    }
+
+    private static void assertWallWash(PictureLighting.Lamp lamp, Direction front, double depth) {
+        // The shader selects the wash for tags 1-4 and clips at twice the fraction.
+        assertEquals(front.getHorizontal() + 1 + depth * .5, lamp.data().m03(), 1e-6);
+        var below = lamp.origin().add(0, -1, 0);
+        assertTrue(lamp.bounds().contains(below.offset(front, -depth + .001)));
+        assertFalse(lamp.bounds().contains(below.offset(front, -depth - .001)));
+        assertFalse(lamp.bounds().contains(below.offset(front, .001)), "no outward throw beyond the shade");
+    }
+
+    @Test
+    void bothPictureLightsReachTheRecessInEveryPanelThickness() {
+        var world = new Scene();
+        var pos = BlockPos.ORIGIN;
+        for (var block : Oikos.LIGHTS) {
+            if (!block.fixture().picture()) continue;
+            for (var front : Direction.Type.HORIZONTAL) for (int layers = 1; layers <= 8; layers++) {
+                var panel = Oikos.PANELLING.get(0).getDefaultState().with(FACING, front).with(PanellingBlock.LAYERS, layers);
+                world.blocks.put(pos.offset(front.getOpposite()), panel);
+                for (boolean extended : new boolean[]{false, true}) {
+                    var state = block.getDefaultState().with(FACING, front).with(PictureLightBlock.EXTENDED, extended);
+                    var lamp = PictureLighting.describe(world, pos, state);
+                    double recess = Math.min(8.5, 4 * layers) / 64;
+                    assertWallWash(lamp, front, PictureLightBlock.sourceDepth(state) + recess);
+                    assertEquals(0, lamp.data().m10(), "the supporting panel must not shadow the wash");
+                }
+                world.blocks.clear();
             }
         }
     }
@@ -499,9 +569,38 @@ class PictureLightingTest {
     }
 
     @Test
-    void allSizesShareTheSpotlightReachAndKeepTheirDirectionAndSpread() {
+    void flushLightsReachTheCeilingAndNearbyWallsAndRetainTheDownwardBeam() {
+        for (var block : Oikos.LIGHTS) {
+            var f = block.fixture();
+            if (f != LightFixture.MODERN_FLUSH && f != LightFixture.GEORGIAN_FLUSH) continue;
+            var state = block.getDefaultState();
+            for (boolean large : new boolean[]{false, true}) {
+                if (large) state = state.cycle(PictureLightBlock.SIZE);
+                var scene = new Scene();
+                scene.blocks.put(BlockPos.ORIGIN.up(), Blocks.STONE.getDefaultState());
+                var lamp = PictureLighting.describe(scene, BlockPos.ORIGIN, state);
+                assertEquals(-8, lamp.cone().y);
+                assertEquals(1 / (f.spread * (large ? 1.1 : 1)), lamp.cone().z, 1e-6);
+                assertEquals(large ? 3.25 : 2.6, lamp.optics().y, 1e-6);
+                assertEquals(large ? .81 : .6, lamp.optics().z, 1e-6);
+                assertTrue(lamp.bounds().contains(2.5, 1, .5));
+                assertTrue(lamp.bounds().contains(.5, lamp.origin().y - 7.99, .5));
+                assertEquals(1 - lamp.origin().y, shadowMin(lamp.data().m20()), 1d / 256);
+                scene.blocks.put(BlockPos.ORIGIN.up(), Oikos.COFFERS.get(0).getDefaultState());
+                var fitted = PictureLighting.describe(scene, BlockPos.ORIGIN, state);
+                double deck = 1 + 3d / 16;
+                assertEquals(large ? 0 : 3d/16, fitted.origin().y - lamp.origin().y, 1e-6);
+                assertEquals(deck - fitted.origin().y, shadowMin(fitted.data().m20()), 1d / 256);
+                assertTrue(fitted.bounds().contains(2.5, deck, .5));
+            }
+        }
+    }
+
+    @Test
+    void electricLightsShareTheSpotlightReachAndKeepTheirDirectionAndSpread() {
         var world = new Scene();
         for (var light : Oikos.LIGHTS) {
+            if (light.fixture().flames != null) continue;
             var state = light.getDefaultState();
             var a = PictureLighting.describe(world, BlockPos.ORIGIN, state);
             assertEquals(8f, Math.abs(a.cone().y), state::toString);
@@ -509,8 +608,8 @@ class PictureLightingTest {
             if (light.fixture().spotlight()) continue;
             var b = PictureLighting.describe(world, BlockPos.ORIGIN, state.cycle(PictureLightBlock.SIZE));
             assertEquals(a.cone().y, b.cone().y, state::toString);
-            if (light.fixture().flames == null) assertTrue(b.cone().z < a.cone().z);
-            if (light.fixture().flames == null) assertEquals(a.optics().y > 0, b.optics().y > 0);
+            assertTrue(b.cone().z < a.cone().z);
+            assertEquals(a.optics().y > 0, b.optics().y > 0);
             if (light.fixture().picture()) {
                 assertTrue(a.optics().x > 0);
                 assertEquals(2 * a.optics().x, b.optics().x);
@@ -524,12 +623,16 @@ class PictureLightingTest {
         var world = new Scene();
         for (var light : Oikos.LIGHTS) {
             if (light.fixture().flames == null) continue;
-            for (var size : PictureLightBlock.Size.values()) {
-                var state = light.getDefaultState().with(PictureLightBlock.SIZE, size);
+            var property = PictureLightBlock.sizeProperty(light.fixture());
+            for (var size : property.getValues()) {
+                var state = light.getDefaultState().with(property, size);
                 var lamp = PictureLighting.describe(world, BlockPos.ORIGIN, state);
-                int count = light.fixture().pendant() ? 4 : PictureLightBlock.large(state) ? 3
+                int count = light.fixture().pendant() ? 4 : PictureLightBlock.grand(state) ? 7 : PictureLightBlock.large(state) ? 3
                         : light.fixture() == LightFixture.GOTHIC_DESK ? 1 : 2;
-                for (int i = 0; i < 4; i++) assertEquals(i < count ? 1f / count : 0f, lamp.optics().get(i));
+                for (int i = 0; i < 4; i++) {
+                    int wicks = count / 4 + (i < count % 4 ? 1 : 0);
+                    assertEquals((float) wicks / count, lamp.optics().get(i));
+                }
                 assertEquals(6, lamp.texels());
                 float min = 1, max = -1;
                 for (int tick = 0; tick < 128; ++tick) {
@@ -545,21 +648,24 @@ class PictureLightingTest {
     @Test
     void woodAlcovesReceiveTheWashOnTheirLiningAndDoNotFillTheOpening() {
         var world = new Scene();
-        var lamp = Oikos.GEORGIAN_PICTURE_LIGHT.getDefaultState();
         var wall = BlockPos.ORIGIN;
         for (var front : Direction.Type.HORIZONTAL) {
             var niche = Registries.BLOCK.get(new Identifier("oikos", "walnut_georgian_alcove"))
                     .getDefaultState().with(FACING, front);
             world.blocks.put(wall, niche);
             var pos = wall.offset(front);
-            for (int offset : new int[]{0, 4, 7}) {
-                var state = lamp.with(FACING, front).with(PictureLightBlock.OFFSET, offset);
-                var light = PictureLighting.describe(world, pos, state);
-                double back = PictureLightBlock.sourceDepth(state) + 14 / 16. - offset / 8.;
-                assertEquals(back, 2 * (light.data().m03() % 1), 1e-6);
-                var empty = new Box(.45, .3, .45, .55, .5, .55);
-                var shadow = PictureLighting.shadows(world, light.origin(), front, LightFixture.GEORGIAN_PICTURE, empty, back);
-                assertEquals(0, shadow.data().m10());
+            for (var block : Oikos.LIGHTS) {
+                if (!block.fixture().picture()) continue;
+                for (int offset : new int[]{0, 4, 7}) for (boolean extended : new boolean[]{false, true}) {
+                    var state = block.getDefaultState().with(FACING, front).with(PictureLightBlock.OFFSET, offset)
+                            .with(PictureLightBlock.EXTENDED, extended);
+                    var light = PictureLighting.describe(world, pos, state);
+                    double back = PictureLightBlock.sourceDepth(state) + 14 / 16. - offset / 8.;
+                    assertWallWash(light, front, back);
+                    var empty = new Box(.45, .3, .45, .55, .5, .55);
+                    var shadow = PictureLighting.shadows(world, light.origin(), front, block.fixture(), empty, back);
+                    assertEquals(0, shadow.data().m10());
+                }
             }
         }
     }
@@ -616,6 +722,49 @@ class PictureLightingTest {
     }
 
     @Test
+    void closedBlindsKeepTheOpaquePlaneBetweenBothVisibleFaces() {
+        var s = Oikos.JOINERY.get("oak_blinds").getDefaultState().with(BlindBlock.POSITION, BlindBlock.Position.CLOSED);
+        for (var side : Direction.Type.HORIZONTAL) {
+            var world = new Scene();
+            var state = s.with(FACING, side);
+            world.blocks.put(BlockPos.ORIGIN, state);
+            var centre = BlindBlock.shadow(state).getBoundingBox().getCenter();
+            var shadow = PictureLighting.shadows(world, centre, side, LightFixture.GOTHIC_WALL,
+                    new Box(BlockPos.ORIGIN), .25).data();
+            float packed = side.getAxis() == Direction.Axis.X ? shadow.m10() : shadow.m30();
+            assertTrue(shadowMin(packed) > -.35 / 64 && shadowMin(packed) < 0);
+            assertTrue(shadowMax(packed) < .35 / 64 && shadowMax(packed) > 0);
+        }
+    }
+
+    @Test
+    void thinMultifaceBoardsKeepBothCarvedFieldsOutsideThePackedCore() {
+        var world = new Scene();
+        var base = Oikos.PANELLING.get(0).getDefaultState();
+        for (var face : Direction.values()) for (int layers = 1; layers <= 2; layers++) {
+            var mask = PanellingBlock.bit(face) | PanellingBlock.bit(face.getOpposite());
+            world.blocks.put(BlockPos.ORIGIN, PanellingBlock.withFaces(base, mask).with(PanellingBlock.LAYERS, layers));
+            double recess = PanellingBlock.recess(8.2f / 64, layers, false);
+            for (int step = 0; step < 16; step++) {
+                var origin = new Vec3d(.5,.5,.5).offset(face, 1 + step / 4096.0);
+                var data = PictureLighting.shadows(world, origin, face, LightFixture.GOTHIC_PENDANT,
+                        new Box(BlockPos.ORIGIN), .5).data();
+                var axis = face.getAxis();
+                float packed = data.get(axis.ordinal() + 1, 0);
+                double start = shadowMin(packed) + origin.getComponentAlongAxis(axis);
+                double end = shadowMax(packed) + origin.getComponentAlongAxis(axis);
+                if (start > .5) {
+                    double temp = start;
+                    start = 1 - end;
+                    end = 1 - temp;
+                }
+                assertTrue(start >= recess - 1d/256 && end <= layers/8d - recess + 1d/256);
+                assertTrue(start < end);
+            }
+        }
+    }
+
+    @Test
     void joinedBlindsUseOneShadowVolumeOrNoneWhenRaised() {
         var world = new Scene();
         var blind = Registries.BLOCK.get(new Identifier("oikos", "oak_blinds")).getDefaultState();
@@ -652,15 +801,21 @@ class PictureLightingTest {
     }
 
     @Test
-    void largerCandleGroupsRemainWiderAndBrighterAtTheSameRadius() {
-        for (var f : LightFixture.values()) if (f.flames != null) {
-            var a = PictureLighting.profile(f);
-            var b = PictureLighting.profile(f, true);
-            assertTrue(b.w < a.w && a.w < 0);
-            assertEquals(8f, a.y);
-            assertEquals(a.y, b.y);
-            assertTrue(b.x > a.x);
-        }
+    void candlesUseTheirOriginalThrowsAtOneQuarterOfThePreviousOutput() {
+        candle(LightFixture.GOTHIC_DESK, 108f/64, 2.25f, 3.8f, 5.2f);
+        candle(LightFixture.GOTHIC_WALL, 139f/64, 2.75f, 3.2f, 4.8f);
+        candle(LightFixture.GOTHIC_PENDANT, 222f/64, 3.875f, 4.8f, 7.8f);
+    }
+
+    private static void candle(LightFixture f, float standard, float large, float power, float largePower) {
+        var a = PictureLighting.profile(f);
+        var b = PictureLighting.profile(f, true);
+        assertTrue(b.w < a.w && a.w < 0);
+        assertEquals(standard, a.y);
+        assertEquals(large, b.y);
+        assertTrue(b.x > a.x);
+        assertEquals(power * a.z / (1 + a.x * a.x + a.z), -4 * a.w, 1e-6);
+        assertEquals(largePower * b.z / (1 + b.x * b.x + b.z), -4 * b.w, 1e-6);
     }
 
     // Match the shader's inclusive high endpoint, including the exact +8 limit.
@@ -679,21 +834,26 @@ class PictureLightingTest {
         var full = PictureLighting.pack(-8, 8);
         assertEquals(-8, shadowMin(full));
         assertEquals(8, shadowMax(full));
+        assertEquals(full, PictureLighting.pack(Math.nextDown(-8d), Math.nextUp(8d)));
     }
 
     @Test
     void distantWallsAndFloorsAreIndexedAndCastShadowsAcrossChunkEdges() {
         var p = new BlockPos(15, 63, -16);
-        for (var block : Oikos.LIGHTS) {
+        for (var block : Oikos.LIGHTS) for (boolean large : new boolean[]{false, true}) {
             var fixture = block.fixture();
             var state = block.getDefaultState();
+            var size = PictureLightBlock.sizeProperty(fixture);
+            if (large && !state.contains(size)) continue;
+            if (large) state = state.with(size, PictureLightBlock.Size.LARGE);
             var scene = new Scene();
             var lamp = PictureLighting.describe(scene, p, state);
             var direction = fixture.flames != null ? Direction.EAST : lamp.cone().y < 0 ? Direction.DOWN : Direction.UP;
             if (fixture.flames != null && block.wallMounted()) direction = state.get(FACING);
             // Use the final 1/256 of the throw. A recessed spotlight can
             // reach just a few millimetres into its last intersected block.
-            var end = lamp.origin().offset(direction, 8 - 1.0 / 256);
+            double reach = Math.abs(lamp.cone().y);
+            var end = lamp.origin().offset(direction, reach - 1.0 / 256);
             var far = BlockPos.ofFloored(end);
             assertTrue(lamp.affectedBy(far), fixture.id);
             var corner = p.add(-40, -40, -40);
@@ -706,8 +866,8 @@ class PictureLightingTest {
             float packed = blocked.data().get(direction.getAxis().ordinal() + 1, 0);
             assertTrue(packed > 0, fixture.id);
             if (direction.getDirection() == Direction.AxisDirection.POSITIVE)
-                assertEquals(8, shadowMax(packed), fixture.id);
-            else assertEquals(-8, shadowMin(packed), fixture.id);
+                assertEquals(reach, shadowMax(packed), fixture.id);
+            else assertEquals(-reach, shadowMin(packed), fixture.id);
         }
     }
 
@@ -726,12 +886,12 @@ class PictureLightingTest {
             var cell = new Box(0, 0, 0, 2.5, 2.5, 2.5).offset(2.5*x, 2.5*y, 2.5*z);
             var distance = Math.sqrt(cell.squaredMagnitude(origin));
             float count = data.get(4 * (x + 32*y + 1024*z) + 1);
-            if (distance < 8) assertEquals(1, count);
-            if (distance > 8.03) assertEquals(0, count);
+            if (distance < lamp.cone().y) assertEquals(1, count);
+            if (distance > lamp.cone().y + .03) assertEquals(0, count);
         }
     }
 
-    private static class Scene implements BlockView {
+    static class Scene implements BlockView {
         final Map<BlockPos, BlockState> blocks = new HashMap<>();
         public int getBottomY() { return -64; }
         public int getHeight() { return 384; }

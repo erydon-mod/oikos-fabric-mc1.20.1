@@ -8,6 +8,7 @@ const bed = 7.82;
 // The two circular arcs of each lancet meet at one sharp apex. Only
 // the straight rails lengthen when the tracery spans a pair of blocks.
 function tracery(y, t, upper, mould, body) {
+  require('./frozen-geometry.cjs')('panelling');
   const diamond = (x, y, w, h, z) => [
     [x-w, y, z], [x, y+h, z], [x+w, y, z], [x, y-h, z],
   ];
@@ -73,6 +74,7 @@ function tracery(y, t, upper, mould, body) {
 }
 
 function quatrefoil(cx, cy, r, mould) {
+  require('./frozen-geometry.cjs')('panelling');
   const point = (a, length) => [cx+length*Math.cos(a),cy-length*Math.sin(a)];
   const rim = Array.from({length:16}, (_,i) => point(i*Math.PI/8,r));
   mould(rim, [[0,bed],[.65,3.97],[1.47,3.97],[2.05,bed]]);

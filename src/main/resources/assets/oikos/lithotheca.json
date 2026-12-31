@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "modId": "oikos",
-  "modVersion": "1.0.50",
+  "modVersion": "1.0.67",
   "minecraftVersion": "1.20.1",
   "loader": "fabric",
   "entries": [
@@ -542,6 +542,20 @@
       ]
     },
     {
+      "id": "oikos:ebony_georgian_arch_layer",
+      "category": "Georgian",
+      "material": "Ebony",
+      "finish": "Carved",
+      "form": "Arch Layer",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "archway opening doorway vertical layer thin profile expandable",
+        "wood timber",
+        "macassar ebony dark black striped"
+      ]
+    },
+    {
       "id": "oikos:ebony_georgian_bedside_table",
       "category": "Georgian",
       "material": "Ebony",
@@ -592,7 +606,7 @@
       "searchTerms": [
         "erydon",
         "oikos",
-        "coffer soffit ceiling",
+        "coffer soffit ceiling layer layers thin expandable",
         "wood timber",
         "macassar ebony dark black striped"
       ]
@@ -629,7 +643,7 @@
       "id": "oikos:ebony_georgian_four_poster_bed",
       "category": "Georgian",
       "material": "Ebony",
-      "finish": "Linen",
+      "finish": "Silk",
       "form": "Four Poster Bed",
       "searchTerms": [
         "erydon",
@@ -637,8 +651,9 @@
         "bedroom canopy bedding linen",
         "wood timber",
         "macassar ebony dark black striped",
-        "sage blue wine ivory duck egg charcoal blush ochre",
-        "double bed canopy duvet"
+        "double bed canopy duvet linen",
+        "sage blue wine charcoal blush ochre",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -681,6 +696,22 @@
         "paneling wainscot wainscoting dado wall panel",
         "wood timber",
         "macassar ebony dark black striped"
+      ]
+    },
+    {
+      "id": "oikos:ebony_georgian_sofa",
+      "category": "Georgian",
+      "material": "Ebony",
+      "finish": "Silk",
+      "form": "Sofa",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "couch settee seating armchair upholstery living room sectional modular",
+        "wood timber",
+        "macassar ebony dark black striped",
+        "chesterfield",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -769,6 +800,20 @@
       ]
     },
     {
+      "id": "oikos:ebony_gothic_arch_layer",
+      "category": "Gothic",
+      "material": "Ebony",
+      "finish": "Carved",
+      "form": "Arch Layer",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "archway opening doorway vertical layer thin profile expandable",
+        "wood timber",
+        "macassar ebony dark black striped"
+      ]
+    },
+    {
       "id": "oikos:ebony_gothic_bedside_table",
       "category": "Gothic",
       "material": "Ebony",
@@ -819,7 +864,7 @@
       "searchTerms": [
         "erydon",
         "oikos",
-        "coffer soffit ceiling",
+        "coffer soffit ceiling layer layers thin expandable",
         "wood timber",
         "macassar ebony dark black striped"
       ]
@@ -856,7 +901,7 @@
       "id": "oikos:ebony_gothic_four_poster_bed",
       "category": "Gothic",
       "material": "Ebony",
-      "finish": "Linen",
+      "finish": "Silk",
       "form": "Four Poster Bed",
       "searchTerms": [
         "erydon",
@@ -864,8 +909,9 @@
         "bedroom canopy bedding linen",
         "wood timber",
         "macassar ebony dark black striped",
-        "sage blue wine ivory duck egg charcoal blush ochre",
-        "double bed canopy duvet"
+        "double bed canopy duvet linen",
+        "sage blue wine charcoal blush ochre",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -908,6 +954,21 @@
         "paneling wainscot wainscoting dado wall panel",
         "wood timber",
         "macassar ebony dark black striped"
+      ]
+    },
+    {
+      "id": "oikos:ebony_gothic_sofa",
+      "category": "Gothic",
+      "material": "Ebony",
+      "finish": "Silk",
+      "form": "Sofa",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "couch settee seating armchair upholstery living room sectional modular",
+        "wood timber",
+        "macassar ebony dark black striped",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -1199,6 +1260,20 @@
       ]
     },
     {
+      "id": "oikos:ebony_modern_arch_layer",
+      "category": "Modern",
+      "material": "Ebony",
+      "finish": "Polished",
+      "form": "Arch Layer",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "archway opening doorway vertical layer thin profile expandable",
+        "wood timber",
+        "macassar ebony dark black striped"
+      ]
+    },
+    {
       "id": "oikos:ebony_modern_bedside_table",
       "category": "Modern",
       "material": "Ebony",
@@ -1235,7 +1310,7 @@
       "searchTerms": [
         "erydon",
         "oikos",
-        "coffer soffit ceiling",
+        "coffer soffit ceiling layer layers thin expandable",
         "wood timber",
         "macassar ebony dark black striped"
       ]
@@ -1272,7 +1347,7 @@
       "id": "oikos:ebony_modern_four_poster_bed",
       "category": "Modern",
       "material": "Ebony",
-      "finish": "Linen",
+      "finish": "Silk",
       "form": "Four Poster Bed",
       "searchTerms": [
         "erydon",
@@ -1280,8 +1355,9 @@
         "bedroom canopy bedding linen",
         "wood timber",
         "macassar ebony dark black striped",
-        "sage blue wine ivory duck egg charcoal blush ochre",
-        "double bed canopy duvet"
+        "double bed canopy duvet linen",
+        "sage blue wine charcoal blush ochre",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -1324,6 +1400,21 @@
         "paneling wainscot wainscoting dado wall panel",
         "wood timber",
         "macassar ebony dark black striped"
+      ]
+    },
+    {
+      "id": "oikos:ebony_modern_sofa",
+      "category": "Modern",
+      "material": "Ebony",
+      "finish": "Silk",
+      "form": "Sofa",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "couch settee seating armchair upholstery living room sectional modular",
+        "wood timber",
+        "macassar ebony dark black striped",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -1641,6 +1732,20 @@
       ]
     },
     {
+      "id": "oikos:ebony_window_byzantine",
+      "category": "Byzantine",
+      "material": "Ebony",
+      "finish": "Glazed",
+      "form": "Window",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "byzantine window sun fan fanlight arch bronze casement glass sill two way mirror",
+        "wood timber",
+        "macassar ebony dark black striped"
+      ]
+    },
+    {
       "id": "oikos:ebony_window_french_georgian",
       "category": "Georgian",
       "material": "Ebony",
@@ -1669,6 +1774,34 @@
       ]
     },
     {
+      "id": "oikos:ebony_window_modern",
+      "category": "Modern",
+      "material": "Ebony",
+      "finish": "Glazed",
+      "form": "Window",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "modern window vertical casement glass sill two way mirror",
+        "wood timber",
+        "macassar ebony dark black striped"
+      ]
+    },
+    {
+      "id": "oikos:ebony_window_romanesque",
+      "category": "Romanesque",
+      "material": "Ebony",
+      "finish": "Glazed",
+      "form": "Window",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "romanesque window round arch casement glass sill two way mirror",
+        "wood timber",
+        "macassar ebony dark black striped"
+      ]
+    },
+    {
       "id": "oikos:ebony_wine_rack",
       "category": "Cellar",
       "material": "Ebony",
@@ -1681,6 +1814,33 @@
         "glazed glass bronze hinged doors angled presentation shelf light strip switch",
         "wood timber",
         "macassar ebony dark black striped"
+      ]
+    },
+    {
+      "id": "oikos:georgian_bath",
+      "category": "Georgian",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Bath",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "bathtub tub bath taps faucet",
+        "bathroom suite white ceramic bronze fittings water",
+        "roll top solid bronze"
+      ]
+    },
+    {
+      "id": "oikos:georgian_bidet",
+      "category": "Georgian",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Bidet",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "bidet wash basin tap",
+        "bathroom suite white ceramic bronze fittings water"
       ]
     },
     {
@@ -1752,10 +1912,36 @@
       ]
     },
     {
+      "id": "oikos:georgian_shower_cubicle",
+      "category": "Georgian",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Shower Cubicle",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "shower cubicle spray rain head glass enclosure tray",
+        "bathroom suite white ceramic bronze fittings water"
+      ]
+    },
+    {
+      "id": "oikos:georgian_sink",
+      "category": "Georgian",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Sink",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "small sink large sink basin washbasin hand wash pedestal countertop taps",
+        "bathroom suite white ceramic bronze fittings water"
+      ]
+    },
+    {
       "id": "oikos:georgian_table_lamp",
       "category": "Georgian",
       "material": "Bronze",
-      "finish": "Alabaster",
+      "finish": "Silk",
       "form": "Table Lamp",
       "searchTerms": [
         "erydon",
@@ -1763,7 +1949,21 @@
         "light bedside shade",
         "lighting lamp small large",
         "brass",
-        "selenephos"
+        "selenephos alabaster",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
+      ]
+    },
+    {
+      "id": "oikos:georgian_toilet",
+      "category": "Georgian",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Toilet",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "toilet wc lavatory loo flush bowl seat lid",
+        "bathroom suite white ceramic bronze fittings water"
       ]
     },
     {
@@ -1782,6 +1982,32 @@
       ]
     },
     {
+      "id": "oikos:gothic_bath",
+      "category": "Gothic",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Bath",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "bathtub tub bath taps faucet",
+        "bathroom suite white ceramic bronze fittings water"
+      ]
+    },
+    {
+      "id": "oikos:gothic_bidet",
+      "category": "Gothic",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Bidet",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "bidet wash basin tap",
+        "bathroom suite white ceramic bronze fittings water"
+      ]
+    },
+    {
       "id": "oikos:gothic_desk_lamp",
       "category": "Gothic",
       "material": "Bronze",
@@ -1793,7 +2019,8 @@
         "light study reading office",
         "lighting lamp small large",
         "brass",
-        "candleholder candelabra taper wick flame"
+        "candleholder candelabra taper wick flame",
+        "grand seven candle candlestick"
       ]
     },
     {
@@ -1825,6 +2052,32 @@
       ]
     },
     {
+      "id": "oikos:gothic_shower_cubicle",
+      "category": "Gothic",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Shower Cubicle",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "shower cubicle spray rain head glass enclosure tray",
+        "bathroom suite white ceramic bronze fittings water"
+      ]
+    },
+    {
+      "id": "oikos:gothic_sink",
+      "category": "Gothic",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Sink",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "small sink large sink basin washbasin hand wash pedestal countertop taps",
+        "bathroom suite white ceramic bronze fittings water"
+      ]
+    },
+    {
       "id": "oikos:gothic_table_lamp",
       "category": "Gothic",
       "material": "Bronze",
@@ -1836,7 +2089,21 @@
         "light bedside shade",
         "lighting lamp small large",
         "brass",
-        "warm grey duck egg ivory"
+        "warm grey",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
+      ]
+    },
+    {
+      "id": "oikos:gothic_toilet",
+      "category": "Gothic",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Toilet",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "toilet wc lavatory loo flush bowl seat lid",
+        "bathroom suite white ceramic bronze fittings water"
       ]
     },
     {
@@ -1895,6 +2162,32 @@
         "railings balustrade banister bannister railing handrail",
         "fence bars balcony stair rail baluster",
         "wrought forged blacksmith"
+      ]
+    },
+    {
+      "id": "oikos:modern_bath",
+      "category": "Modern",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Bath",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "bathtub tub bath taps faucet",
+        "bathroom suite white ceramic bronze fittings water"
+      ]
+    },
+    {
+      "id": "oikos:modern_bidet",
+      "category": "Modern",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Bidet",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "bidet wash basin tap",
+        "bathroom suite white ceramic bronze fittings water"
       ]
     },
     {
@@ -1964,10 +2257,36 @@
       ]
     },
     {
+      "id": "oikos:modern_shower_cubicle",
+      "category": "Modern",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Shower Cubicle",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "shower cubicle spray rain head glass enclosure tray",
+        "bathroom suite white ceramic bronze fittings water"
+      ]
+    },
+    {
+      "id": "oikos:modern_sink",
+      "category": "Modern",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Sink",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "small sink large sink basin washbasin hand wash pedestal countertop taps",
+        "bathroom suite white ceramic bronze fittings water"
+      ]
+    },
+    {
       "id": "oikos:modern_table_lamp",
       "category": "Modern",
       "material": "Bronze",
-      "finish": "Polished",
+      "finish": "Silk",
       "form": "Table Lamp",
       "searchTerms": [
         "erydon",
@@ -1975,7 +2294,21 @@
         "light bedside shade",
         "lighting lamp small large",
         "brass",
-        "square round"
+        "square round",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
+      ]
+    },
+    {
+      "id": "oikos:modern_toilet",
+      "category": "Modern",
+      "material": "Ceramic",
+      "finish": "White",
+      "form": "Toilet",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "toilet wc lavatory loo flush bowl seat lid",
+        "bathroom suite white ceramic bronze fittings water"
       ]
     },
     {
@@ -2394,6 +2727,19 @@
       ]
     },
     {
+      "id": "oikos:oak_georgian_arch_layer",
+      "category": "Georgian",
+      "material": "Oak",
+      "finish": "Carved",
+      "form": "Arch Layer",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "archway opening doorway vertical layer thin profile expandable",
+        "wood timber"
+      ]
+    },
+    {
       "id": "oikos:oak_georgian_bedside_table",
       "category": "Georgian",
       "material": "Oak",
@@ -2441,7 +2787,7 @@
       "searchTerms": [
         "erydon",
         "oikos",
-        "coffer soffit ceiling",
+        "coffer soffit ceiling layer layers thin expandable",
         "wood timber"
       ]
     },
@@ -2475,15 +2821,16 @@
       "id": "oikos:oak_georgian_four_poster_bed",
       "category": "Georgian",
       "material": "Oak",
-      "finish": "Linen",
+      "finish": "Silk",
       "form": "Four Poster Bed",
       "searchTerms": [
         "erydon",
         "oikos",
         "bedroom canopy bedding linen",
         "wood timber",
-        "sage blue wine ivory duck egg charcoal blush ochre",
-        "double bed canopy duvet"
+        "double bed canopy duvet linen",
+        "sage blue wine charcoal blush ochre",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -2523,6 +2870,21 @@
         "oikos",
         "paneling wainscot wainscoting dado wall panel",
         "wood timber"
+      ]
+    },
+    {
+      "id": "oikos:oak_georgian_sofa",
+      "category": "Georgian",
+      "material": "Oak",
+      "finish": "Silk",
+      "form": "Sofa",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "couch settee seating armchair upholstery living room sectional modular",
+        "wood timber",
+        "chesterfield",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -2605,6 +2967,19 @@
       ]
     },
     {
+      "id": "oikos:oak_gothic_arch_layer",
+      "category": "Gothic",
+      "material": "Oak",
+      "finish": "Carved",
+      "form": "Arch Layer",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "archway opening doorway vertical layer thin profile expandable",
+        "wood timber"
+      ]
+    },
+    {
       "id": "oikos:oak_gothic_bedside_table",
       "category": "Gothic",
       "material": "Oak",
@@ -2652,7 +3027,7 @@
       "searchTerms": [
         "erydon",
         "oikos",
-        "coffer soffit ceiling",
+        "coffer soffit ceiling layer layers thin expandable",
         "wood timber"
       ]
     },
@@ -2686,15 +3061,16 @@
       "id": "oikos:oak_gothic_four_poster_bed",
       "category": "Gothic",
       "material": "Oak",
-      "finish": "Linen",
+      "finish": "Silk",
       "form": "Four Poster Bed",
       "searchTerms": [
         "erydon",
         "oikos",
         "bedroom canopy bedding linen",
         "wood timber",
-        "sage blue wine ivory duck egg charcoal blush ochre",
-        "double bed canopy duvet"
+        "double bed canopy duvet linen",
+        "sage blue wine charcoal blush ochre",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -2734,6 +3110,20 @@
         "oikos",
         "paneling wainscot wainscoting dado wall panel",
         "wood timber"
+      ]
+    },
+    {
+      "id": "oikos:oak_gothic_sofa",
+      "category": "Gothic",
+      "material": "Oak",
+      "finish": "Silk",
+      "form": "Sofa",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "couch settee seating armchair upholstery living room sectional modular",
+        "wood timber",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -3006,6 +3396,19 @@
       ]
     },
     {
+      "id": "oikos:oak_modern_arch_layer",
+      "category": "Modern",
+      "material": "Oak",
+      "finish": "Polished",
+      "form": "Arch Layer",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "archway opening doorway vertical layer thin profile expandable",
+        "wood timber"
+      ]
+    },
+    {
       "id": "oikos:oak_modern_bedside_table",
       "category": "Modern",
       "material": "Oak",
@@ -3040,7 +3443,7 @@
       "searchTerms": [
         "erydon",
         "oikos",
-        "coffer soffit ceiling",
+        "coffer soffit ceiling layer layers thin expandable",
         "wood timber"
       ]
     },
@@ -3074,15 +3477,16 @@
       "id": "oikos:oak_modern_four_poster_bed",
       "category": "Modern",
       "material": "Oak",
-      "finish": "Linen",
+      "finish": "Silk",
       "form": "Four Poster Bed",
       "searchTerms": [
         "erydon",
         "oikos",
         "bedroom canopy bedding linen",
         "wood timber",
-        "sage blue wine ivory duck egg charcoal blush ochre",
-        "double bed canopy duvet"
+        "double bed canopy duvet linen",
+        "sage blue wine charcoal blush ochre",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -3122,6 +3526,20 @@
         "oikos",
         "paneling wainscot wainscoting dado wall panel",
         "wood timber"
+      ]
+    },
+    {
+      "id": "oikos:oak_modern_sofa",
+      "category": "Modern",
+      "material": "Oak",
+      "finish": "Silk",
+      "form": "Sofa",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "couch settee seating armchair upholstery living room sectional modular",
+        "wood timber",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -3418,6 +3836,19 @@
       ]
     },
     {
+      "id": "oikos:oak_window_byzantine",
+      "category": "Byzantine",
+      "material": "Oak",
+      "finish": "Glazed",
+      "form": "Window",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "byzantine window sun fan fanlight arch bronze casement glass sill two way mirror",
+        "wood timber"
+      ]
+    },
+    {
       "id": "oikos:oak_window_french_georgian",
       "category": "Georgian",
       "material": "Oak",
@@ -3440,6 +3871,32 @@
         "erydon",
         "oikos",
         "window pointed lancet tracery leaded light glass casement sill two way mirror",
+        "wood timber"
+      ]
+    },
+    {
+      "id": "oikos:oak_window_modern",
+      "category": "Modern",
+      "material": "Oak",
+      "finish": "Glazed",
+      "form": "Window",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "modern window vertical casement glass sill two way mirror",
+        "wood timber"
+      ]
+    },
+    {
+      "id": "oikos:oak_window_romanesque",
+      "category": "Romanesque",
+      "material": "Oak",
+      "finish": "Glazed",
+      "form": "Window",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "romanesque window round arch casement glass sill two way mirror",
         "wood timber"
       ]
     },
@@ -3871,6 +4328,19 @@
       ]
     },
     {
+      "id": "oikos:walnut_georgian_arch_layer",
+      "category": "Georgian",
+      "material": "Walnut",
+      "finish": "Carved",
+      "form": "Arch Layer",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "archway opening doorway vertical layer thin profile expandable",
+        "wood timber"
+      ]
+    },
+    {
       "id": "oikos:walnut_georgian_bedside_table",
       "category": "Georgian",
       "material": "Walnut",
@@ -3918,7 +4388,7 @@
       "searchTerms": [
         "erydon",
         "oikos",
-        "coffer soffit ceiling",
+        "coffer soffit ceiling layer layers thin expandable",
         "wood timber"
       ]
     },
@@ -3952,15 +4422,16 @@
       "id": "oikos:walnut_georgian_four_poster_bed",
       "category": "Georgian",
       "material": "Walnut",
-      "finish": "Linen",
+      "finish": "Silk",
       "form": "Four Poster Bed",
       "searchTerms": [
         "erydon",
         "oikos",
         "bedroom canopy bedding linen",
         "wood timber",
-        "sage blue wine ivory duck egg charcoal blush ochre",
-        "double bed canopy duvet"
+        "double bed canopy duvet linen",
+        "sage blue wine charcoal blush ochre",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -4000,6 +4471,21 @@
         "oikos",
         "paneling wainscot wainscoting dado wall panel",
         "wood timber"
+      ]
+    },
+    {
+      "id": "oikos:walnut_georgian_sofa",
+      "category": "Georgian",
+      "material": "Walnut",
+      "finish": "Silk",
+      "form": "Sofa",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "couch settee seating armchair upholstery living room sectional modular",
+        "wood timber",
+        "chesterfield",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -4082,6 +4568,19 @@
       ]
     },
     {
+      "id": "oikos:walnut_gothic_arch_layer",
+      "category": "Gothic",
+      "material": "Walnut",
+      "finish": "Carved",
+      "form": "Arch Layer",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "archway opening doorway vertical layer thin profile expandable",
+        "wood timber"
+      ]
+    },
+    {
       "id": "oikos:walnut_gothic_bedside_table",
       "category": "Gothic",
       "material": "Walnut",
@@ -4129,7 +4628,7 @@
       "searchTerms": [
         "erydon",
         "oikos",
-        "coffer soffit ceiling",
+        "coffer soffit ceiling layer layers thin expandable",
         "wood timber"
       ]
     },
@@ -4163,15 +4662,16 @@
       "id": "oikos:walnut_gothic_four_poster_bed",
       "category": "Gothic",
       "material": "Walnut",
-      "finish": "Linen",
+      "finish": "Silk",
       "form": "Four Poster Bed",
       "searchTerms": [
         "erydon",
         "oikos",
         "bedroom canopy bedding linen",
         "wood timber",
-        "sage blue wine ivory duck egg charcoal blush ochre",
-        "double bed canopy duvet"
+        "double bed canopy duvet linen",
+        "sage blue wine charcoal blush ochre",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -4211,6 +4711,20 @@
         "oikos",
         "paneling wainscot wainscoting dado wall panel",
         "wood timber"
+      ]
+    },
+    {
+      "id": "oikos:walnut_gothic_sofa",
+      "category": "Gothic",
+      "material": "Walnut",
+      "finish": "Silk",
+      "form": "Sofa",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "couch settee seating armchair upholstery living room sectional modular",
+        "wood timber",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -4483,6 +4997,19 @@
       ]
     },
     {
+      "id": "oikos:walnut_modern_arch_layer",
+      "category": "Modern",
+      "material": "Walnut",
+      "finish": "Polished",
+      "form": "Arch Layer",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "archway opening doorway vertical layer thin profile expandable",
+        "wood timber"
+      ]
+    },
+    {
       "id": "oikos:walnut_modern_bedside_table",
       "category": "Modern",
       "material": "Walnut",
@@ -4517,7 +5044,7 @@
       "searchTerms": [
         "erydon",
         "oikos",
-        "coffer soffit ceiling",
+        "coffer soffit ceiling layer layers thin expandable",
         "wood timber"
       ]
     },
@@ -4551,15 +5078,16 @@
       "id": "oikos:walnut_modern_four_poster_bed",
       "category": "Modern",
       "material": "Walnut",
-      "finish": "Linen",
+      "finish": "Silk",
       "form": "Four Poster Bed",
       "searchTerms": [
         "erydon",
         "oikos",
         "bedroom canopy bedding linen",
         "wood timber",
-        "sage blue wine ivory duck egg charcoal blush ochre",
-        "double bed canopy duvet"
+        "double bed canopy duvet linen",
+        "sage blue wine charcoal blush ochre",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -4599,6 +5127,20 @@
         "oikos",
         "paneling wainscot wainscoting dado wall panel",
         "wood timber"
+      ]
+    },
+    {
+      "id": "oikos:walnut_modern_sofa",
+      "category": "Modern",
+      "material": "Walnut",
+      "finish": "Silk",
+      "form": "Sofa",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "couch settee seating armchair upholstery living room sectional modular",
+        "wood timber",
+        "shot silk duck egg burgundy ivory white light grey dark blue moss"
       ]
     },
     {
@@ -4895,6 +5437,19 @@
       ]
     },
     {
+      "id": "oikos:walnut_window_byzantine",
+      "category": "Byzantine",
+      "material": "Walnut",
+      "finish": "Glazed",
+      "form": "Window",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "byzantine window sun fan fanlight arch bronze casement glass sill two way mirror",
+        "wood timber"
+      ]
+    },
+    {
       "id": "oikos:walnut_window_french_georgian",
       "category": "Georgian",
       "material": "Walnut",
@@ -4917,6 +5472,32 @@
         "erydon",
         "oikos",
         "window pointed lancet tracery leaded light glass casement sill two way mirror",
+        "wood timber"
+      ]
+    },
+    {
+      "id": "oikos:walnut_window_modern",
+      "category": "Modern",
+      "material": "Walnut",
+      "finish": "Glazed",
+      "form": "Window",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "modern window vertical casement glass sill two way mirror",
+        "wood timber"
+      ]
+    },
+    {
+      "id": "oikos:walnut_window_romanesque",
+      "category": "Romanesque",
+      "material": "Walnut",
+      "finish": "Glazed",
+      "form": "Window",
+      "searchTerms": [
+        "erydon",
+        "oikos",
+        "romanesque window round arch casement glass sill two way mirror",
         "wood timber"
       ]
     },

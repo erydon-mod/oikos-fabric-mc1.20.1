@@ -1,4 +1,5 @@
 'use strict';
+require('../frozen-geometry.cjs')('spiral');
 
 // node tools/spiral/generate.cjs <path to erydon-mod/erydon>
 // Import the ERYDON 2.1.6 pivot, off-step and interaction geometry. The

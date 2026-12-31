@@ -234,6 +234,7 @@ class CabinetBlockTest {
                 for (Direction face : Direction.values()) {
                     for (boolean sneak : List.of(false, true)) {
                         assertNull(interaction(state, face, sneak, stick, ItemStack.EMPTY));
+                        assertNull(interaction(state, face, sneak, new ItemStack(Items.BUCKET), ItemStack.EMPTY));
                         assertNull(interaction(state, face, sneak, ItemStack.EMPTY, stick));
                     }
                 }

@@ -306,7 +306,7 @@ public final class ChairBlock extends HorizontalFacingBlock {
         return side == front.rotateYClockwise() ? .5f : -.5f;
     }
 
-    static boolean canTuck(BlockView world, BlockPos pos, BlockState state) {
+    public static boolean canTuck(BlockView world, BlockPos pos, BlockState state) {
         Direction front = state.get(FACING);
         BlockPos table = (state.get(HALF) == LOWER ? pos : pos.down()).offset(front);
         var support = world.getBlockState(table);
@@ -356,7 +356,7 @@ public final class ChairBlock extends HorizontalFacingBlock {
     @Override
     public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
                               Hand hand, BlockHitResult hit) {
-        if (!player.getMainHandStack().isEmpty() || !player.getOffHandStack().isEmpty()) return ActionResult.PASS;
+        if (!PrimaryUse.available(state, player, hand)) return ActionResult.PASS;
         if (!state.get(TUCKED) && !canTuck(world, pos, state)) return ActionResult.PASS;
         if (world.isClient) return ActionResult.SUCCESS;
         BlockPos other = state.get(HALF) == LOWER ? pos.up() : pos.down();

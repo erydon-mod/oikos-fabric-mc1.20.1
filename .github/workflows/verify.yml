@@ -20,5 +20,7 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
+      - name: Check frozen authoring routes and retained meshes
+        run: python3 -B tools/test_model_authoring.py
       - name: Check bookshelf models, joins and hidden doors
         run: ./gradlew --no-daemon check

@@ -111,7 +111,7 @@ public final class MirrorShader {
     public static String adaptFragment(String pass, String source) {
         if (pass == null || source == null) return source;
         return switch (pass) {
-            case "gbuffers_terrain", "gbuffers_terrain_cutout" -> tagPane(source);
+            case "gbuffers_terrain", "gbuffers_terrain_cutout" -> projectRoom(tagPane(source));
             case "deferred1" -> {
                 // CU rejects an exact 1 after sqrt and SNORM8 storage. Keep the
                 // Silver Gloss ceiling, fog attenuation and all ordinary covers.
@@ -180,6 +180,47 @@ public final class MirrorShader {
                         lighting = max(lighting, bounce);
                     }
                     """);
+    }
+
+    // Run after CU's terrain lighting but before it packs deferred material masks. Both the
+    // lighting and the projection in a local sample are already evaluated on the other wall.
+    // Let CU handle uncovered pixels (open sky, out of range), and never reflect the frame.
+    private static String projectRoom(String fragment) {
+        if (fragment.contains("voxelBlockLighting") || fragment.contains("readSurfaceVoxelBlocklight")
+                || !fragment.contains("oikosLightAt(")
+                || !fragment.contains("in vec2 texCoord;") || !fragment.contains("vec3 playerPos =")
+                || !fragment.contains("float smoothnessD =") || !fragment.contains("materialMask =")
+                || fragment.contains("oikosMirrorPlane")) return fragment;
+        int main = fragment.indexOf("void main()");
+        String write = "gl_FragData[0] = color;";
+        int out = fragment.indexOf(write);
+        if (main < 0 || main != fragment.lastIndexOf("void main()") || out <= main || fragment.lastIndexOf(write) != out) return fragment;
+        String bounds = "uniform vec4 " + UNIFORM + ";";
+        if (fragment.contains(UNIFORM) && !fragment.contains(bounds)) return fragment;
+        // ERYDON already tags the quad by its flat atlas midpoint. Standalone
+        // Complementary has no Silver Gloss material ID, so use its sprite UV.
+        boolean coated = fragment.contains("erydonMetalPacked = 0.375;");
+        String plate = coated ? "mat == 12061 && all(greaterThan(midCoord, oikosSilverBounds.xy))"
+                + " && all(lessThan(midCoord, oikosSilverBounds.zw))"
+                : "all(greaterThan(texCoord, oikosSilverBounds.xy)) && all(lessThan(texCoord, oikosSilverBounds.zw))";
+        return fragment.substring(0, main) + (fragment.contains(bounds) ? "" : bounds + "\n") + """
+                uniform vec4 oikosMirrorPlane;
+                uniform sampler2D oikosMirrorRoom;
+                """ + fragment.substring(main, out) + """
+                if (oikosMirrorPlane.w != 0.0 && %s) {
+                    vec3 delta = playerPos - oikosMirrorPlane.xyz;
+                    vec3 local = oikosMirrorPlane.w > 0.0 ? delta : delta.zyx;
+                    vec2 uv = local.xy / abs(oikosMirrorPlane.w) + 0.5;
+                    if (abs(local.z) < 0.016 && all(lessThan(abs(uv - 0.5), vec2(0.5)))) {
+                        vec4 room = textureLod(oikosMirrorRoom, uv, 0.0);
+                        if (room.a > 0.5) {
+                            color.rgb = room.rgb / room.a;
+                            smoothnessD = 0.0;
+                            materialMask = 0.0;
+                        }
+                    }
+                }
+                """.formatted(plate) + fragment.substring(out);
     }
 
     private static String tagPane(String source) {

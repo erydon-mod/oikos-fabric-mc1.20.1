@@ -1,15 +1,20 @@
 package com.oliver.oikos.client;
 
+import com.oliver.oikos.BathroomBlock;
 import com.oliver.oikos.PanellingBlock;
+import com.oliver.oikos.SilkColour;
+import com.oliver.oikos.SofaBlock;
 import com.oliver.oikos.TableBlock;
 import com.oliver.oikos.WineRackBlock;
 import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
 import net.minecraft.block.BlockState;
+import net.minecraft.client.texture.Sprite;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.world.BlockRenderView;
 
 import java.util.ArrayList;
+import java.util.function.Function;
 
 /**
  * Oikos subset of ERYDON Synapheia. Both the connected overlay and the
@@ -23,6 +28,58 @@ final class Synapheia {
     private static final BookPair[][] PAIRS = pairs();
 
     private Synapheia() {}
+
+    // Resolve all dye/trim bounds from this atlas, including after a pack reload.
+    static Sprite[][] silks(Function<String, Sprite> textures) {
+        Sprite[][] result = new Sprite[SilkColour.values().length][2];
+        for (SilkColour colour : SilkColour.values()) {
+            for (int i = 0; i < 2; i++) {
+                var sprite = textures.apply(colour.path(i == 1));
+                result[colour.ordinal()][i] = sprite;
+                ShotSilk.register(colour, i == 1, sprite);
+            }
+        }
+        return result;
+    }
+
+    static Mesh[] sofaParts(FurnitureMeshes bank, String style, Direction front, boolean item) {
+        int dir = front.getHorizontal();
+        if (item) return new Mesh[]{bank.group(style + "/icon")[dir]};
+        var roles = SofaBlock.Section.values();
+        Mesh[] parts = new Mesh[roles.length];
+        for (var role : roles) parts[role.ordinal()] = bank.group(style + "/" + role.mesh)[dir];
+        return parts;
+    }
+
+    // Select the left end, right end or centre section independently of
+    // the finish. A valve change adds the water without rebaking the shell.
+    static Mesh[][] bathroomParts(FurnitureMeshes library, BathroomBlock block, Direction front, String variant) {
+        String key = block.path() + "/";
+        int rotation = front.getHorizontal();
+        if (variant.equals("inventory")) return new Mesh[][]{{library.group(key + "icon")[rotation]}};
+        boolean sink = block.fixture() == BathroomBlock.Fixture.SINK;
+        boolean large = sink && variant.contains("large=true");
+        if (large) key = block.path().substring(0, block.path().length() - "sink".length()) + "large_sink/";
+        String part = variant.contains("middle=true") ? "3" : variant.contains("secondary=true") ? "2" : "";
+        if (variant.contains("pedestal=false")) key += "counter/";
+        // "extension=true" also ends with "on=true". Match the entire property.
+        boolean wet = ("," + variant + ",").contains(",on=true,");
+        int count = switch (block.fixture()) {
+            case SHOWER -> 16;
+            case BATH -> 4;
+            default -> 1;
+        };
+        Mesh[][] layouts = new Mesh[count][];
+        for (int mask = 0; mask < count; mask++) {
+            String prefix = mask == 0 ? key : key + "join" + mask + "/";
+            Mesh shell = library.group(prefix + "base" + part)[rotation];
+            if (wet || block.fixture() == BathroomBlock.Fixture.TOILET) {
+                Mesh overlay = library.group(prefix + (wet ? "on" : "off") + part)[rotation];
+                layouts[mask] = new Mesh[]{shell, overlay};
+            } else layouts[mask] = new Mesh[]{shell};
+        }
+        return layouts;
+    }
 
     // Select references to shared, pre-rotated parts. The east end of a
     // north rail is its clockwise neighbour. The leg belongs to that end.
@@ -106,17 +163,21 @@ final class Synapheia {
     }
 
     // Inverse of Erydon Synapheia's connectedTileIndex, W, SW, S, SE, E, NE, N, NW.
-    private static final int[] CONNECTED = indices();
-
-    private static int[] indices() {
-        int[] masks = {
+    private static final int[] MASKS = {
                 0, 16, 17, 1, 20, 5, 84, 21, 117, 93, 215, 245,
                 4, 28, 31, 7, 80, 65, 81, 69, 213, 87, 95, 125,
                 68, 124, 255, 199, 92, 23, 116, 29, 247, 253, 119, 221,
                 64, 112, 241, 193, 113, 197, 209, 71, 223, 127, 85
         };
+    private static final int[] CONNECTED = indices();
+
+    static int connectedMask(int tile) {
+        return MASKS[tile];
+    }
+
+    private static int[] indices() {
         var index = new int[256];
-        for (int i = 0; i < masks.length; i++) index[masks[i]] = i;
+        for (int i = 0; i < MASKS.length; i++) index[MASKS[i]] = i;
         return index;
     }
 

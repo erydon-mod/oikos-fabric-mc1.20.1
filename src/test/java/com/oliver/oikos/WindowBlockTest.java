@@ -63,8 +63,8 @@ class WindowBlockTest {
         }
     }
 
-    @Test void bothStylesStoreOnlyTheControlsAndTransformCornersWithTheFrame() {
-        assertEquals(6, Oikos.WINDOWS.size());
+    @Test void allStylesStoreOnlyTheControlsAndTransformCornersWithTheFrame() {
+        assertEquals(15, Oikos.WINDOWS.size());
         for (var block : Oikos.WINDOWS.values()) {
             var states = block.getStateManager().getStates();
             assertEquals(block instanceof WindowGothicBlock ? 288 : 432, states.size());
@@ -87,12 +87,15 @@ class WindowBlockTest {
         }
     }
 
-    @Test void bothStylesSitFlushAgainstQuarterDepthBoardsAndPanelling() {
+    @Test void allStylesSitFlushAgainstQuarterDepthBoardsAndPanelling() {
         for (var block : Oikos.WINDOWS.values()) for (var face : Direction.Type.HORIZONTAL) {
             var board = Oikos.POLISHED.get(block.wood + "_polished_layer_vertical").getDefaultState().with(FACING, face);
-            var panel = Oikos.PANELLING.stream().filter(p -> p.wood().equals(block.wood) && p.style().equals(block.style))
-                    .findFirst().orElseThrow().getDefaultState().with(FACING, face.getOpposite());
-            for (var side : Direction.values()) for (var support : List.of(board, panel)) {
+            var supports = new java.util.ArrayList<>(List.of(board));
+            for (var panel : Oikos.PANELLING) {
+                if (panel.wood().equals(block.wood)) supports.add(panel.getDefaultState().with(FACING, face.getOpposite()));
+            }
+            assertTrue(supports.size() > 1);
+            for (var side : Direction.values()) for (var support : supports) {
                 var wall = new Wall();
                 var at = P.offset(side.getOpposite());
                 var layer = support.with(Properties.LAYERS, 2);
@@ -126,6 +129,7 @@ class WindowBlockTest {
             assertNull(block.corner(wall, P, state, Direction.UP, right, true, false));
             var corner = block.corner(wall, P, state, face, right, true, false);
             assertSame(corner, block.corner(wall, P, state, right, face, false, false));
+            assertNull(block.corner(wall, P, state, right, face, false, true));
             assertEquals(right, secondaryFacing(corner));
             assertNull(block.corner(wall, P, corner, face, right, true, false));
             wall.cells.put(P, corner);
@@ -210,6 +214,42 @@ class WindowBlockTest {
         }
     }
 
+    @Test void projectingLedgesMatchEachProfileWithoutExtendingCollision() {
+        for (var block : Oikos.WINDOWS.values()) {
+            if (!(block instanceof WindowGothicBlock)) continue;
+            double projection = switch (block.style) {
+                case "modern" -> 2.27;
+                case "romanesque" -> 2.4;
+                case "byzantine" -> 2.29;
+                default -> 2.25;
+            };
+            for (var face : Direction.Type.HORIZONTAL) for (var side : SillSide.values())
+                for (var join : WindowGothicBlock.Join.values()) for (boolean open : List.of(true, false)) {
+                    var state = block.getDefaultState().with(FACING, face).with(SILL_SIDE, side)
+                            .with(OPEN, open).with(WindowGothicBlock.JOIN, join);
+                    var wall = new Wall();
+                    wall.cells.put(P, state);
+                    for (int height = 1; height <= 2; height++) {
+                        if (height == 2) wall.cells.put(P.up(), state);
+                        var outline = state.getOutlineShape(wall, P);
+                        assertSame(outline, state.getOutlineShape(wall, P));
+                        var collision = state.getCollisionShape(wall, P);
+                        assertTrue(collision.getMin(Direction.Axis.Y) >= 0);
+                        assertEquals(side != SillSide.NONE && block.style.equals("gothic") ? -.875 / 16 : 0,
+                                outline.getMin(Direction.Axis.Y), .0001);
+                        if (join == WindowGothicBlock.Join.HINGE_LEFT && !open) {
+                            double min = side == SillSide.OUTWARD ? -projection : 0;
+                            double max = side == SillSide.INWARD ? 4 + projection : 4;
+                            boolean reverse = face.getDirection() == Direction.AxisDirection.POSITIVE;
+                            assertEquals((reverse ? 16 - max : min) / 16, outline.getMin(face.getAxis()), .0001);
+                            assertEquals((reverse ? 16 - min : max) / 16, outline.getMax(face.getAxis()), .0001);
+                            assertEquals(.25, collision.getMax(face.getAxis()) - collision.getMin(face.getAxis()), .0001);
+                        }
+                    }
+                }
+        }
+    }
+
     @Test void stackedRowsKeepTheHeadAndOnlySwingTheOutsideLeaves() {
         for (var block : Oikos.WINDOWS.values()) for (var face : Direction.Type.HORIZONTAL) {
             var open = block.getDefaultState().with(FACING, face).with(OPEN, true);
@@ -229,7 +269,22 @@ class WindowBlockTest {
                 var end = P.offset(right, sign);
                 var sash = open.getCollisionShape(wall, end.up());
                 double width = sash.getMax(right.getAxis()) - sash.getMin(right.getAxis());
-                assertEquals(3. / 16, width, .0001);
+                double span = switch (block.style) {
+                    case "romanesque" -> 3.75;
+                    case "byzantine" -> 4.4;
+                    default -> 3.;
+                };
+                assertEquals(span / 16, width, .0001);
+                if (block instanceof WindowGothicBlock && !block.style.equals("gothic")) {
+                    // A single casement has no invisible Gothic post on its free side.
+                    var lone = new Wall();
+                    var hinge = sign < 0 ? WindowGothicBlock.Join.HINGE_RIGHT : WindowGothicBlock.Join.HINGE_LEFT;
+                    var one = open.with(WindowGothicBlock.JOIN, hinge);
+                    for (int y = 0; y < 3; y++) lone.cells.put(P.up(y), one);
+                    assertSame(sash, one.getCollisionShape(lone, P.up()));
+                    assertSame(sash, one.getOutlineShape(lone, P.up()));
+                    assertSame(open.getCollisionShape(wall, end.up(2)), one.getCollisionShape(lone, P.up(2)));
+                }
                 assertFalse(open.getCollisionShape(wall, end).isEmpty());
                 assertSame(open.getCollisionShape(wall, end), open.getCollisionShape(wall, end));
                 if (block instanceof WindowFrenchGeorgianBlock) {

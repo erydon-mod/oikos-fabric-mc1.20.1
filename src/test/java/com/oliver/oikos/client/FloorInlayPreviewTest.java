@@ -71,32 +71,31 @@ class FloorInlayPreviewTest {
             });
             int x = pos.getX(), z = pos.getZ();
             int expected = frame ? frameTile(x, z) : z == 0 ? 12 : z == 4 ? 36 : 24;
-            int[] overlays = {0};
+            int[] treadOverlays = {0};
             render(world,pos,model).forEach(q -> {
                 if (frame && q.lightFace() != Direction.UP) return;
                 int slot = (int)((q.u(0)+q.u(1)+q.u(2)+q.u(3))*SLOTS/4);
                 String path = paths.get(slot);
                 boolean overlay = path.startsWith("block/inlay/");
-                if (overlay) {
-                    assertEquals(Direction.UP, q.lightFace());
-                    assertTrue(path.endsWith("/" + expected), pos + " got " + path);
-                    overlays[0]++;
-                } else if (q.lightFace() == Direction.UP) {
-                    if (frame) assertTrue(path.startsWith("block/oak_herringbone/"), pos + " got " + path);
-                    assertTrue(path.endsWith("/" + Synapheia.repeatTileIndex(x,pos.getY(),z,Direction.UP)));
+                if (q.lightFace() == Direction.UP) {
+                    if (overlay) {
+                        assertTrue(path.endsWith("/" + expected), pos + " got " + path);
+                        treadOverlays[0]++;
+                    } else {
+                        if (frame) assertTrue(path.startsWith("block/oak_herringbone/"), pos + " got " + path);
+                        assertTrue(path.endsWith("/" + Synapheia.repeatTileIndex(x,pos.getY(),z,Direction.UP)));
+                    }
                 }
                 var vertices = new float[4][];
                 for (int i = 0; i < 4; i++) {
                     float u = q.u(i)*SLOTS - slot, v = q.v(i);
-                    if (q.lightFace() == Direction.UP) {
-                        assertEquals(q.x(i), u, .0001f);
-                        assertEquals(q.z(i), v, .0001f);
-                    }
+                    assertEquals(Synapheia.u(q.lightFace(), q.x(i), q.z(i)), u, .0001f);
+                    assertEquals(Synapheia.v(q.lightFace(), q.y(i), q.z(i)), v, .0001f);
                     vertices[i] = new float[]{x+q.x(i), pos.getY()+q.y(i), z+q.z(i), u, v};
                 }
                 quads.add(List.of(path,vertices));
             });
-            assertEquals(expected == 26 ? 0 : state.getBlock() instanceof StairsBlock ? 2 : 1, overlays[0]);
+            assertEquals(expected == 26 ? 0 : state.getBlock() instanceof StairsBlock ? 2 : 1, treadOverlays[0]);
         });
         return quads;
     }

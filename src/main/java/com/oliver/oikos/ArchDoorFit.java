@@ -25,8 +25,10 @@ public final class ArchDoorFit {
 
     static String style(BlockState state) {
         if (state == null || !state.contains(FACING)) return null;
-        if (state.getBlock() instanceof JoineryBlock frame)
-            return frame.form.equals("arch") ? frame.style : null;
+        if (state.getBlock() instanceof JoineryBlock frame) {
+            // A thin arch can sit far behind the door's fixed hinge plane.
+            return frame.form.equals("arch") && !state.contains(JoineryBlock.LAYERS) ? frame.style : null;
+        }
         var manager = state.getBlock().getStateManager();
         if (manager.getProperty("arr") == null || !(manager.getProperty("width") instanceof IntProperty)) return null;
         var id = Registries.BLOCK.getId(state.getBlock());

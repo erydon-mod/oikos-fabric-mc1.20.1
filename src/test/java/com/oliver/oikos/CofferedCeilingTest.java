@@ -1,16 +1,23 @@
 package com.oliver.oikos;
 
 import com.google.gson.JsonParser;
+import com.oliver.oikos.client.DoorTargeting;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.entity.BlockEntity;
 import net.minecraft.client.render.model.json.JsonUnbakedModel;
 import net.minecraft.fluid.FluidState;
 import net.minecraft.item.BlockItem;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.NbtHelper;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.registry.Registries;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.shape.VoxelShapes;
 import net.minecraft.world.BlockView;
 import org.junit.jupiter.api.BeforeAll;
@@ -26,6 +33,7 @@ import java.util.Set;
 import static com.oliver.oikos.CeilingLightBlock.PART;
 import static com.oliver.oikos.CeilingLightBlock.Part;
 import static com.oliver.oikos.CofferedCeilingBlock.Mount;
+import static com.oliver.oikos.CofferedCeilingBlock.LAYERS;
 import static com.oliver.oikos.CofferedCeilingBlock.mount;
 import static net.minecraft.state.property.Properties.AXIS;
 import static net.minecraft.state.property.Properties.HANGING;
@@ -43,13 +51,71 @@ class CofferedCeilingTest {
     }
 
     @Test
-    void allSixCeilingsHaveOneStateAndAnUnobstructedRecess() {
+    void savedCeilingsWithoutPropertiesKeepTheOriginalFullBay() {
+        var lookup = Registries.BLOCK.getReadOnlyWrapper();
+        for (var block : Oikos.COFFERS) {
+            var legacy = new NbtCompound();
+            legacy.putString("Name", "oikos:" + block.path());
+            assertEquals(8, block.getDefaultState().get(LAYERS));
+            for (int i = 0; i < 2; i++) {
+                if (i == 1) legacy.put("Properties", new NbtCompound());
+                assertSame(block.getDefaultState(), NbtHelper.toBlockState(lookup, legacy));
+                assertSame(block.getDefaultState(), BlockState.CODEC.parse(NbtOps.INSTANCE, legacy).result().orElseThrow());
+            }
+            for (var state : block.getStateManager().getStates()) {
+                var saved = NbtHelper.fromBlockState(state);
+                assertSame(state, NbtHelper.toBlockState(lookup, saved));
+                assertSame(state, BlockState.CODEC.parse(NbtOps.INSTANCE, saved).result().orElseThrow());
+            }
+        }
+    }
+
+    @Test
+    void growOnlyFromBelowAndSneakToPlaceAnAdjacentBay() {
+        var air = Blocks.AIR.getDefaultState();
+        for (var block : Oikos.COFFERS) {
+            var held = new ItemStack(block);
+            var other = new ItemStack(Oikos.COFFERS.stream().filter(b -> b != block).findFirst().orElseThrow());
+            var state = block.placement(air, Direction.DOWN, held, false, false);
+            for (int n = 1; n <= 8; n++) {
+                assertSame(block.getDefaultState().with(LAYERS, n), state);
+                var room = new Room(state, air);
+                assertTrue(state.isSideSolidFullSquare(room, ROOF, Direction.UP));
+                assertTrue(state.isSideSolidFullSquare(room, ROOF, Direction.DOWN));
+                assertEquals(n == 8, state.isSideSolidFullSquare(room, ROOF, Direction.EAST));
+                var shape = state.getOutlineShape(room, ROOF);
+                assertSame(shape, state.getCollisionShape(room, ROOF));
+                assertEquals(1 - n/8., shape.getMin(Y));
+                assertEquals(1, shape.getMax(Y));
+                var start = Vec3d.ofCenter(LAMP);
+                var end = Vec3d.ofCenter(ROOF.up());
+                assertEquals(ROOF.getY() + CofferedCeilingBlock.deck(n), shape.raycast(start, end, ROOF).getPos().y);
+                var chain = new Room(state, Blocks.CHAIN.getDefaultState());
+                assertEquals(ROOF.getY(), state.getCollisionShape(chain, ROOF).raycast(start, end, ROOF).getPos().y);
+                assertEquals(CofferedCeilingBlock.deck(n), SpotlightMount.rise(state));
+                var next = n == 8 ? null : state.with(LAYERS, n+1);
+                for (var side : Direction.values()) {
+                    assertSame(side == Direction.DOWN ? next : null, block.placement(state, side, held, true, false));
+                    assertNull(block.placement(state, side, held, true, true));
+                    assertNull(block.placement(state, side, held, false, true));
+                    assertNull(block.placement(state, side, held, false, false));
+                    assertNull(block.placement(state, side, other, true, false));
+                    assertEquals(1, block.placement(air, side, held, false, true).get(LAYERS));
+                    assertEquals(1, block.placement(air, side, held, false, false).get(LAYERS));
+                }
+                state = next;
+            }
+        }
+    }
+
+    @Test
+    void fullCeilingsRetainTheOriginalUnobstructedRecess() {
         assertEquals(9, Oikos.COFFERS.size());
         var air = Blocks.AIR.getDefaultState();
         assertEquals(Mount.NONE, mount(air));
         assertEquals(Mount.NONE, mount(Blocks.STONE.getDefaultState()));
         for (var block : Oikos.COFFERS) {
-            assertEquals(1, block.getStateManager().getStates().size());
+            assertEquals(8, block.getStateManager().getStates().size());
             var state = block.getDefaultState();
             var room = new Room(state, air);
             assertFalse(state.hasBlockEntity());
@@ -81,8 +147,9 @@ class CofferedCeilingTest {
     @Test
     void fittingsSeatOnTheDeckOrBridgeTheRimWithoutWoodenConnectors() {
         var air = Blocks.AIR.getDefaultState();
-        for (var block : Oikos.COFFERS) {
-            var ceiling = block.getDefaultState();
+        // Check every finish at full depth and the shared seat at every layer.
+        for (var block : Oikos.COFFERS) for (int n = block == Oikos.COFFERS.get(0) ? 1 : 8; n <= 8; n++) {
+            var ceiling = block.getDefaultState().with(LAYERS, n);
             var empty = ceiling.getOutlineShape(new Room(ceiling, air), ROOF);
             for (var light : Oikos.LIGHTS) {
                 for (var state : light.getStateManager().getStates()) {
@@ -97,7 +164,8 @@ class CofferedCeilingTest {
                     var fitting = state.getOutlineShape(room, LAMP);
                     boolean attached = !state.contains(PART) || state.get(PART) == Part.SINGLE || state.get(PART) == Part.TOP;
                     boolean bridge = !fixture.pendant() && PictureLightBlock.large(state);
-                    double rise = fixture.pendant() || bridge ? 0 : 3/16.;
+                    double seat = bridge ? CofferedCeilingBlock.rim(n) : CofferedCeilingBlock.deck(n);
+                    double rise = fixture.pendant() ? 0 : seat;
                     assertEquals(original.getMin(Y) + rise, fitting.getMin(Y), 1e-8);
                     assertEquals(PictureLightBlock.source(flat, LAMP, state).y + rise,
                             PictureLightBlock.source(room, LAMP, state).y, 1e-8);
@@ -106,7 +174,13 @@ class CofferedCeilingTest {
                         continue;
                     }
                     assertEquals(1, original.getMax(Y));
-                    assertEquals(bridge ? 1 : 1 + 3/16., fitting.getMax(Y));
+                    assertEquals(1 + seat, fitting.getMax(Y));
+                    var point = Vec3d.ofBottomCenter(ROOF).add(0, seat, 0);
+                    var hit = new BlockHitResult(point, Direction.DOWN, LAMP, false);
+                    var use = DoorTargeting.interactionHit(room, hit);
+                    assertEquals(LAMP, use.getBlockPos());
+                    assertTrue(Math.abs(use.getPos().y - LAMP.getY() - .5) < 1);
+                    assertSame(use, DoorTargeting.interactionHit(room, use));
                     var raised = fitting.offset(0, -1, 0);
                     assertFalse(VoxelShapes.matchesAnywhere(empty, raised, AND), state::toString);
                     assertTrue(VoxelShapes.matchesAnywhere(empty, raised.offset(0, 1/1024., 0), AND), state::toString);

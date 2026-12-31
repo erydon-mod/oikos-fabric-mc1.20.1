@@ -1,15 +1,15 @@
-"""Bake one north-facing OIK1 component bank for all six timber windows.
+"""Bake one north-facing OIK1 component bank for all timber windows.
 
 Usage: python -B tools/windows/generate.py <erydon-public checkout>
 No Minecraft classes, generated Java or installed resource packs are required.
 """
+import argparse
 import gzip
+import hashlib
 import json
 import math
 from pathlib import Path
-import shutil
 import struct
-import sys
 
 from shapely.geometry import Point, Polygon, box
 from shapely.geometry.polygon import orient
@@ -19,7 +19,7 @@ from georgian import fixed_member, georgian_head
 from gothic_head import gothic_head, tiles
 
 OUT = Path(__file__).resolve().parents[2] / "src/main/resources/assets/oikos"
-WOOD, PANE, LEAD = 0, 3, 4
+WOOD, PANE, LEAD, BRONZE = 0, 3, 4, 5
 MATERIAL = {"#stone": WOOD, "#pane": PANE, "#lead": LEAD}
 # Outward winding in Minecraft axes. Each bit selects the high end of X,Y,Z.
 FACES = dict(north=(0, 2, 3, 1), south=(4, 5, 7, 6), west=(0, 4, 6, 2),
@@ -172,7 +172,13 @@ def groups(source):
         folder = 'french_georgian' if style == 'georgian' else style
         def load(name):
             path = source/'models/block/window'/folder/f'window_{folder}_{name}.json'
-            return json.loads(path.read_text(encoding='utf8'))
+            model = json.loads(path.read_text(encoding='utf8'))
+            for index, element in enumerate(model["elements"]):
+                for side, face in element["faces"].items():
+                    if face.get("erydon_normal_offset", 0) != 0:
+                        raise ValueError(f"{path} element {index}/{side}: cannot import a normal offset. "
+                                         "Supply a fitted surface.")
+            return model
         prefix = "window/" + style + "/"
         for name in names.split():
             doc = load(name)
@@ -219,6 +225,74 @@ def groups(source):
                 yield prefix+name, list(prepare(sill(profile, end)))
 
 
+def casements(source):
+    """Fit ERYDON's single-column casements to the same timber and glazing grid."""
+    parts = json.loads((source / 'meshes/casement_windows.json').read_bytes())
+    materials = dict(stone=WOOD, pane=PANE, lead=LEAD, bronze=BRONZE)
+    for style in ('modern', 'romanesque', 'byzantine'):
+        prefix = f'window/{style}/'
+
+        def load(name):
+            return [(materials[m], face) for m, faces in parts[style][name].items() for face in faces]
+
+        # Separate caps let two touching windows omit just the buried ends,
+        # without four copies of every tracery mesh or a per-quad world test.
+        heads = ('head', 'head_single') if style == 'byzantine' else ('head',)
+        for name in (*heads, 'bottom', 'flush', 'middle', 'sill', 'nose'):
+            ledge = name in ('sill', 'nose')
+            for inward in ((False, True) if ledge else (False,)):
+                key = prefix + name + ('_in' if inward else '')
+                caps = {0: [], 16: []}
+                skin = []
+                for kind, face in load(name):
+                    if inward:
+                        face = [(x, y, 4-z) for x, y, z in reversed(face)]
+                    edge = face[0][0]
+                    if edge in caps and all(x == edge for x, _, _ in face):
+                        caps[edge].append((kind, face))
+                    else:
+                        skin.append((kind, face))
+                if style == 'byzantine' and name in ('bottom', 'flush', 'middle'):
+                    # ERYDON splits the 4-deep jamb where the adjacent sash
+                    # stops. Only hide its front contact on a joined run.
+                    depth = max(z for _, face in caps[16] for _, _, z in face)
+                    exposed = [part for part in caps[0] if min(p[2] for p in part[1]) >= depth]
+                    if not exposed:
+                        raise ValueError(f'{key}: missing exposed jamb behind the sash')
+                    for part in exposed:
+                        caps[0].remove(part)
+                        skin.append(part)
+                yield key, list(prepare(skin))
+                for edge, end in ((0, 'left'), (16, 'right')):
+                    yield key + '_cap_' + end, list(prepare(caps[edge]))
+                    if ledge:
+                        # Projecting noses continue past the front plane to
+                        # meet on the same mitre as the other arm of the sill.
+                        cut = [(kind, [((z if edge == 0 else 16-z) if x == edge else x, y, z)
+                                       for x, y, z in face]) for kind, face in skin]
+                        yield key + '_' + end, list(prepare(cut))
+                    else:
+                        yield key + '_' + end, list(prepare(skin, end))
+        for name in ('post', 'post_bottom', 'rail_lh', 'rail_rh'):
+            yield prefix + name, list(prepare(load(name)))
+        for name in ('bottom', 'flush', 'middle'):
+            for hinge in ('_lh', '_rh'):
+                key = prefix + name + hinge
+                wing = load(name + hinge)
+                yield key, list(prepare(wing))
+                if style == 'romanesque' and name == 'bottom':
+                    # Only this profile has a flat top beyond the back of
+                    # the frame. Omit the hidden underside of the open leaf.
+                    limit = 4 - min(z for _, face in load('sill') for _, y, z in face if y == 1.5)
+                    fitted = [(kind, clip(face, lambda p: p[2]-limit) if all(y == 1.5 for _, y, _ in face)
+                               else face) for kind, face in wing]
+                    yield key + '_in', list(prepare(fitted))
+        # Match the two-storey, centred inventory silhouettes of the other timbers.
+        yield prefix + 'icon', [(kind, [(4 + x/2, dy + y/2, 7 + z/2) for x, y, z in face])
+                                 for name, dy in [('head', 8), ('bottom', 0), ('sill', 0)]
+                                 for kind, face in prepare(load(name))]
+
+
 def pack(bank):
     data = bytearray(struct.pack(">4sH", b"OIK1", len(bank)))
     for name, mesh in sorted(bank.items()):
@@ -227,10 +301,19 @@ def pack(bank):
             data.append(kind)
             vector = normal(q)
             axis = max(range(3), key=lambda k: abs(vector[k]))
+            projecting = kind == BRONZE and min(p[2] for p in q) < 0
             for x, y, z in reversed(q):
-                u, v = (z if axis == 0 else x), (z if axis == 1 else 16-y)
+                depth = z + 16 if projecting else z
+                u, v = (depth if axis == 0 else x), (depth if axis == 1 else 16-y)
                 data.extend(struct.pack(">hhhHH", *(round(a*1024) for a in (16-x, y, z)),
                                         *(round(max(0,min(16,a))*1024) for a in (u,v))))
+    # The reviewed OIK1 payload covers coordinates, material, winding and UVs
+    # after clipping, mitres, rail selection and icon scaling. This catches
+    # accidental displacement even when an importer uses a different name.
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != "88c8d3002d315c219cc87449f33c31f0820641fb8efc3b6713e8896d7fe105e4":
+        raise ValueError(f"Unreviewed timber window surfaces ({digest}). "
+                         "Check all styles, sill joints, glazing and icons before updating the geometry digest.")
     return gzip.compress(data, compresslevel=9, mtime=0)
 
 
@@ -252,14 +335,26 @@ def icons(bank):
         bank[prefix+"icon"] = icon
 
 
-if __name__ == "__main__":
-    source = Path(sys.argv[1]) / "src/main/resources/assets/erydon"
+def generate(erydon, out, check=False):
+    source = erydon / "src/main/resources/assets/erydon"
     bank = dict(groups(source))
     icons(bank)
-    output = OUT / "windows/meshes.bin.gz"
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(pack(bank))
-    lead = OUT / "textures/block/window/lead.png"
-    lead.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source/"textures/block/lead_black.png", lead)
-    print(f'{len(bank)} shared parts, {output.stat().st_size} bytes')
+    bank.update(casements(source))
+    payload = pack(bank)
+    lead = (source / "textures/block/lead_black.png").read_bytes()
+    for path, data in ((out / "windows/meshes.bin.gz", payload), (out / "textures/block/window/lead.png", lead)):
+        if check:
+            if not path.is_file() or path.read_bytes() != data:
+                raise ValueError(f"Stale timber window resource: {path}")
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+    print(f'{len(bank)} shared parts, {len(payload)} bytes')
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("erydon", type=Path)
+    parser.add_argument("--check", action="store_true", help="compare without writing any files")
+    args = parser.parse_args()
+    generate(args.erydon, OUT, args.check)

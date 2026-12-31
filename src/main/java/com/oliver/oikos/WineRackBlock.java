@@ -8,7 +8,6 @@ import net.minecraft.block.ShapeContext;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.state.StateManager;
@@ -80,7 +79,7 @@ public final class WineRackBlock extends HorizontalFacingBlock {
 
     static boolean interaction(BlockState state, BlockHitResult hit, Hand hand, boolean sneaking,
                                ItemStack main, ItemStack off) {
-        if (hand != Hand.MAIN_HAND || sneaking || main.isOf(Items.DEBUG_STICK) || off.isOf(Items.DEBUG_STICK))
+        if (hand != Hand.MAIN_HAND || sneaking || PrimaryUse.reserved(main) || PrimaryUse.reserved(off))
             return false;
         var front = state.get(FACING);
         if (hit.getSide().getAxis() == front.getAxis()) return true;

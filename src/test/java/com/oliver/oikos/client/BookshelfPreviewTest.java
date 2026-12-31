@@ -444,7 +444,7 @@ class BookshelfPreviewTest {
         return bake(path, facing, sprite, ignored -> sprite);
     }
 
-    private static BakedModel bake(String path, Direction facing, Sprite sprite, Function<String, Sprite> resolve) {
+    static BakedModel bake(String path, Direction facing, Sprite sprite, Function<String, Sprite> resolve) {
         var id = new Identifier("oikos", "block/" + path);
         var model = read(id);
         model.setParents(BookshelfPreviewTest::read);

@@ -3,7 +3,7 @@
   "textures": {
     "wood": "oikos:block/oak/0",
     "particle": "#wood",
-    "cloth": "oikos:block/bedroom/modern_cloth"
+    "cloth": "oikos:block/silk/moss"
   },
   "elements": [
     {

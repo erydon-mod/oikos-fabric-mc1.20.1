@@ -1,4 +1,5 @@
 'use strict';
+require('../frozen-geometry.cjs')('panelling');
 const path = require('node:path');
 const design = require('./design.cjs');
 const writeMeshes = require('../mesh-writer.cjs');

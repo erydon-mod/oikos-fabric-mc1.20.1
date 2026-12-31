@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.world.World;
 import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
+import com.oliver.oikos.BathroomBlock;
 import com.oliver.oikos.CabinetBlock;
 import com.oliver.oikos.DebugStickProperties;
 import com.oliver.oikos.Oikos;
@@ -65,6 +66,9 @@ abstract class DebugStickItemMixin {
                 && state.get(PictureLightBlock.FACING) != next.get(PictureLightBlock.FACING)) {
             return original.call(access, pos, DebugStickProperties.turnDeskLamp(state, player.shouldCancelInteraction()), flags);
         }
+        // Never fall through to a forced write on one half of a stale or unverified fixture.
+        if (state.getBlock() instanceof BathroomBlock && (!(player instanceof ServerPlayerEntity)
+                || !(access instanceof World) || access.getBlockState(pos) != state)) return false;
         if (player instanceof ServerPlayerEntity server && access instanceof World world) {
             Boolean handled = DebugStickProperties.editCluster(server, world, pos, next);
             if (handled != null) return handled;

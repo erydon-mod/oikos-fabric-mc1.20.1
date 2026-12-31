@@ -19,6 +19,7 @@ import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.random.Random;
 import net.minecraft.world.BlockRenderView;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -30,11 +31,33 @@ final class PanellingModel extends ForwardingBakedModel {
     private final Direction front, left;
     private final Bay[][] courses;
     final Mesh body;
+    private final List<BakedQuad> coffer;
+
+    // Only the underside relief belongs to the lining. The slab shell already
+    // supplies its own back and four sawn ends. Never copy a light fitting.
+    static List<BakedQuad> carving(BakedModel board) {
+        if (board == null) return List.of();
+        var cuts = new ArrayList<BakedQuad>();
+        var random = Random.create(0);
+        for (int face = -1; face < SIDES.length; face++) {
+            for (var quad : board.getQuads(null, face < 0 ? null : SIDES[face], random)) {
+                int[] data = quad.getVertexData();
+                int stride = data.length / 4;
+                boolean backing = false;
+                for (int i = 1; i < data.length; i += stride) {
+                    if (Float.intBitsToFloat(data[i]) >= 1) backing = true;
+                }
+                if (!backing) cuts.add(quad);
+            }
+        }
+        return List.copyOf(cuts);
+    }
 
     PanellingModel(BakedModel fallback, PanellingMeshes library, Sprite[] timber, Sprite[] veneer,
-                   String style, Direction front, PanellingBlock.Part part) {
+                   String style, Direction front, PanellingBlock.Part part, List<BakedQuad> coffer) {
         wrapped = fallback;
         this.library = library;
+        this.coffer = coffer;
         this.timber = timber;
         this.veneer = veneer;
         this.front = front;
@@ -132,7 +155,7 @@ final class PanellingModel extends ForwardingBakedModel {
      * A union of slabs has at most one rectangular opening. Emit the six
      * outside surfaces and the visible lining of that opening separately.
      * This avoids coincident end caps where two or three boards overlap.
-     * All shapes stream from the same north-facing carvings.
+     * Walls use vertical courses. Top and bottom boards use the matching coffer.
      */
     private final class Shell implements Consumer<QuadView> {
         private final BlockRenderView world;
@@ -221,7 +244,43 @@ final class PanellingModel extends ForwardingBakedModel {
             return part != PanellingBlock.profile(world, pos.offset(face), neighbour, covered);
         }
 
+        // Turn the ceiling over for the upper surface. Both faces share a
+        // solid core even at 1/8. Reduce recess depth only on the thinner boards.
+        private void coffer(Direction x, Direction y, boolean inside) {
+            var west = x.getOpposite();
+            var bottom = y.getOpposite();
+            float a = inside ? trim(west) : 0, b = inside ? trim(bottom) : 0;
+            float c = inside ? 1 - trim(x) : 1, d = inside ? 1 - trim(y) : 1;
+            float l = a + margin(west, inside, !decorated(west));
+            float r = c - margin(x, inside, !decorated(x));
+            float low = b + margin(bottom, inside, !decorated(bottom));
+            float high = d - margin(y, inside, !decorated(y));
+            rim(a, b, c, d, l, low, r, high);
+            float scale = Math.min(1f, layers * .3125f);
+            boolean contrast = !state.contains(PanellingBlock.INLAY) || PanellingBlock.inlay(state);
+            for (var quad : coffer) {
+                boolean accent = contrast && quad.getSprite() == veneer[0];
+                int[] data = quad.getVertexData();
+                out.cullFace(null).nominalFace(null).material(library.timber).lightmap(0, 0, 0, 0)
+                        .tag(accent ? FurnitureMeshes.INLAY : FurnitureMeshes.WOOD)
+                        .color(-1, -1, -1, -1).colorIndex(-1);
+                for (int i = 0; i < 4; i++) {
+                    int v = i * (data.length / 4);
+                    float u = Float.intBitsToFloat(data[v]);
+                    float cut = Float.intBitsToFloat(data[v + 1]);
+                    float z = Float.intBitsToFloat(data[v + 2]);
+                    vertex(i, l + (r - l) * u, low + (high - low) * (1 - z), edge + scale * cut);
+                }
+                FurnitureMeshes.finishFace(out, true);
+                finish(pos, out, result, accent);
+            }
+        }
+
         private void lining(Direction covered, Direction x, Direction y, boolean inside) {
+            if (face.getAxis().isVertical() && !coffer.isEmpty()) {
+                coffer(x, y, inside);
+                return;
+            }
             var part = join ? PanellingBlock.profile(world, pos, state, covered) : Part.SINGLE;
             var bay = courses[part.ordinal()][Direction.NORTH.getHorizontal()];
             fit = join && face.getAxis().isHorizontal() ? head(world, pos, face, false, bay.fitted()) : Head.NORMAL;

@@ -21,7 +21,13 @@ import static org.lwjgl.opengl.GL30.GL_RGBA32F;
 public final class LightGridTexture {
     private static final Logger LOG = LoggerFactory.getLogger(LightGridTexture.class);
     private static final String SAMPLER = "oikosLightGrid";
-    private static int texture, width, height;
+    private static int texture, width, height, maxRows;
+
+    static int maxRows() {
+        RenderSystem.assertOnRenderThread();
+        if (maxRows == 0) maxRows = glGetInteger(GL_MAX_TEXTURE_SIZE);
+        return maxRows;
+    }
 
     private LightGridTexture() {}
 
@@ -53,7 +59,7 @@ public final class LightGridTexture {
             texture = glGenTextures();
             ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
                 TextureUtil.releaseTextureId(texture);
-                texture = width = height = 0;
+                texture = width = height = maxRows = 0;
             });
         }
         // Temporarily use the active unit without changing it or the renderer's binding cache.

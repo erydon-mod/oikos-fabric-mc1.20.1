@@ -107,9 +107,10 @@ class WineRackBlockTest {
                 boolean glazed = face.getAxis() == front.getAxis();
                 var point = Vec3d.ofCenter(START).offset(front, -.25).offset(face, glazed ? .25 : .5);
                 var hit = new BlockHitResult(point,face,START,false);
-                for (var main : List.of(ItemStack.EMPTY, tool, torch, stick, rack, other)) {
+                for (var main : List.of(ItemStack.EMPTY, tool, torch, stick, rack, other, Items.BUCKET.getDefaultStack())) {
                     for (var off : List.of(ItemStack.EMPTY, tool, torch, stick, rack, other)) {
-                        boolean toggle = main != stick && off != stick && (glazed || main != rack && off != rack);
+                        boolean toggle = main != stick && off != stick && !main.isOf(Items.BUCKET)
+                                && (glazed || main != rack && off != rack);
                         assertEquals(toggle, interaction(state, hit, Hand.MAIN_HAND, false, main, off));
                         assertFalse(interaction(state, hit, Hand.OFF_HAND, false, main, off));
                         assertFalse(interaction(state, hit, Hand.MAIN_HAND, true, main, off));

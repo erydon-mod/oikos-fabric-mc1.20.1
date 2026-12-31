@@ -12,6 +12,8 @@ import com.oliver.oikos.PanelDoorBlock;
 import com.oliver.oikos.RailingBlock;
 import com.oliver.oikos.PictureLightBlock;
 import com.oliver.oikos.ShallowStairsBlock;
+import com.oliver.oikos.SinkProjection;
+import com.oliver.oikos.SofaBlock;
 import com.oliver.oikos.SpotlightMount;
 import com.oliver.oikos.SpiralStairBlock;
 import com.oliver.oikos.SwitchBlock;
@@ -136,15 +138,10 @@ public final class DoorTargeting {
         if ((empty & CENTER) == 0) {
             var support = world.getBlockState(cell);
             if (support.isAir()) empty |= CENTER;
-            else {
-                probe.set(cell, Direction.DOWN);
-                var below = world.getBlockState(probe);
-                if (below.getBlock() instanceof PictureLightBlock light && light.fixture().mount == LightFixture.Mount.CEILING
-                        && (light.fixture().spotlight() || support.getBlock() instanceof CofferedCeilingBlock)) {
-                    testCached(probe, below.getOutlineShape(world, probe));
-                }
-            }
+            else testBelow(cell, support);
         }
+        // An exposed back can be hit through empty air above its seat.
+        if ((empty & CENTER) != 0 && RailingSections.sofaBelow(world, cell)) testBelow(cell, null);
         checkedAbove = sameLevel ? Integer.rotateRight(checkedAbove, shift) & WINDOW : 0;
         checkedBelow = sameLevel ? Integer.rotateRight(checkedBelow, shift) & WINDOW : 0;
         if (RailingSections.near(world, cell)) {
@@ -155,7 +152,8 @@ public final class DoorTargeting {
                 int k = Integer.numberOfTrailingZeros(bits);
                 probe.set(cell.getX() + (k>>2) - 1, cell.getY()-1, cell.getZ() + (k&3) - 1);
                 var lower = world.getBlockState(probe);
-                if (lower.getBlock() instanceof SpiralStairBlock || lower.getBlock() instanceof RailingBlock) {
+                if (lower.getBlock() instanceof SpiralStairBlock || lower.getBlock() instanceof RailingBlock
+                        || SinkProjection.above(lower) || PictureLightBlock.grand(lower)) {
                     test(probe, lower.getOutlineShape(world, probe));
                 }
             }
@@ -164,7 +162,9 @@ public final class DoorTargeting {
                 int k = Integer.numberOfTrailingZeros(bits);
                 probe.set(cell.getX() + (k>>2) - 1, cell.getY()+1, cell.getZ() + (k&3) - 1);
                 var upper = world.getBlockState(probe);
-                if (upper.getBlock() instanceof RailingBlock) test(probe, upper.getOutlineShape(world, probe));
+                if (upper.getBlock() instanceof RailingBlock || PictureLightBlock.grand(upper)) {
+                    test(probe, upper.getOutlineShape(world, probe));
+                }
             }
             checkedAbove = WINDOW;
         }
@@ -184,7 +184,8 @@ public final class DoorTargeting {
             var light = state.getBlock() instanceof PictureLightBlock lamp ? lamp : null;
             boolean plate = state.getBlock() instanceof SwitchBlock || state.getBlock() instanceof MirrorBlock;
             if (state.getBlock() instanceof CorniceBlock || state.getBlock() instanceof ChairBlock
-                    || state.getBlock() instanceof RailingBlock || state.getBlock() instanceof SpiralStairBlock) {
+                    || state.getBlock() instanceof RailingBlock || state.getBlock() instanceof SpiralStairBlock
+                    || SinkProjection.sideways(state)) {
                 // These tests cover the whole remaining ray, even if a
                 // diagonal runs on into the next cell.
                 clear |= 1 << slot;
@@ -234,6 +235,18 @@ public final class DoorTargeting {
                 && MathHelper.floor(p.z) == cell.getZ() ? nearest : null;
     }
 
+    private void testBelow(BlockPos cell, @Nullable BlockState support) {
+        probe.set(cell, Direction.DOWN);
+        var below = world.getBlockState(probe);
+        if (below.getBlock() instanceof SofaBlock) {
+            test(probe, below.getOutlineShape(world, probe));
+        } else if (support != null && below.getBlock() instanceof PictureLightBlock light
+                && light.fixture().mount == LightFixture.Mount.CEILING
+                && (light.fixture().spotlight() || support.getBlock() instanceof CofferedCeilingBlock)) {
+            testCached(probe, below.getOutlineShape(world, probe));
+        }
+    }
+
     private void test(BlockPos owner, VoxelShape shape) {
         var hit = shape.raycast(eye, nearest.getPos(), owner.toImmutable());
         if (hit != null) nearest = hit;
@@ -279,7 +292,7 @@ public final class DoorTargeting {
         var state = world.getBlockState(owner);
         return isOpen(state) || state.getBlock() instanceof RailingBlock || state.getBlock() instanceof PanelDoorBlock || state.getBlock() instanceof CorniceBlock || state.getBlock() instanceof ChairBlock
                 || state.getBlock() instanceof MirrorBlock || state.getBlock() instanceof PictureLightBlock
-                || state.getBlock() instanceof SpiralStairBlock
+                || state.getBlock() instanceof SpiralStairBlock || state.getBlock() instanceof SofaBlock || SinkProjection.sink(state)
                 || state.getBlock() instanceof SwitchBlock || state.getBlock() instanceof WineRackBlock
                 ? state : null;
     }
@@ -292,7 +305,8 @@ public final class DoorTargeting {
         // Even the tips of the rack's rear leaves stay within one block of its centre.
         if (state == null || state.getBlock() instanceof WineRackBlock) return hit;
         var pos = hit.getBlockPos();
-        if (state.getBlock() instanceof RailingBlock || state.getBlock() instanceof SpiralStairBlock) {
+        if (state.getBlock() instanceof RailingBlock || state.getBlock() instanceof SpiralStairBlock
+                || state.getBlock() instanceof SofaBlock || SinkProjection.sink(state)) {
             var p = hit.getPos();
             return new BlockHitResult(new Vec3d(MathHelper.clamp(p.x, pos.getX(), pos.getX()+1.0),
                     MathHelper.clamp(p.y, pos.getY(), pos.getY()+1.0), MathHelper.clamp(p.z, pos.getZ(), pos.getZ()+1.0)),
@@ -302,6 +316,12 @@ public final class DoorTargeting {
             var p = hit.getPos();
             return new BlockHitResult(new Vec3d(MathHelper.clamp(p.x, pos.getX(), pos.getX()+1.0), p.y,
                     MathHelper.clamp(p.z, pos.getZ(), pos.getZ()+1.0)), hit.getSide(), pos, hit.isInsideBlock());
+        }
+        if (state.getBlock() instanceof PictureLightBlock lamp && lamp.fixture().mount == LightFixture.Mount.CEILING
+                && !lamp.fixture().spotlight() && hit.getPos().y > pos.getY() + 1) {
+            // A rose or flush light can now lie almost a block above its owner.
+            hit = new BlockHitResult(hit.getPos().withAxis(Direction.Axis.Y, pos.getY() + 1),
+                    hit.getSide(), pos, hit.isInsideBlock());
         }
         if (state.getBlock() instanceof PictureLightBlock lamp && lamp.fixture() == LightFixture.GOTHIC_PENDANT) {
             var p = hit.getPos();

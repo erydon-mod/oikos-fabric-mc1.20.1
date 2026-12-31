@@ -25,6 +25,22 @@ class DebugStickPropertiesTest {
     }
 
     @Test
+    void bathroomControlsKeepBothHalvesOfEveryPairTogether() {
+        assertEquals(15, Oikos.BATHROOMS.size());
+        for (var block : Oikos.BATHROOMS) {
+            for (var state : block.getStateManager().getStates()) {
+                var expected = switch (block.fixture()) {
+                    case BATH -> block.path().equals("georgian_bath") ? List.of("bronze", "on") : List.of("on");
+                    case SHOWER -> List.of("on");
+                    case SINK -> List.of("facing", "large", "offset", "on", "pedestal");
+                    case TOILET, BIDET -> List.of("facing", "on");
+                };
+                assertEquals(expected, controls(state), block::path);
+            }
+        }
+    }
+
+    @Test
     void lightControlsHideUnneededRotationAndAutomaticSuspensionParts() {
         for (var light : Oikos.LIGHTS) {
             boolean rotate = light.fixture().pendant() || light.wallMounted()
@@ -33,6 +49,7 @@ class DebugStickPropertiesTest {
             for (var state : light.getStateManager().getStates()) {
                 var expected = new java.util.ArrayList<>(rotate ? List.of("facing", "lit") : List.of("lit"));
                 if (light.fixture() == LightFixture.MODERN_TABLE || light.fixture() == LightFixture.GOTHIC_TABLE) expected.add("shade");
+                if (light.fixture() == LightFixture.MODERN_TABLE || light.fixture() == LightFixture.GEORGIAN_TABLE) expected.add("silk");
                 if (light.fixture().picture()) expected.add(0, "extended");
                 if (light.wallMounted()) expected.add("offset");
                 if (!light.fixture().spotlight()) expected.add("size");

@@ -39,14 +39,17 @@ final class WindowModel extends ForwardingBakedModel {
     private static final int STRAIGHT = 0, LEFT = 1, RIGHT = 2, BASE = 3;
 
     static final class Library extends FurnitureMeshes {
-        private final Sprite silver;
+        private final Sprite silver, bronze;
         private final RenderMaterial solid;
         private final Map<WindowBlock, WindowModel> models = new HashMap<>();
         private final Map<String, Mesh[][]> components = new HashMap<>();
+        private final Map<String, Casement> casements = new HashMap<>();
 
-        Library(Renderer renderer, Sprite glass, Sprite lead, Sprite silver) {
-            super(renderer, "/assets/oikos/windows/meshes.bin.gz", glass, lead);
+        Library(Renderer renderer, Sprite glass, Sprite lead, Sprite silver, Sprite bronze) {
+            super(renderer, "/assets/oikos/windows/meshes.bin.gz", glass, lead,
+                    new Finish(bronze, renderer.materialFinder().blendMode(BlendMode.SOLID).find()));
             this.silver = silver;
+            this.bronze = bronze;
             solid = renderer.materialFinder().blendMode(BlendMode.SOLID).find();
             MirrorShader.glass(glass);
             MirrorShader.silver(silver);
@@ -72,11 +75,48 @@ final class WindowModel extends ForwardingBakedModel {
                 return table;
             });
         }
+
+        private Panel panel(String path) {
+            return new Panel(parts(path, true, false), group(path + "_cap_left"), group(path + "_cap_right"));
+        }
+
+        private Mesh[][] wings(String name, String suffix) {
+            return new Mesh[][]{group(name + "_lh" + suffix), group(name + "_rh" + suffix)};
+        }
+    }
+
+    private record Panel(Mesh[][] skin, Mesh[] left, Mesh[] right) {}
+
+    /** These three styles have a fixed head, a whole moving leaf and a separate ledge. */
+    private static final class Casement {
+        final Panel head, singleHead, middle, bottom, flush, sill, sillIn, nose, noseIn;
+        final Mesh[][] topRail, post, moving, foot, footIn, bare;
+
+        Casement(Library library, String path) {
+            head = library.panel(path + "head");
+            // One-high Byzantine windows need a full sill seat. Taller runs
+            // carry the slender glazing bars up to the fan instead.
+            singleHead = path.equals("window/byzantine/") ? library.panel(path + "head_single") : head;
+            middle = library.panel(path + "middle");
+            bottom = library.panel(path + "bottom");
+            flush = library.panel(path + "flush");
+            sill = library.panel(path + "sill");
+            sillIn = library.panel(path + "sill_in");
+            nose = library.panel(path + "nose");
+            noseIn = library.panel(path + "nose_in");
+            post = new Mesh[][]{library.group(path + "post"), library.group(path + "post_bottom")};
+            topRail = library.wings(path + "rail", "");
+            moving = library.wings(path + "middle", "");
+            bare = library.wings(path + "flush", "");
+            foot = library.wings(path + "bottom", "");
+            footIn = path.equals("window/romanesque/") ? library.wings(path + "bottom", "_in") : foot;
+        }
     }
 
     private final Library library;
     private final WindowBlock window;
     private final Sprite[] timber;
+    private final Casement casement;
     private final Mesh[][] head, lower, middle, rail, sill, inward, post, topPost;
     private final Mesh[][][] single, multi, upper, edge, topRail;
     private final Mesh[][] bareFoot, singleFoot, inwardFoot, outwardFoot;
@@ -89,6 +129,17 @@ final class WindowModel extends ForwardingBakedModel {
         this.window = window;
         this.timber = timber;
         String path = "window/" + window.style + "/";
+        icon = item ? library.group(path + "icon")[Direction.NORTH.getHorizontal()] : null;
+        casement = !item && window instanceof WindowGothicBlock && !window.style.equals("gothic")
+                ? library.casements.computeIfAbsent(path, key -> new Casement(library, key)) : null;
+        if (item || casement != null) {
+            head = lower = middle = rail = sill = inward = post = topPost = null;
+            single = multi = upper = edge = topRail = null;
+            bareFoot = singleFoot = inwardFoot = outwardFoot = null;
+            itemQuads = item ? List.copyOf(bake(null, null)) : null;
+            return;
+        }
+        itemQuads = null;
         boolean gothic = window instanceof WindowGothicBlock;
         head = library.parts(path + (gothic ? "head" : "closed_upper_single"), true, true);
         lower = library.parts(path + (gothic ? "lower" : "closed_lower_single"), true, true);
@@ -107,8 +158,6 @@ final class WindowModel extends ForwardingBakedModel {
         middle = gothic ? null : library.parts(path + "open_upper_single_mid", true, false);
         upper = gothic ? null : pair(path + "open_upper_single", true);
         edge = gothic ? null : pair(path + "open_upper_single_edge", true);
-        icon = item ? library.group(path + "icon")[Direction.NORTH.getHorizontal()] : null;
-        itemQuads = item ? List.copyOf(bake(null, null)) : null;
     }
 
     private Mesh[][][] pair(String path, boolean base) {
@@ -178,10 +227,10 @@ final class WindowModel extends ForwardingBakedModel {
             end = second == null ? STRAIGHT : second == facing.rotateYClockwise() ? RIGHT : LEFT;
             if (window instanceof WindowGothicBlock) {
                 var row = WindowGothicBlock.layout(state, world, pos);
-                gothic(row, state.get(OPEN));
+                fixedHead(row, state.get(OPEN));
                 if (second != null) {
                     turn(second);
-                    gothic(row, state.get(OPEN));
+                    fixedHead(row, state.get(OPEN));
                 }
             } else {
                 var row = WindowFrenchGeorgianBlock.renderLayout(state, world, pos);
@@ -216,8 +265,12 @@ final class WindowModel extends ForwardingBakedModel {
             }, wing);
         }
 
-        private void gothic(WindowGothicBlock.Layout row, boolean open) {
+        private void fixedHead(WindowGothicBlock.Layout row, boolean open) {
             outside = facing;
+            if (casement != null) {
+                casement(row, open);
+                return;
+            }
             if (row.top()) {
                 emit(head, end + (row.bottom() && ledge != SillSide.NONE ? BASE : 0));
                 if (row.topRail() != Wing.NONE) emit(topRail[row.topRail() == Wing.LH ? 0 : 1], STRAIGHT);
@@ -230,6 +283,49 @@ final class WindowModel extends ForwardingBakedModel {
                 if (row.bottom()) foot(wing, row.single());
             } else if (end == LEFT) emit(post, row.bottom() && ledge != SillSide.NONE ? BASE : 0);
             if (row.bottom()) bottom(!open && !row.top());
+        }
+
+        private void casement(WindowGothicBlock.Layout row, boolean open) {
+            boolean fitted = row.bottom() && ledge != SillSide.NONE;
+            boolean inside = ledge == SillSide.INWARD;
+            int ends = 0;
+            if (row.top() || !open || fitted) {
+                var side = facing.rotateYClockwise();
+                if (end != LEFT && !joined(side.getOpposite(), row.top())) ends |= LEFT;
+                if (end != RIGHT && !joined(side, row.top())) ends |= RIGHT;
+            }
+            if (row.top()) {
+                panel(fitted ? casement.singleHead : casement.head, ends);
+                if (row.topRail() != Wing.NONE) emit(casement.topRail, row.topRail() == Wing.LH ? 0 : 1);
+            } else if (!open) {
+                panel(!row.bottom() ? casement.middle : fitted ? casement.bottom : casement.flush, ends);
+            } else if (row.wing() != Wing.NONE) {
+                int wing = row.wing() == Wing.LH ? 0 : 1;
+                outside = wing == 0 ? facing.rotateYCounterclockwise() : facing.rotateYClockwise();
+                emit(!row.bottom() ? casement.moving : !fitted ? casement.bare
+                        : inside ? casement.footIn : casement.foot, wing);
+            } else if (end == LEFT) emit(casement.post, fitted ? 1 : 0);
+            if (fitted) {
+                Panel ledge = row.top() ? inside ? casement.noseIn : casement.nose
+                        : inside ? casement.sillIn : casement.sill;
+                panel(ledge, ends);
+            }
+        }
+
+        private boolean joined(Direction side, boolean top) {
+            if (world == null || pos == null) return false;
+            var other = pos.offset(side);
+            return aligned(world.getBlockState(other)) && top != aligned(world.getBlockState(other.up()));
+        }
+
+        private boolean aligned(BlockState state) {
+            return state.isOf(window) && (state.get(FACING) == facing || secondaryFacing(state) == facing);
+        }
+
+        private void panel(Panel panel, int ends) {
+            emit(panel.skin, end);
+            if ((ends & LEFT) != 0) panel.left[facing.getHorizontal()].forEach(this);
+            if ((ends & RIGHT) != 0) panel.right[facing.getHorizontal()].forEach(this);
         }
 
         private void georgian(BlockState state, Piece piece, boolean bottom) {
@@ -280,7 +376,7 @@ final class WindowModel extends ForwardingBakedModel {
                     else transparent.add(q.toBakedQuad(library.palette));
                     return;
                 }
-            } else sprite = library.brass;  // OIK1's second fixed material carries black lead.
+            } else sprite = kind == FurnitureMeshes.BRASS ? library.brass : library.bronze;
             if (opaque == null) out.emit();
             else opaque.add(out, sprite);
         }

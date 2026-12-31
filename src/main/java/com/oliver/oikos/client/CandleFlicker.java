@@ -22,15 +22,19 @@ final class CandleFlicker {
 
     // The radial branch has no aperture or diffuser, so its four existing
     // optics channels can carry the share of wicks using each animation.
-    static void weights(Vector4f optics, LightFixture fixture, boolean large, BlockPos pos) {
+    static void weights(Vector4f optics, LightFixture fixture, boolean large, boolean grand, BlockPos pos) {
         if (fixture == LightFixture.GOTHIC_PENDANT) {
             optics.set(.25f); // Both wheels use all four phases equally.
             return;
         }
-        int count = large ? 3 : fixture == LightFixture.GOTHIC_DESK ? 1 : 2;
+        int count = grand ? 7 : large ? 3 : fixture == LightFixture.GOTHIC_DESK ? 1 : 2;
         int start = phase(pos);
         optics.zero();
-        for (int i = 0; i < count; i++) optics.setComponent((start + i) & 3, 1f / count);
+        // Each successive taper uses the next atlas animation, wrapping after four.
+        for (int i = 0; i < count; i++) {
+            int channel = (start + i) & 3;
+            optics.setComponent(channel, optics.get(channel) + 1f / count);
+        }
     }
 
     // Read the bundled frame lengths once, only when Iris needs them.

@@ -7,6 +7,7 @@ import com.oliver.oikos.FourPosterBedBlock;
 import com.oliver.oikos.MirrorBlock;
 import com.oliver.oikos.Oikos;
 import com.oliver.oikos.PanellingBlock;
+import com.oliver.oikos.SilkColour;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
@@ -77,9 +78,19 @@ class BedroomModelTest {
             var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
             for (var piece : Oikos.BEDROOM) if (piece instanceof FourPosterBedBlock bed) {
                 var fallback = bake(piece.path(), Direction.NORTH, atlas[0]);
-                for (var option : FourPosterBedBlock.Bedding.values()) {
+                for (var option : SilkColour.values()) {
                     var state = bed.getDefaultState().with(FourPosterBedBlock.BEDDING, option);
-                    var model = models.wrap(fallback, BlockModels.getModelId(state), null, id -> atlas[0]);
+                    var model = models.wrap(fallback, BlockModels.getModelId(state), null, id -> {
+                        String path = id.getTextureId().getPath();
+                        for (var dye : SilkColour.values()) {
+                            if (path.equals("block/" + dye.path(false))) return atlas[1 + 2 * dye.ordinal()];
+                            if (path.equals("block/" + dye.path(true))) return atlas[2 + 2 * dye.ordinal()];
+                        }
+                        return atlas[0];
+                    });
+                    var quads = model.getQuads(state, null, null);
+                    assertTrue(quads.stream().anyMatch(q -> q.getSprite() == atlas[1 + 2 * option.ordinal()]));
+                    assertTrue(quads.stream().anyMatch(q -> q.getSprite() == atlas[2 + 2 * option.ordinal()]));
                     int[] tags = {0};
                     render(Map.of(POS, state), POS, model).forEach(q -> {
                         if (q.tag() >= 11) tags[0] |= 1 << (q.tag() - 11);

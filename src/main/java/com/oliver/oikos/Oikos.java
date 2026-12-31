@@ -38,6 +38,7 @@ public final class Oikos implements ModInitializer {
     public static List<TableBlock> TABLES = List.of();
     public static List<BedroomFurniture> BEDROOM = List.of();
     public static List<ChairBlock> CHAIRS = List.of();
+    public static List<SofaBlock> SOFAS = List.of();
     public static Map<String, Block> POLISHED = Map.of();
     public static List<PictureLightBlock> LIGHTS = List.of();
     public static PictureLightBlock GEORGIAN_PICTURE_LIGHT;
@@ -51,6 +52,7 @@ public final class Oikos implements ModInitializer {
     public static Map<String, InlaidFloor> INLAID = Map.of();
     public static List<SwitchBlock> SWITCHES = List.of();
     public static BlockEntityType<SwitchBlockEntity> SWITCH_ENTITY;
+    public static List<BathroomBlock> BATHROOMS = List.of();
 
     @Override
     public void onInitialize() {
@@ -110,6 +112,15 @@ public final class Oikos implements ModInitializer {
             }
         }
         CHAIRS = List.copyOf(chairs);
+        var sofas = new ArrayList<SofaBlock>();
+        for (String style : List.of("modern", "georgian", "gothic")) {
+            for (String wood : WOODS) {
+                var sofa = new SofaBlock(woodSettings(), wood, style);
+                sofas.add(sofa);
+                furniture.add(registerItem(sofa.path(), sofa));
+            }
+        }
+        SOFAS = List.copyOf(sofas);
         var tables = new ArrayList<TableBlock>();
         for (String style : List.of("modern", "georgian", "gothic")) {
             for (String wood : WOODS) {
@@ -213,7 +224,7 @@ public final class Oikos implements ModInitializer {
         for (String wood : WOODS) {
             joinery.put(wood + "_blinds", new BlindBlock(woodSettings(), wood));
             for (String style : List.of("modern", "georgian", "gothic")) {
-                for (String form : List.of("arch", "alcove", "surround")) {
+                for (String form : List.of("arch", "arch_layer", "alcove", "surround")) {
                     joinery.put(wood + "_" + style + "_" + form, JoineryBlock.create(woodSettings(), wood, style, form));
                 }
             }
@@ -224,7 +235,9 @@ public final class Oikos implements ModInitializer {
         var spirals = new LinkedHashMap<String, SpiralStairBlock>();
         for (String wood : WOODS) {
             windows.put(wood + "_window_french_georgian", new WindowFrenchGeorgianBlock(woodSettings(), wood));
-            windows.put(wood + "_window_gothic", new WindowGothicBlock(woodSettings(), wood));
+            for (String style : WindowGothicBlock.STYLES) {
+                windows.put(wood + "_window_" + style, new WindowGothicBlock(woodSettings(), wood, style));
+            }
             var spiral = new SpiralStairBlock(woodSettings(), wood);
             spirals.put(spiral.path(), spiral);
         }
@@ -246,6 +259,15 @@ public final class Oikos implements ModInitializer {
             building.add(registerItem(wall.path(), wall));
         }
         RAILINGS = List.copyOf(railings);
+        var bathrooms = new ArrayList<BathroomBlock>();
+        for (String style : List.of("modern", "georgian", "gothic")) {
+            for (var fixture : BathroomBlock.Fixture.values()) {
+                bathrooms.add(BathroomBlock.create(style, fixture));
+            }
+        }
+        BATHROOMS = List.copyOf(bathrooms);
+        for (var block : bathrooms) furniture.add(registerItem(block.path(), block));
+        SinkMigration.register();
         furniture.addAll(building);
         ItemGroupEvents.modifyEntriesEvent(ItemGroups.BUILDING_BLOCKS)
                 .register(entries -> building.forEach(entries::add));
@@ -275,6 +297,7 @@ public final class Oikos implements ModInitializer {
         Block block = Registry.register(Registries.BLOCK, id, furniture);
         var settings = new Item.Settings();
         var item = block instanceof FourPosterBedBlock ? new BedroomItem(block, settings)
+                : block instanceof BathroomBlock fixture ? fixture.item(settings)
                 : block instanceof PanelDoorBlock ? new PanelDoorItem(block, settings) : new BlockItem(block, settings);
         return Registry.register(Registries.ITEM, id, item);
     }

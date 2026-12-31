@@ -1,8 +1,10 @@
 package com.oliver.oikos.client;
 
 import com.oliver.oikos.LightFixture;
+import com.oliver.oikos.CofferedCeilingBlock;
 import com.oliver.oikos.PanellingBlock;
 import com.oliver.oikos.PictureLightBlock;
+import com.oliver.oikos.SilkColour;
 import com.oliver.oikos.SpotlightMount;
 import com.oliver.oikos.SwitchBlock;
 import com.oliver.oikos.SwitchLayout;
@@ -41,11 +43,12 @@ final class LightFixtureModel extends ForwardingBakedModel {
                 "silk_ivory", "silk_ivory_lit", "silk_duck_egg", "silk_duck_egg_lit", "silk_warm_grey", "silk_warm_grey_lit",
                 "flame1", "heart1", "flame2", "heart2", "flame3", "heart3", "silver", "black_gloss", "white_gloss"};
         private final FurnitureMeshes.Finish[] finishes = new FurnitureMeshes.Finish[NAMES.length];
+        private final Sprite[] silk = new Sprite[2 * SilkColour.values().length];
         private final FurnitureMeshes shapes;
         private final Map<Mesh, List<BakedQuad>> vanilla = new ConcurrentHashMap<>();
         private final Map<Mesh, Mesh> diagonals = new ConcurrentHashMap<>();
 
-        Library(Renderer renderer, Function<String, Sprite> textures) {
+        Library(Renderer renderer, Function<String, Sprite> textures, Function<String, Sprite> textiles) {
             PictureLighting.atlasReloaded();
             var solid = renderer.materialFinder().blendMode(BlendMode.SOLID).find();
             var glow = renderer.materialFinder().blendMode(BlendMode.SOLID).emissive(true)
@@ -64,11 +67,39 @@ final class LightFixtureModel extends ForwardingBakedModel {
                 }
                 finishes[i] = new FurnitureMeshes.Finish(sprite, surface);
             }
+            for (SilkColour colour : SilkColour.values()) {
+                silk[2 * colour.ordinal()] = textiles.apply(colour.path(false));
+                silk[2 * colour.ordinal() + 1] = textiles.apply(colour.path(true));
+            }
             shapes = new FurnitureMeshes(renderer, "/assets/oikos/fixtures/meshes.bin.gz", null, null, finishes);
         }
 
         private Sprite sprite(int tag) {
             return finishes[tag - FurnitureMeshes.BRASS - 1].sprite();
+        }
+
+        // One cut per size/profile and switch state. Keep the Modern inner lining porcelain.
+        private Sprite[] shade(LightFixture fixture, String variant) {
+            if (!fixture.tableLamp()) return null;
+            var property = PictureLightBlock.silkProperty(fixture);
+            var colour = SilkColour.IVORY;
+            for (String part : variant.split(",")) {
+                if (part.startsWith(property.getName() + "=")) {
+                    colour = property.parse(part.substring(property.getName().length() + 1)).orElse(colour);
+                    break;
+                }
+            }
+            var result = new Sprite[finishes.length];
+            for (int i = 0; i < NAMES.length; i++) {
+                result[i] = switch (NAMES[i]) {
+                    case "porcelain", "porcelain_lit" -> fixture == LightFixture.GEORGIAN_TABLE
+                            ? silk[2 * colour.ordinal()] : null;
+                    case "silk_ivory", "silk_ivory_lit", "oyster", "oyster_lit" -> silk[2 * colour.ordinal()];
+                    case "binding", "binding_lit" -> silk[2 * colour.ordinal() + 1];
+                    default -> null;
+                };
+            }
+            return result;
         }
 
         // Construct each diagonal part once per atlas reload. Share the
@@ -105,9 +136,12 @@ final class LightFixtureModel extends ForwardingBakedModel {
     private final Library library;
     private final Direction front;
     private final Mesh[][] shapes, raised;
+    private final Mesh[] stays;
+    private final boolean flush;
     private final Mesh spigot, spotBack;
     private final Mesh idle, feet;
     private final boolean desk;
+    private final Sprite[] shadeSprites;
     private final Mesh icon;
     private final AtomicReferenceArray<List<BakedQuad>> baked;
 
@@ -133,7 +167,10 @@ final class LightFixtureModel extends ForwardingBakedModel {
         wrapped = fallback;
         this.library = library;
         desk = false;
+        shadeSprites = null;
         raised = null;
+        stays = null;
+        flush = false;
         boolean item = variant.equals("inventory");
         this.front = front;
         Function<String, Mesh> part = key -> library.shapes.group(id + key)[front.getHorizontal()];
@@ -152,6 +189,8 @@ final class LightFixtureModel extends ForwardingBakedModel {
         this.library = library;
         this.front = front;
         idle = feet = null;
+        shadeSprites = library.shade(fixture, variant);
+        flush = !item && fixture.mount == LightFixture.Mount.CEILING && !fixture.spotlight() && !fixture.pendant();
         spotBack = !item && fixture.spotlight()
                 ? library.shapes.group("spotlight/back")[Direction.NORTH.getHorizontal()] : null;
         boolean diagonal = fixture.deskLamp() && variant.contains("diagonal=true");
@@ -171,11 +210,10 @@ final class LightFixtureModel extends ForwardingBakedModel {
             regular = new Mesh[]{part.apply("/rod")};
         } else {
             boolean large = variant.contains("size=large");
-            String profile = (large ? "/large" : "") + (variant.contains("shade=round") ? "/round" : "");
-            String cloth = variant.contains("shade=duck_egg") ? "/duck_egg"
-                    : variant.contains("shade=warm_grey") ? "/warm_grey" : "";
+            String profile = (variant.contains("size=grand") ? "/grand" : large ? "/large" : "")
+                    + (variant.contains("shade=round") ? "/round" : "");
             String lit = variant.contains("lit=true") ? "/on" : "/off";
-            Mesh body = part.apply(profile), shade = part.apply(profile + cloth + lit);
+            Mesh body = part.apply(profile), shade = part.apply(profile + lit);
             if (fixture.flames != null && lit.equals("/on")) {
                 flames = new Mesh[]{shade, part.apply(profile + "/on1"), part.apply(profile + "/on2"),
                         part.apply(profile + "/on3")};
@@ -193,6 +231,12 @@ final class LightFixtureModel extends ForwardingBakedModel {
         }
         shapes = poses(regular, flames);
         raised = poses(recessed, flames);
+        if (raised != null && fixture.pendant()) {
+            String path = variant.contains("part=top") ? "/raised_top_"
+                    : (variant.contains("size=large") ? "/large" : "") + "/raised_stays_";
+            stays = new Mesh[8];
+            for (int n = 1; n < 8; n++) stays[n] = part.apply(path + (int)(64 * CofferedCeilingBlock.deck(n)));
+        } else stays = null;
         baked = new AtomicReferenceArray<>(shapes.length * (raised == null ? 1 : 2));
         desk = !item && fixture.mount == LightFixture.Mount.DESK;
         spigot = !item && fixture.mount == LightFixture.Mount.WALL ? part.apply("/spigot") : null;
@@ -206,7 +250,8 @@ final class LightFixtureModel extends ForwardingBakedModel {
 
     @Override
     public void emitItemQuads(ItemStack stack, Supplier<Random> random, RenderContext context) {
-        for (Mesh shape : shapes[0]) shape.outputTo(context.getEmitter());
+        if (shadeSprites != null) draw(icon, 0, 0, 0, context.getEmitter(), null);
+        else for (Mesh shape : shapes[0]) shape.outputTo(context.getEmitter());
     }
 
     @Override
@@ -224,15 +269,23 @@ final class LightFixtureModel extends ForwardingBakedModel {
         if (bank(state)) drawBank(world, state, pos, layers, out, null);
         else if (layers != 0) onLayers(world, state, pos, layers, out, null);
         else {
-            var parts = raised != null && PictureLightBlock.recessed(world, pos) ? raised : shapes;
-            for (Mesh shape : parts[phase(pos)]) shape.outputTo(out);
+            int coffer = flush || stays != null ? PictureLightBlock.cofferLayers(world, pos) : 0;
+            if (coffer > 0 && coffer < 8) {
+                drawCoffer(coffer, pos, out, null);
+                return;
+            }
+            var parts = raised != null && coffer == 8 ? raised : shapes;
+            for (Mesh shape : parts[phase(pos)]) {
+                if (shadeSprites != null && shape != shapes[0][0]) draw(shape, 0, 0, 0, out, null);
+                else shape.outputTo(out);
+            }
         }
     }
 
     @Override
     public List<BakedQuad> getQuads(BlockState state, Direction side, Random random) {
         if (side != null) return List.of();
-        if (icon != null) return library.bake(icon);
+        if (icon != null && shadeSprites == null) return library.bake(icon);
         var terrain = SodiumTerrain.current();
         if (spotBack != null && terrain != null) {
             double rise = SpotlightMount.rise(terrain.world, terrain.pos);
@@ -251,17 +304,45 @@ final class LightFixtureModel extends ForwardingBakedModel {
             else onLayers(terrain.world, state, terrain.pos, layers, out, result);
             return result;
         }
-        boolean lift = raised != null && terrain != null && PictureLightBlock.recessed(terrain.world, terrain.pos);
+        int coffer = terrain != null && (flush || stays != null) ? PictureLightBlock.cofferLayers(terrain.world, terrain.pos) : 0;
+        if (coffer > 0 && coffer < 8) {
+            var result = new SodiumTerrain.Quads(terrain, 2200);
+            drawCoffer(coffer, terrain.pos, result.editor(library.shapes.renderer), result);
+            return result;
+        }
+        boolean lift = raised != null && coffer == 8;
         int phase = phase(terrain == null ? null : terrain.pos);
         int index = phase + (lift ? shapes.length : 0);
         var cached = baked.get(index);
         if (cached == null) {
-            var quads = new ArrayList<BakedQuad>();
-            for (Mesh shape : (lift ? raised : shapes)[phase]) quads.addAll(library.bake(shape));
+            var quads = new SodiumTerrain.Quads(null, 512);
+            for (Mesh shape : (lift ? raised : shapes)[phase]) {
+                if (shadeSprites != null && (icon != null || shape != shapes[0][0])) {
+                    draw(shape, 0, 0, 0, quads.editor(library.shapes.renderer), quads);
+                } else quads.addAll(library.bake(shape));
+            }
             cached = List.copyOf(quads);
             baked.set(index, cached);
         }
         return cached;
+    }
+
+    private void drawCoffer(int layers, BlockPos pos, QuadEmitter out, SodiumTerrain.Quads result) {
+        if (flush) {
+            float rise = (float) PictureLightBlock.flushRise(layers, raised == null);
+            for (var part : shapes[0]) draw(part, 0, 0, 0, 0, rise, out, result);
+            return;
+        }
+        // Only the rose moves. Longer stays meet the same hub or bowl,
+        // including the uppermost section of a multi-block suspension.
+        var parts = raised[phase(pos)];
+        float rise = (float) (CofferedCeilingBlock.deck(layers) - CofferedCeilingBlock.RECESS);
+        draw(parts[0], 0, 0, 0, 0, rise, out, result);
+        for (int i = 1; i < parts.length; i++) {
+            var part = i == 1 ? stays[layers] : parts[i];
+            if (result == null) part.outputTo(out);
+            else result.addAll(library.bake(part));
+        }
     }
 
     private void drawSpotlight(double lift, QuadEmitter out, SodiumTerrain.Quads result) {
@@ -346,8 +427,11 @@ final class LightFixtureModel extends ForwardingBakedModel {
                 if (depth > 0 && .5f + (q.x(i)-.5f)*dx + (q.z(i)-.5f)*dz < 0) shift += depth - 1f/64;
                 out.pos(i, q.x(i) - dx*shift + dz*right, q.y(i) - drop + up, q.z(i) - dz*shift - dx*right);
             }
+            Sprite original = library.sprite(q.tag());
+            Sprite silk = shadeSprites == null ? null : shadeSprites[q.tag() - FurnitureMeshes.BRASS - 1];
+            if (silk != null) SilkSprites.remap(q, out, original, silk);
             if (result == null) out.emit();
-            else result.add(out, library.sprite(q.tag()));
+            else result.add(out, silk == null ? original : silk);
         });
     }
 }

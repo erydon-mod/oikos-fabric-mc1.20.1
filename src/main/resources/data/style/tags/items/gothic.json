@@ -22,9 +22,15 @@
     "oikos:walnut_gothic_table",
     "oikos:oak_gothic_table",
     "oikos:ebony_gothic_table",
+    "oikos:walnut_gothic_sofa",
+    "oikos:oak_gothic_sofa",
+    "oikos:ebony_gothic_sofa",
     "oikos:walnut_gothic_arch",
     "oikos:oak_gothic_arch",
     "oikos:ebony_gothic_arch",
+    "oikos:walnut_gothic_arch_layer",
+    "oikos:oak_gothic_arch_layer",
+    "oikos:ebony_gothic_arch_layer",
     "oikos:walnut_gothic_alcove",
     "oikos:oak_gothic_alcove",
     "oikos:ebony_gothic_alcove",
@@ -88,6 +94,11 @@
     "oikos:ebony_floorboards_gothic_layer",
     "oikos:ebony_floorboards_gothic_stairs",
     "oikos:bronze_gothic_railing",
-    "oikos:iron_gothic_railing"
+    "oikos:iron_gothic_railing",
+    "oikos:gothic_shower_cubicle",
+    "oikos:gothic_bath",
+    "oikos:gothic_sink",
+    "oikos:gothic_toilet",
+    "oikos:gothic_bidet"
   ]
 }

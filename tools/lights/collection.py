@@ -113,7 +113,10 @@ def silhouette(style, kind, lit, part):
 
     def draw(x, y, d, width, height, depth, material=metal):
         suffix = "_lit" if lit and (material == "selenephos" or material + "_lit" in MATERIALS) else ""
-        textures[material] = "oikos:block/lights/"+material+suffix
+        if kind == "table_lamp" and material in ("oyster", "binding", "silk_ivory", "porcelain"):
+            textures[material] = "oikos:block/silk/ivory" + ("_border" if material == "binding" else "")
+        else:
+            textures[material] = "oikos:block/lights/"+material+suffix
         uv = [10, 10, 14, 14] if material == "flame" else [0, 0, 16, 16]
         faces = {side: {"texture": "#"+material, "uv": uv}
                  for side in ("north", "south", "west", "east", "up", "down")}

@@ -6,6 +6,7 @@ const {sweep} = require('../moulding.cjs');
 const {bed, quatrefoil} = require('../gothic.cjs');
 
 module.exports = function spandrel(name, faces) {
+  require('../frozen-geometry.cjs')('joinery');
   if (!['corner_small', 'corner_medium', 'corner_large_upper'].includes(name)) return;
   const small = name === 'corner_small', large = name === 'corner_large_upper';
 

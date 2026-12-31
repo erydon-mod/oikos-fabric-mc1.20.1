@@ -1,5 +1,8 @@
 package com.oliver.oikos.client;
 
+import com.oliver.oikos.options.FamilyUi;
+import com.oliver.oikos.options.OptionsClient;
+
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.oliver.oikos.BlindBlock;
 import com.oliver.oikos.Oikos;
@@ -39,20 +42,28 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 import static com.oliver.oikos.client.LightingControl.radius;
+import static com.oliver.oikos.options.FamilyUi.BRONZE;
+import static com.oliver.oikos.options.FamilyUi.FOCUS;
+import static com.oliver.oikos.options.FamilyUi.INK;
+import static com.oliver.oikos.options.FamilyUi.IVORY;
+import static com.oliver.oikos.options.FamilyUi.MUTED;
 
 /** Only a full inventory prompts for a slot. The server owns both stacks and the light links. */
 public final class SwitchScreen extends Screen {
-    private static final int GOLD = 0xffefc685,
-            INK = 0xfff3ebda,
-            DIM = 0xffbbb7a9,
-            EDGE = 0xff665a45,
-            MUTED = 0xff49463b,
-            BASE = 0xff1e211f,
-            WELL = 0xff131715,
-            ACTIVE = 0xff463929,
+    // Use dark lettering on Glacium. Light lettering is reserved for stone controls and the map.
+    private static final int SEPIA = 0xff694719,
+            EDGE = 0xff8e7144,
+            RULE = 0x6353300d,
+            DISABLED = 0xff6e6a63,
+            FADED = 0xffb8b0a2,
+            HIGHLIGHT = 0x36a17435,
+            WELL = 0xff171715,
+            TEAL = 0xff225b57,
             MINT = 0xff96dad1;
+
     private static final String[] STYLES = {"georgian", "gothic", "modern"};
     private static final Identifier[] ICONS =
             java.util.Arrays.stream(STYLES)
@@ -108,11 +119,17 @@ public final class SwitchScreen extends Screen {
     private DrawContext dc;
 
     private static Text tr(String key, Object... args) {
-        return Text.translatable("oikos.switch." + key, args);
+        return FamilyUi.text(Text.translatable("oikos.switch." + key, args));
     }
 
     private static String label(String key, Object... args) {
-        return tr(key, args).getString();
+        return Text.translatable("oikos.switch." + key, args).getString();
+    }
+
+    /** Plain J first offers the targeted block its own editor, including individual lights.
+     * Shift bypasses the target entirely. Unhandled targets retain the switch shortcut. */
+    static boolean tryBlockOptions(boolean creative, boolean shift, BooleanSupplier openTarget) {
+        return creative && !shift && openTarget.getAsBoolean();
     }
 
     public static void register() {
@@ -124,12 +141,14 @@ public final class SwitchScreen extends Screen {
                                 InputUtil.Type.KEYSYM,
                                 GLFW.GLFW_KEY_J,
                                 "key.categories.oikos"));
+        OptionsClient.bind(key);
         ClientTickEvents.END_CLIENT_TICK.register(
                 mc -> {
                     while (key.wasPressed()) {
-                        if (mc.player == null
-                                || mc.currentScreen != null
-                                || !ClientPlayNetworking.canSend(SwitchNetwork.OPEN)) continue;
+                        if (mc.player == null || mc.world == null || mc.currentScreen != null) continue;
+                        if (tryBlockOptions(mc.player.isCreative(), Screen.hasShiftDown(),
+                                () -> OptionsClient.openTarget(mc))) continue;
+                        if (!ClientPlayNetworking.canSend(SwitchNetwork.OPEN)) continue;
                         if (mc.player.isCreative()) request(SwitchNetwork.CREATE);
                         else {
                             int first = firstSwitch(mc);
@@ -222,27 +241,19 @@ public final class SwitchScreen extends Screen {
     @Override
     protected void init() {
         gap = MathHelper.clamp(width / 64, 5, 13);
-        left = Math.max(gap, (width - 798) / 2);
+        // Keep six pixels of marble and bronze clear around every interactive control.
+        left = 6 + Math.max(3, (width - 810) / 2);
         right = width - left;
-        top = Math.max(gap, (height - 466) / 2);
+        top = 6 + Math.max(3, (height - 478) / 2);
         bottom = height - top;
         split = right - MathHelper.clamp((right - left) * 31 / 100, 121, 238);
-        mid = top + MathHelper.clamp((bottom - top) / 10, 21, 36);
+        mid = top + MathHelper.clamp((bottom - top) / 10, 24, 36);
         bar = bottom - MathHelper.clamp((bottom - top) / 15, 15, 24);
         rowHeight = MathHelper.clamp((bar - mid) / 11, 14, 22);
         int pad = gap + 2;
-        name =
-                new TextFieldWidget(
-                        textRenderer,
-                        split + pad + 5,
-                        mid + pad + 16,
-                        right - split - 2 * pad - 9,
-                        12,
-                        tr("name"));
+        name = new SwitchNameField(textRenderer, split + pad + 5, mid + pad + 16,
+                right - split - 2 * pad - 9, tr("name"), tr("placeholder"));
         name.setMaxLength(SwitchData.MAX_NAME);
-        name.setDrawsBackground(false);
-        name.setEditableColor(INK);
-        name.setPlaceholder(tr("placeholder"));
         name.setText(input);
         name.setChangedListener(value -> input = value);
         addDrawableChild(name);
@@ -359,21 +370,32 @@ public final class SwitchScreen extends Screen {
     }
 
     private void text(String msg, int x, int y, int color) {
-        dc.drawText(textRenderer, msg, x, y, color, false);
+        // Cinzel's ink begins three pixels above the nominal Minecraft line.
+        dc.drawText(textRenderer, FamilyUi.text(msg), x, y + 3, color, false);
     }
 
     private String fit(String s, int w) {
-        if (textRenderer.getWidth(s) <= w) return s;
-        return textRenderer.trimToWidth(s, Math.max(0, w - textRenderer.getWidth("…"))) + "…";
+        return w <= 0 ? "" : FamilyUi.fit(s, w).getString();
     }
 
     private void centre(String s, int x, int y, int w, int h, int color) {
         s = fit(s, w - 4);
-        text(s, x + (w - textRenderer.getWidth(s)) / 2, y + (h - 8) / 2, color);
+        text(s, x + (w - FamilyUi.width(s)) / 2, y + (h - 8) / 2, color);
     }
 
     private void rightText(String s, int x, int y, int color) {
-        text(s, x - textRenderer.getWidth(s), y, color);
+        text(s, x - FamilyUi.width(s), y, color);
+    }
+
+    private void wrapped(String s, int x, int y, int w, int bottom) {
+        for (var line : textRenderer.wrapLines(FamilyUi.text(s), w)) {
+            if (y + 10 > bottom) {
+                if (over(x, y - 12, w, 12)) tip = s;
+                break;
+            }
+            dc.drawText(textRenderer, line, x, y + 3, MUTED, false);
+            y += 12;
+        }
     }
 
     private void hit(int x, int y, int w, int h, Runnable fn) {
@@ -381,19 +403,63 @@ public final class SwitchScreen extends Screen {
     }
 
     private void button(String s, int x, int y, int w, int h, boolean active, Runnable fn) {
-        boolean enabled = fn != null && !waiting, over = enabled && over(x, y, w, h);
-        fill(x, y, w, h, active ? ACTIVE : over ? 0xff3b3930 : WELL);
-        border(x, y, w, h, over || active ? GOLD : enabled ? EDGE : MUTED);
-        centre(s, x, y, w, h, !enabled ? MUTED : active || over ? GOLD : INK);
-        if (enabled) hit(x, y, w, h, fn);
+        control(s, x, y, w, h, active, false, fn);
     }
 
     private void gold(String s, int x, int y, int w, int h, Runnable fn) {
-        boolean live = fn != null && !waiting;
-        fill(x, y, w, h, live ? (over(x, y, w, h) ? 0xffffdb9b : GOLD) : MUTED);
-        border(x, y, w, h, live ? 0xffffdfaa : EDGE);
-        centre(s, x, y, w, h, live ? 0xff231c12 : DIM);
-        if (live) hit(x, y, w, h, fn);
+        control(s, x, y, w, h, false, true, fn);
+    }
+
+    private void control(String s, int x, int y, int w, int h, boolean selected, boolean primary, Runnable fn) {
+        boolean enabled = fn != null && !waiting, hot = enabled && over(x, y, w, h);
+        FamilyUi.control(dc, x, y, w, h, hot || selected, enabled);
+        if (primary && enabled) fill(x + 4, y + 4, w - 8, h - 8, 0x28d49328);
+        int colour = !enabled ? FADED : selected || hot || primary ? FOCUS : IVORY;
+        if (w <= 16 && s.length() == 1) {
+            // Keep the marble veins clear of these very small symbols.
+            fill(x + 4, y + 4, w - 8, h - 8, 0xab080704);
+            symbol(s.charAt(0), x + w / 2, y + h / 2, colour);
+        } else {
+            FamilyUi.buttonText(dc, FamilyUi.text(s), x, y, w, h, colour);
+            if (hot && FamilyUi.width(s) > w - 8) tip = s;
+        }
+        if (enabled) hit(x, y, w, h, fn);
+    }
+
+    // Half-pixel strokes keep the small arrows clear of the inner bronze frame.
+    private void symbol(char sign, int x, int y, int colour) {
+        var matrices = dc.getMatrices();
+        matrices.push();
+        matrices.translate(x, y, 0);
+        matrices.scale(.5f, .5f, 1);
+        switch (sign) {
+            case '×' -> {
+                for (int i = -5; i < 5; i++) {
+                    fill(i - 1, i, 2, 1, colour);
+                    fill(-i - 2, i, 2, 1, colour);
+                }
+            }
+            case '↺' -> {
+                // The arrowhead points left along the top arc.
+                fill(-4, -4, 7, 2, colour);
+                fill(3, -3, 2, 2, colour);
+                fill(4, -1, 2, 4, colour);
+                fill(3, 3, 2, 2, colour);
+                fill(-3, 4, 6, 2, colour);
+                fill(-5, 3, 2, 2, colour);
+                fill(-6, 1, 2, 2, colour);
+                for (int i = 0; i < 4; i++) fill(-6 + i, -3 - i, 1, 2 * i + 1, colour);
+            }
+            default -> {
+                int direction = sign == '‹' ? -1 : 1;
+                for (int i = 0; i < 5; i++) {
+                    int column = direction * (2 - i) - 1;
+                    fill(column, i, 2, 1, colour);
+                    fill(column, -i - 1, 2, 1, colour);
+                }
+            }
+        }
+        matrices.pop();
     }
 
     private void icon(int i, int x, int y, int size) {
@@ -409,31 +475,24 @@ public final class SwitchScreen extends Screen {
         hits.clear();
         tip = null;
         hover = null;
-        fill(0, 0, width, height, 0x98090705);
+        FamilyUi.background(dc, width, height);
         if (choosing) {
             drawSlots();
             return;
         }
-        fill(left, top, right - left, bottom - top, BASE);
-        fill(left, top, right - left, mid - top, 0xff292925);
-        dc.fillGradient(left, mid, split, bar, 0xff222b2d, 0xff172021);
-        fill(split, mid, right - split, bar - mid, 0xff232421);
-        border(left, top, right - left, bottom - top, 0xff95805f);
-        fill(left, mid, right - left, 1, EDGE);
+        FamilyUi.panel(dc, left - 6, top - 6, right - left + 12, bottom - top + 12);
+        fill(left + 2, mid, right - left - 4, 1, EDGE);
         fill(split, mid, 1, bar - mid, EDGE);
-        fill(left, bar, right - left, 1, EDGE);
+        fill(left + 2, bar, right - left - 4, 1, EDGE);
         int titleY = (top + mid - 8) / 2;
-        int star = left + gap + 4;
-        diamond(star, titleY + 3, 3, GOLD);
-        fill(star, titleY - 2, 1, 11, GOLD);
-        fill(star - 5, titleY + 3, 11, 1, GOLD);
-        fill(star, titleY + 3, 1, 1, INK);
-        text("OIKOS", star + 10, titleY, GOLD);
-        int tx = star + 10 + textRenderer.getWidth("OIKOS") + gap;
+        int markHeight = Math.min(mid - top - 4, 26);
+        int markWidth = MathHelper.ceil(2.6F * markHeight);
+        FamilyUi.mark(dc, Oikos.MOD_ID, left + gap + markWidth / 2, (top + mid - markHeight) / 2, markHeight);
+        int tx = left + gap * 2 + markWidth;
         fill(tx, titleY - 2, 1, 13, EDGE);
-        int bw = Math.min(96, textRenderer.getWidth(label("inventory")) + 13);
+        int bw = Math.min(96, FamilyUi.width(label("inventory")) + 13);
         int bx = right - gap - 21 - bw;
-        text(fit(label("title"), bx - tx - 11), tx + gap, titleY, INK);
+        text(fit(label("title"), bx - tx - gap * 2), tx + gap, titleY, INK);
         button(
                 label(saved ? "close" : "inventory"),
                 bx,
@@ -457,32 +516,27 @@ public final class SwitchScreen extends Screen {
         if (!inventory) super.render(ctx, mouseX, mouseY, delta);
         String footer = inventory ? label("item_hint") : label("light_hint");
         int yy = bar + (bottom - bar - 8) / 2;
-        text(fit(footer, split - left - gap * 2), left + gap, yy, DIM);
-        int lx = left + gap + textRenderer.getWidth(footer) + 2 * gap;
+        text(fit(footer, split - left - gap * 2), left + gap, yy, MUTED);
+        int lx = left + gap + FamilyUi.width(footer) + 2 * gap;
         var captions = List.of(label("available"), label("selected"), label("you"));
         if (!inventory
-                && lx + captions.stream().mapToInt(textRenderer::getWidth).sum() + 60 < split) {
+                && lx + captions.stream().mapToInt(FamilyUi::width).sum() + 60 < split) {
             int i = 0;
             for (var l : captions) {
-                int c = i == 0 ? INK : i == 1 ? GOLD : MINT;
+                int c = i == 0 ? INK : i == 1 ? SEPIA : TEAL;
                 if (i == 2) diamond(lx + 3, yy + 3, 3, c);
                 else {
                     disc(lx + 3, yy + 3, 3, c);
-                    if (i == 0) disc(lx + 3, yy + 3, 2, BASE);
+                    if (i == 0) disc(lx + 3, yy + 3, 2, IVORY);
                 }
-                text(l, lx + 10, yy, DIM);
-                lx += textRenderer.getWidth(l) + 20;
+                text(l, lx + 10, yy, MUTED);
+                lx += FamilyUi.width(l) + 20;
                 i++;
             }
         }
-        rightText("Esc  " + label("close"), right - gap, yy, DIM);
+        rightText("Esc  " + label("close"), right - gap, yy, MUTED);
         if (noticeUntil > clock) tip = notice;
-        if (tip != null) {
-            ctx.getMatrices().push();
-            ctx.getMatrices().translate(0, 0, 250);
-            ctx.drawTooltip(textRenderer, Text.literal(tip), mouseX, mouseY);
-            ctx.getMatrices().pop();
-        }
+        if (tip != null) FamilyUi.tooltip(ctx, FamilyUi.text(tip), mouseX, mouseY);
         dc = null;
     }
 
@@ -499,38 +553,39 @@ public final class SwitchScreen extends Screen {
         scroll = MathHelper.clamp(scroll, 0, Math.max(0, n - rows));
         if (n > rows) {
             int length = listEnd - listStart;
-            fill(right - 5, listStart, 1, length, MUTED);
+            fill(right - 5, listStart, 1, length, RULE);
             fill(
                     right - 5,
                     listStart + length * scroll / n,
                     1,
                     Math.max(3, length * rows / n),
-                    GOLD);
+                    SEPIA);
         }
         return rows;
     }
 
     private void drawEditor() {
         int x = split + gap + 2, w = right - x - gap - 2, y = mid + gap + 2;
-        text(label("name"), x, y, DIM);
-        fill(x, y + 11, w, 18, WELL);
-        border(x, y + 11, w, 18, name.isFocused() ? GOLD : EDGE);
+        text(label("name"), x, y, MUTED);
+        FamilyUi.control(dc, x, y + 11, w, 18, name.isFocused() || name.isMouseOver(mx, my), true);
+        if (name.isFocused()) border(x, y + 11, w, 18, FOCUS);
         y += 31 + gap;
         int sw = (w - 6) / 3;
         boolean compact = sw < 49 || bar - mid < 235;
         String design = label("design");
-        text(fit(compact ? design + " · " + label(STYLES[style]) : design, w), x, y, DIM);
+        text(fit(compact ? design + " · " + label(STYLES[style]) : design, w), x, y, MUTED);
         int iconSize = Math.min(sw - 3, MathHelper.clamp((bar - mid) / 7, 16, 42));
         int ph = iconSize + (compact ? 2 : 14);
         y += 11;
         for (int i = 0; i < 3; i++) {
             int dx = x + i * (sw + 3), n = i;
             boolean focus = style == i, hot = over(dx, y, sw, ph);
-            fill(dx, y, sw, ph, focus ? ACTIVE : WELL);
-            border(dx, y, sw, ph, focus || hot ? GOLD : MUTED);
-            icon(i, dx + (sw - iconSize) / 2, y + 1, iconSize);
+            FamilyUi.control(dc, dx, y, sw, ph, hot || focus, true);
+            if (focus) border(dx, y, sw, ph, FOCUS);
+            int art = iconSize - (compact ? 6 : 4);
+            icon(i, dx + (sw - art) / 2, y + 4, art);
             String styleName = label(STYLES[i]);
-            if (!compact) centre(styleName, dx, y + iconSize, sw, 13, focus ? GOLD : DIM);
+            if (!compact) centre(styleName, dx, y + iconSize, sw, 13, focus ? FOCUS : IVORY);
             if (slot != SwitchNetwork.PLACED) hit(dx, y, sw, ph, () -> style = n);
             if (hot)
                 tip =
@@ -540,19 +595,19 @@ public final class SwitchScreen extends Screen {
         }
         y += ph + gap;
         String clear = label("clear");
-        int clearWidth = textRenderer.getWidth(clear);
-        text(fit(label("links") + "  " + linked.size(), w - clearWidth - 4), x, y, GOLD);
-        rightText(clear, x + w, y, linked.isEmpty() ? MUTED : DIM);
+        int clearWidth = FamilyUi.width(clear);
+        text(fit(label("links") + "  " + linked.size(), w - clearWidth - 4), x, y, SEPIA);
+        rightText(clear, x + w, y, linked.isEmpty() ? DISABLED : MUTED);
         hit(x + w - clearWidth - 2, y - 2, clearWidth + 4, 13, () -> linked.clear());
         int bh = MathHelper.clamp((bar - mid) / 11, 16, 24),
                 saveY = bar - gap - bh - 1,
                 testY = saveY - bh - 3;
         listStart = y + 12;
         listEnd = testY - 3;
-        fill(x, listStart, w, 1, MUTED);
+        fill(x, listStart, w, 1, RULE);
         int rows = rows(linked.size());
         if (linked.isEmpty()) {
-            dc.drawTextWrapped(textRenderer, tr("choose"), x, listStart + 4, w, DIM);
+            wrapped(label("choose"), x, listStart + 3, w, listEnd);
         } else {
             int at = 0;
             for (var key : linked) {
@@ -564,17 +619,18 @@ public final class SwitchScreen extends Screen {
                 boolean onScreen = inRange(lamp) && matches(lamp);
                 String title = title(lamp.body);
                 if (over(x, oy, w, rowHeight)) {
-                    fill(x, oy + 1, w, rowHeight - 1, ACTIVE);
+                    fill(x, oy + 1, w, rowHeight - 1, HIGHLIGHT);
                     hover = key;
                     tip = label("unlink", title) + (onScreen ? "" :
                             " · " + label(inRange(lamp) ? "filtered" : "out"));
                 }
                 int ty = oy + (rowHeight - 8) / 2;
-                text(onScreen ? "◆" : "○", x + 1, ty, onScreen ? GOLD : DIM);
-                text(fit(title, w - 24), x + 12, ty, onScreen ? INK : DIM);
-                rightText("×", x + w - 2, ty, DIM);
+                if (onScreen) diamond(x + 5, ty + 4, 2, SEPIA);
+                else border(x + 3, ty + 2, 5, 5, DISABLED);
+                text(fit(title, w - 24), x + 12, ty, onScreen ? INK : MUTED);
+                symbol('×', x + w - 5, ty + 4, MUTED);
                 hit(x, oy, w, rowHeight, () -> link(key));
-                fill(x, oy + rowHeight, w, 1, MUTED);
+                fill(x, oy + rowHeight, w, 1, RULE);
             }
         }
         SwitchLights.Power lights = null, blinds = null;
@@ -587,17 +643,17 @@ public final class SwitchScreen extends Screen {
         }
         var status = lights != null ? lights : blinds != null ? blinds : SwitchLights.Power.OFF;
         var caption = label(status.name().toLowerCase(java.util.Locale.ROOT));
-        text(fit(label("test"), w - 30 - textRenderer.getWidth(caption)), x,
-                testY + (bh - 8) / 2, linked.isEmpty() ? MUTED : INK);
+        text(fit(label("test"), w - 30 - FamilyUi.width(caption)), x,
+                testY + (bh - 8) / 2, linked.isEmpty() ? DISABLED : INK);
         rightText(
                 caption,
                 x + w - 24,
                 testY + (bh - 8) / 2,
-                linked.isEmpty() ? MUTED : GOLD);
+                linked.isEmpty() ? DISABLED : SEPIA);
         int toggleY = testY + (bh - 10) / 2;
-        fill(x + w - 20, toggleY, 20, 10, status.on() ? 0xffbf8f4d : MUTED);
+        fill(x + w - 20, toggleY, 20, 10, status.on() ? SEPIA : DISABLED);
         int thumb = status == SwitchLights.Power.TILTED ? 14 : status.on() ? 9 : 18;
-        fill(x + w - thumb, toggleY + 2, 7, 6, status.on() ? INK : DIM);
+        fill(x + w - thumb, toggleY + 2, 7, 6, status.on() ? FOCUS : IVORY);
         if (over(x, testY, w, bh)) tip = label("test_hint");
         hit(x, testY, w, bh, () -> submit(false));
         boolean create =
@@ -664,11 +720,10 @@ public final class SwitchScreen extends Screen {
         int h = 98 + rows * cell + (extras == 0 ? 5 : 10);
         int x = (width - w) / 2, y = (height - h) / 2;
         int grid = x + w - 9 * cell - 8;
-        fill(x, y, w, h, BASE);
-        fill(x, y, w, 31, 0xff292925);
-        border(x, y, w, h, EDGE);
+        FamilyUi.panel(dc, x - 5, y - 5, w + 10, h + 10);
+        fill(x + 8, y + 31, w - 16, 1, EDGE);
         icon(style, x + 5, y + 2, 27);
-        text(label("full"), x + 36, y + 6, GOLD);
+        text(fit(label("full"), w - 46), x + 36, y + 6, SEPIA);
         text(fit(input, w - 46), x + 36, y + 17, INK);
         int rowY = y + 37;
         ItemStack hovered = ItemStack.EMPTY;
@@ -677,18 +732,27 @@ public final class SwitchScreen extends Screen {
             if (count == 0) continue;
             int first = group == 0 ? 0 : group == 1 ? SwitchRack.FIRST_EXTRA : 9;
             String title = group == 1 ? "Lithotheca" : label(group == 0 ? "hotbar" : "inventory");
-            text(fit(title, grid - x - 12), x + 8, rowY + (cell - 9) / 2, DIM);
+            text(fit(title, grid - x - 12), x + 8, rowY + (cell - 9) / 2, MUTED);
             for (int i = 0; i < count; i++) {
                 int index = first + i;
                 var item = stack(index);
                 int sx = grid + i % 9 * cell, sy = rowY + i / 9 * cell;
                 boolean focus = index == chosen;
                 boolean hot = over(sx, sy, cell - 1, cell - 1);
-                fill(sx, sy, cell - 1, cell - 1, focus ? ACTIVE : hot ? 0xff3b3930 : WELL);
-                border(sx, sy, cell - 1, cell - 1, focus ? GOLD : hot ? MINT : MUTED);
+                FamilyUi.control(dc, sx, sy, cell - 1, cell - 1, hot || focus, true);
+                if (focus) border(sx, sy, cell - 1, cell - 1, FOCUS);
                 int pad = (cell - 17) / 2;
                 dc.drawItem(item, sx + pad, sy + pad);
-                dc.drawItemInSlot(textRenderer, item, sx + pad, sy + pad);
+                // Keep durability and cooldown overlays, but supply the count in the menu font.
+                dc.drawItemInSlot(textRenderer, item, sx + pad, sy + pad, "");
+                if (item.getCount() > 1) {
+                    var quantity = FamilyUi.text(Integer.toString(item.getCount()));
+                    dc.getMatrices().push();
+                    dc.getMatrices().translate(0, 0, 200);
+                    dc.drawText(textRenderer, quantity, sx + pad + 17 - FamilyUi.width(quantity),
+                            sy + pad + 12, IVORY, true);
+                    dc.getMatrices().pop();
+                }
                 hit(sx, sy, cell - 1, cell - 1, () -> choose(index));
                 if (hot) hovered = item;
             }
@@ -702,7 +766,7 @@ public final class SwitchScreen extends Screen {
                     fit(selection.getCount() + " × " + selection.getName().getString(), w - 16),
                     x + 8,
                     foot + 5,
-                    GOLD);
+                    SEPIA);
             text(fit(label("drop_hint"), w - 16), x + 8, foot + 16, INK);
         } else {
             String hint = clock < noticeUntil ? notice : label(ready ? "use_empty" : "pick_slot");
@@ -717,7 +781,10 @@ public final class SwitchScreen extends Screen {
                 bw,
                 19,
                 ready ? this::confirmSlot : null);
-        if (!hovered.isEmpty()) dc.drawItemTooltip(textRenderer, hovered, mx, my);
+        if (!hovered.isEmpty()) {
+            var lines = Screen.getTooltipFromItem(client, hovered).stream().map(FamilyUi::text).toList();
+            dc.drawTooltip(textRenderer, lines, hovered.getTooltipData(), mx, my);
+        }
     }
 
     private static String location(int slot) {
@@ -779,7 +846,7 @@ public final class SwitchScreen extends Screen {
         text(fit(label("inventory") + "  " + slots.size(), w), x, y, INK);
         y += 16;
         if (saved) {
-            text(fit(label(slot == SwitchNetwork.CREATE ? "saved" : "updated"), w), x, y, MINT);
+            text(fit(label(slot == SwitchNetwork.CREATE ? "saved" : "updated"), w), x, y, TEAL);
             y += 16;
         }
         listStart = y;
@@ -787,9 +854,9 @@ public final class SwitchScreen extends Screen {
         int row = 46;
         int n = Math.max(1, (listEnd - listStart) / row);
         scroll = MathHelper.clamp(scroll, 0, Math.max(0, slots.size() - n));
-        if (slots.isEmpty()) dc.drawTextWrapped(textRenderer, tr("empty"), x, y, w, DIM);
+        if (slots.isEmpty()) wrapped(label("empty"), x, y, w, listEnd);
         String action = label("equip");
-        int bw = Math.min(w / 3, Math.max(34, textRenderer.getWidth(action) + 10));
+        int bw = Math.min(w / 3, Math.max(34, FamilyUi.width(action) + 10));
         int bx = x + w - 5 - bw;
         for (int i = scroll; i < Math.min(slots.size(), scroll + n); i++) {
             int j = slots.get(i);
@@ -800,8 +867,8 @@ public final class SwitchScreen extends Screen {
             boolean equip = over(bx, by, bw, 16);
             boolean hot = !equip && over(x, y, w, row - 3);
             boolean current = j == (saved ? savedSlot : slot);
-            fill(x, y, w, row - 3, current || hot ? ACTIVE : WELL);
-            border(x, y, w, row - 3, current ? GOLD : hot ? EDGE : MUTED);
+            if (current || hot) fill(x, y, w, row - 3, HIGHLIGHT);
+            border(x, y, w, row - 3, current ? SEPIA : hot ? EDGE : RULE);
             int tx = x + 6;
             if (w >= 158) {
                 icon(design, x + 2, y + 5, 32);
@@ -819,8 +886,8 @@ public final class SwitchScreen extends Screen {
                             tw),
                     tx,
                     y + 17,
-                    DIM);
-            text(fit(where, full), tx, y + 31, current ? GOLD : MINT);
+                    MUTED);
+            text(fit(where, full), tx, y + 31, current ? SEPIA : TEAL);
             if (hot) tip = title + " · " + where;
             if (equip) tip = holdHint(j);
             hit(x, y, w, row - 3, () -> request(j));
@@ -835,13 +902,13 @@ public final class SwitchScreen extends Screen {
         }
         if (slots.size() > n) {
             int length = listEnd - listStart;
-            fill(right - 5, listStart, 1, length, MUTED);
+            fill(right - 5, listStart, 1, length, RULE);
             fill(
                     right - 5,
                     listStart + length * scroll / slots.size(),
                     1,
                     length * n / slots.size(),
-                    GOLD);
+                    SEPIA);
         }
         if (!saved)
             button(
@@ -865,16 +932,16 @@ public final class SwitchScreen extends Screen {
     }
 
     private void drawBrightness(int x, int y, int width) {
-        int leftWidth = Math.min(width / 3, textRenderer.getWidth(label("brightness")) + 9);
+        int leftWidth = Math.min(width / 3, FamilyUi.width(label("brightness")) + 9);
         text(fit(label("brightness"), leftWidth - 4), x, y + 4, INK);
         dimmerX = x + leftWidth;
         dimmerWidth = Math.max(10, width - leftWidth - 57);
         int handle = dimmerX + Math.round(dimmerWidth * (PictureLighting.intensity - LightingControl.MIN)
                 / (float) (LightingControl.MAX - LightingControl.MIN));
-        fill(dimmerX, y + 7, dimmerWidth, 2, MUTED);
-        fill(dimmerX, y + 7, handle - dimmerX, 2, GOLD);
-        diamond(handle, y + 8, 4, GOLD);
-        rightText(PictureLighting.intensity + "%", x + width - 20, y + 4, GOLD);
+        fill(dimmerX, y + 7, dimmerWidth, 2, RULE);
+        fill(dimmerX, y + 7, handle - dimmerX, 2, SEPIA);
+        diamond(handle, y + 8, 4, SEPIA);
+        rightText(PictureLighting.intensity + "%", x + width - 20, y + 4, SEPIA);
         if (over(x, y, width, 16)) tip = label("brightness_hint");
         hit(dimmerX - 4, y, dimmerWidth + 8, 16, () -> {
             dimming = true;
@@ -903,52 +970,51 @@ public final class SwitchScreen extends Screen {
         hit(0, 0, this.width, height, () -> filtering = false);
         int step = Math.min(17, (bottom - y - 2) / filters.size());
         int w = Math.max(width, Math.min(split - gap - x,
-                filters.stream().mapToInt(f -> textRenderer.getWidth(caption(f))).max().orElse(0) + 24));
+                filters.stream().mapToInt(f -> FamilyUi.width(caption(f))).max().orElse(0) + 24));
         int h = step * filters.size() + 2;
         fill(x + 2, y + 2, w, h, 0x77000000);
         fill(x, y, w, h, WELL);
-        border(x, y, w, h, GOLD);
+        border(x, y, w, h, BRONZE);
         for (int i = 0; i < filters.size(); i++) {
             int top = y + i * step + 1, index = i;
             var type = filters.get(i);
             boolean active = over(x, top, w, step) || choice == i;
-            if (active) fill(x + 1, top, w - 2, step, ACTIVE);
-            if (type == filter) diamond(x + 7, top + step/2, 2, GOLD);
-            text(fit(caption(type), w - 18), x + 13, top + (step - 8)/2, active || type == filter ? GOLD : INK);
+            if (active) fill(x + 1, top, w - 2, step, HIGHLIGHT);
+            if (type == filter) diamond(x + 7, top + step/2, 2, BRONZE);
+            text(fit(caption(type), w - 18), x + 13, top + (step - 8)/2, active || type == filter ? FOCUS : IVORY);
             hit(x, top, w, step, () -> selectFilter(index));
         }
     }
 
     private void drawMap() {
         int x = left + gap + 1, w = split - x - gap, topY = mid + gap;
-        int tab = MathHelper.clamp(w / 5, 34, 56);
+        int tab = MathHelper.clamp(w / 5, 38, 56);
         int end = split - gap;
         button(label("room"), end - 2 * tab, topY, tab, 16, !plan, () -> plan = false);
         button(label("plan"), end - tab, topY, tab, 16, plan, () -> plan = true);
         var visible = lamps.stream().filter(this::inRange).filter(this::matches).toList();
         String count = label("count", visible.size(), lamps.stream().filter(this::matches).count());
-        int tw = w - tab * 2 - 3, fw = Math.min(tw, 106);
+        int tw = w - tab * 2 - 3, fw = Math.min(tw, 116);
         boolean hot = over(x, topY, fw, 16);
-        fill(x, topY, fw, 16, filtering || hot ? ACTIVE : WELL);
-        border(x, topY, fw, 16, filtering || hot || filter != Family.ALL ? GOLD : EDGE);
-        text(fit(caption(filter), fw - 18), x + 5, topY + 4, filter == Family.ALL ? INK : GOLD);
+        FamilyUi.control(dc, x, topY, fw, 16, filtering || hot, true);
+        text(fit(caption(filter), fw - 18), x + 5, topY + 3, filter == Family.ALL ? IVORY : FOCUS);
         for (int i = 0; i < 3; i++)
-            fill(x + fw - 10 + i, topY + (filtering ? 9 - i : 7 + i), 5 - 2*i, 1, GOLD);
+            fill(x + fw - 10 + i, topY + (filtering ? 9 - i : 7 + i), 5 - 2*i, 1, BRONZE);
         hit(x, topY, fw, 16, () -> {
             choice = filters.indexOf(filter);
             filtering = true;
         });
-        if (tw >= fw + 8 + textRenderer.getWidth(count)) text(count, x + fw + 7, topY + 4, DIM);
+        if (tw >= fw + 8 + FamilyUi.width(count)) text(count, x + fw + 7, topY + 3, MUTED);
         else if (hot) tip = count;
         int y = bar - gap - 17;
-        fill(left + 1, y - 4, split - left - 1, 1, MUTED);
-        int rw = w < 215 ? 0 : Math.min(54, textRenderer.getWidth(label("range")) + 9);
+        fill(left + 1, y - 4, split - left - 1, 1, RULE);
+        int rw = w < 215 ? 0 : Math.min(54, FamilyUi.width(label("range")) + 9);
         if (rw > 0) text(fit(label("range"), rw - 5), x, y + 4, INK);
         String action = label(filter == Family.ALL ? "all" : "link_shown");
         int linkWidth =
                 inventory
                         ? 0
-                        : Math.min(w / 3, Math.max(36, textRenderer.getWidth(action) + 10));
+                        : Math.min(w / 3, Math.max(36, FamilyUi.width(action) + 10));
         if (!inventory)
             button(
                     action,
@@ -961,14 +1027,14 @@ public final class SwitchScreen extends Screen {
                         for (var l : visible) if (!linked.contains(l.key)) link(l.key);
                     });
         String distance = label("blocks", radius);
-        int dw = Math.min(w / 3, textRenderer.getWidth(distance) + 8);
-        rightText(fit(distance, dw - 4), end - linkWidth - 4, y + 4, GOLD);
+        int dw = Math.min(w / 3, FamilyUi.width(distance) + 8);
+        rightText(fit(distance, dw - 4), end - linkWidth - 4, y + 4, SEPIA);
         sliderX = x + rw + 2;
         sliderWidth = w - rw - linkWidth - dw - 10;
         int handle = sliderX + Math.round(sliderWidth * (radius - 2f) / (SwitchSurvey.RADIUS - 2));
-        fill(sliderX, y + 7, sliderWidth, 2, MUTED);
-        fill(sliderX, y + 7, handle - sliderX, 2, GOLD);
-        diamond(handle, y + 8, 4, GOLD);
+        fill(sliderX, y + 7, sliderWidth, 2, RULE);
+        fill(sliderX, y + 7, handle - sliderX, 2, SEPIA);
+        diamond(handle, y + 8, 4, SEPIA);
         if (over(sliderX - 4, y, sliderWidth + 8, 16)) tip = label("scan");
         hit(
                 sliderX - 4,
@@ -982,14 +1048,15 @@ public final class SwitchScreen extends Screen {
         y -= 18;
         drawBrightness(x, y, w);
         int sceneY = topY + (bar - mid > 210 ? 21 : 17), h = y - 5 - sceneY;
-        room.draw(dc, x, sceneY, w, h, angle, plan, radius, dimming);
+        FamilyUi.preview(dc, x, sceneY, w, h);
+        room.draw(dc, x + 3, sceneY + 3, w - 6, h - 6, angle, plan, radius, dimming);
         var matrices = dc.getMatrices();
         matrices.push();
         matrices.translate(0, 0, 180);
         if (!plan) {
-            button("‹", x, y - 22, 14, 14, false, () -> angle -= 30);
-            button("›", x + 15, y - 22, 14, 14, false, () -> angle += 30);
-            if (over(x, y - 22, 29, 14)) tip = label("drag");
+            button("‹", x + 4, y - 23, 14, 14, false, () -> angle -= 30);
+            button("›", x + 19, y - 23, 14, 14, false, () -> angle += 30);
+            if (over(x + 4, y - 23, 29, 14)) tip = label("drag");
         }
         // Submit leader lines, pins and check marks together, even with hundreds of fittings.
         dc.draw(() -> drawPins(visible, x, w, end, sceneY, sceneY + h + 5));
@@ -1002,7 +1069,7 @@ public final class SwitchScreen extends Screen {
 
     private void drawPins(List<Lamp> visible, int x, int w, int end, int sceneY, int y) {
         var here = room.project(Vec3d.ofCenter(origin));
-        diamond(Math.round(here.x), Math.round(here.y), 4, BASE);
+        diamond(Math.round(here.x), Math.round(here.y), 4, WELL);
         diamond(Math.round(here.x), Math.round(here.y), 3, MINT);
         if (over(Math.round(here.x) - 4, Math.round(here.y) - 4, 9, 9)) tip = label("you");
         var taken = new ArrayList<Hit>();
@@ -1014,7 +1081,7 @@ public final class SwitchScreen extends Screen {
                         2 * r + 9,
                         2 * r + 9,
                         null));
-        if (!plan) taken.add(new Hit(x - r, y - 22 - r, 29 + 2 * r, 14 + 2 * r, null));
+        if (!plan) taken.add(new Hit(x + 4 - r, y - 23 - r, 29 + 2 * r, 14 + 2 * r, null));
         for (var lamp : visible) {
             var p = room.project(SwitchRoom.centre(world, lamp.body));
             int px = Math.round(p.x), py = Math.round(p.y);
@@ -1049,7 +1116,7 @@ public final class SwitchScreen extends Screen {
             taken.add(new Hit(hx - 2 * r - 2, hy - 2 * r - 2, 4 * r + 5, 4 * r + 5, null));
             boolean hot = over(hx - r - 1, hy - r - 1, 2 * r + 3, 2 * r + 3);
             boolean selected = linked.contains(lamp.key);
-            int color = hot || lamp.key.equals(hover) ? MINT : selected ? GOLD : INK;
+            int color = hot || lamp.key.equals(hover) ? MINT : selected ? BRONZE : IVORY;
             var device = world.getBlockState(lamp.body);
             boolean blind = device.getBlock() instanceof BlindBlock;
             if (hot)
@@ -1071,7 +1138,7 @@ public final class SwitchScreen extends Screen {
             }
             disc(hx, hy, r + 1, WELL);
             disc(hx, hy, r, color);
-            disc(hx, hy, r - 1, selected ? color : BASE);
+            disc(hx, hy, r - 1, selected ? color : WELL);
             if (selected) {
                 line(hx - 3, hy, hx - 1, hy + 2, WELL);
                 line(hx - 1, hy + 2, hx + 3, hy - 2, WELL);

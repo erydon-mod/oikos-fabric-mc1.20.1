@@ -1,4 +1,5 @@
 'use strict';
+require('../frozen-geometry.cjs')('joinery');
 
 // node tools/joinery/generate.cjs <path to erydon-mod/erydon>
 // ERYDON 2.1.6, 61583e5ee3a2052ea73b09710760cb8359c0be04.

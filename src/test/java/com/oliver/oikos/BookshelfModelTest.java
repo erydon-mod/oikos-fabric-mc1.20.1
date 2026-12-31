@@ -379,6 +379,25 @@ class BookshelfModelTest {
     }
 
     @Test
+    void herringboneRecessesOnlyTheMattFillerInAllThreeWoods() {
+        for (String wood : Oikos.WOODS) {
+            int recessed = 0;
+            for (int tile = 0; tile < 36; tile++) {
+                var id = new Identifier("oikos", "block/" + wood + "_herringbone/" + tile);
+                var maps = checkMaterials(id);
+                for (int i = 0; i < maps.normal.length; i++) {
+                    boolean filler = (maps.specular[i] & 255) < 150;
+                    int height = maps.normal[i] >>> 24;
+                    assertEquals(filler ? 251 : 255, height, id::toString);
+                    if (height < 255) recessed++;
+                }
+            }
+            // Each of the 256 staves owns two edges and their shared corner.
+            assertEquals(256 * (48 + 12 - 1), recessed, wood);
+        }
+    }
+
+    @Test
     void ebonyHerringboneHasTheFineReliefOfPlainEbony() {
         long timberRelief = 0, floorRelief = 0;
         long timberGloss = 0, staveGloss = 0;
@@ -508,11 +527,15 @@ class BookshelfModelTest {
 
     private record Maps(int[] normal, int[] specular) {}
 
-    // Blue and alpha in the normals keep AO and height neutral.
+    // Blue keeps AO neutral. Only herringbone filler has a separate height test.
     private static Maps checkMaterials(Identifier id) {
         try (var normal = image(id.withSuffixedPath("_n")); var spec = image(id.withSuffixedPath("_s"))) {
             var maps = new Maps(normal.copyPixelsRgba(), spec.copyPixelsRgba());
-            for (int p : maps.normal) assertEquals(0xffff, p >>> 16, id::toString);
+            boolean herringbone = id.getPath().contains("_herringbone/");
+            for (int p : maps.normal) {
+                assertEquals(255, p >>> 16 & 255, id::toString);
+                if (!herringbone) assertEquals(255, p >>> 24, id::toString);
+            }
             for (int p : maps.specular) assertEquals(255, p >>> 24, id::toString);
             return maps;
         }

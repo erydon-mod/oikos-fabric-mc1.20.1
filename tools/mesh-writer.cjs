@@ -1,13 +1,16 @@
 'use strict';
 const fs = require('node:fs');
 const zlib = require('node:zlib');
+const path = require('node:path');
+const checkExport = require('./frozen-geometry.cjs');
 
 module.exports = function writeMeshes(directory, groups, material, overhang = 0, floatBoards = false) {
+  checkExport(path.basename(path.resolve(directory)).toLowerCase());
   // OIK1 is big-endian. Each named group holds a count followed by quads
   // (one material byte and 4 XYZUV tuples, fixed-point precision 8 and 10).
   const header = Buffer.alloc(6);
-  // OIK2 stores XYZ as floats in block units. Wood-only joinery projects
-  // its UVs after rotation and needs the source models' tiny depth offsets.
+  // OIK2 stores XYZ as floats in block units for rotated, projected wood.
+  // The reader remains compatible with previously packed models.
   header.write(floatBoards ? 'OIK2' : 'OIK1');
   header.writeUInt16BE(groups.size, 4);
   const parts = [header];
@@ -37,7 +40,17 @@ module.exports = function writeMeshes(directory, groups, material, overhang = 0,
     console.log(name, quads.length, 'quads');
     parts.push(buf);
   }
+  const data = Buffer.concat(parts);
+  // A changed wall source can move a face without an explicit offset key.
+  // Check the emitted floats after rotation, clipping and tile splits.
+  if (groups.has('wall/icon')) {
+    const digest = require('node:crypto').createHash('sha256').update(data).digest('hex');
+    if (digest !== 'eaa35cc8aeb972c0f24a2492e5520717fcc18d2299f41a420ea8271e55a8a5ab') {
+      throw Error('Unreviewed Georgian wall geometry (' + digest +
+        '). Check the landing halves, inclined joins, board seams and icon before updating the digest.');
+    }
+  }
   fs.mkdirSync(directory, { recursive: true });
-  const compressed = zlib.gzipSync(Buffer.concat(parts), { level: 9 });
+  const compressed = zlib.gzipSync(data, { level: 9 });
   fs.writeFileSync(directory + '/meshes.bin.gz', compressed);
 };

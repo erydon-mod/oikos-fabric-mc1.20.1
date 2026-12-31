@@ -1,12 +1,15 @@
 package com.oliver.oikos.mixin.client;
 
+import com.oliver.oikos.BathroomBlock;
 import com.oliver.oikos.BookshelfDoorBlock;
 import com.oliver.oikos.CabinetBlock;
 import com.oliver.oikos.PanellingBlock;
 import com.oliver.oikos.SwitchBlock;
+import com.oliver.oikos.SofaBlock;
 import com.oliver.oikos.WineRackBlock;
 import com.oliver.oikos.WindowBlock;
 import com.oliver.oikos.SpiralStairBlock;
+import com.oliver.oikos.client.BathroomWater;
 import com.oliver.oikos.client.DoorAnimations;
 import com.oliver.oikos.client.RailingSections;
 import net.minecraft.block.BlockState;
@@ -24,6 +27,26 @@ abstract class ClientWorldDoorMixin {
     // vanilla or Sodium schedules the changed section for rebuilding.
     @Inject(method = "scheduleBlockRerenderIfNeeded", at = @At("HEAD"))
     private void oikos$doorChanged(BlockPos pos, BlockState before, BlockState after, CallbackInfo ci) {
+        if (before.getBlock() instanceof BathroomBlock || after.getBlock() instanceof BathroomBlock) {
+            BathroomWater.changed((ClientWorld) (Object) this, pos, after);
+            // An offset or intermediate shower panel can share the JSON model.
+            if (before != after && after.isOf(before.getBlock())) {
+                MinecraftClient.getInstance().worldRenderer.scheduleBlockRender(
+                        pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
+            }
+        }
+        // A third seat changes the far end of a pair, even across a section
+        // boundary. Silk variants can also share a fallback JSON model.
+        if (before != after && (before.getBlock() instanceof SofaBlock || after.getBlock() instanceof SofaBlock)) {
+            var renderer = MinecraftClient.getInstance().worldRenderer;
+            int x = pos.getX(), y = pos.getY() >> 4, z = pos.getZ();
+            renderer.scheduleBlockRender(x >> 4, y, z >> 4);
+            for (var side : net.minecraft.util.math.Direction.Type.HORIZONTAL) {
+                var end = pos.offset(side, 2);
+                if (end.getX() >> 4 != x >> 4 || end.getZ() >> 4 != z >> 4)
+                    renderer.scheduleBlockRender(end.getX() >> 4, y, end.getZ() >> 4);
+            }
+        }
         RailingSections.changed((ClientWorld) (Object) this, pos, before, after);
         // A return, glazing change or landing can keep the same JSON model.
         // Window heads also read the leaves diagonally below them. A panel

@@ -1,4 +1,5 @@
 'use strict';
+require('../frozen-geometry.cjs')('cabinets');
 const path = require('node:path');
 const writeMeshes = require('../mesh-writer.cjs');
 const casework = require('./casework.cjs');

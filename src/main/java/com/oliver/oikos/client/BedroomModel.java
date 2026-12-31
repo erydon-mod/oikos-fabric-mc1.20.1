@@ -5,6 +5,7 @@ import com.oliver.oikos.DressingTableBlock;
 import com.oliver.oikos.FourPosterBedBlock;
 import com.oliver.oikos.MirrorBlock;
 import com.oliver.oikos.PanellingBlock;
+import com.oliver.oikos.SilkColour;
 import net.fabricmc.fabric.api.renderer.v1.Renderer;
 import net.fabricmc.fabric.api.renderer.v1.material.BlendMode;
 import net.fabricmc.fabric.api.renderer.v1.mesh.Mesh;
@@ -34,13 +35,9 @@ final class BedroomModel extends ForwardingBakedModel {
 
     static final class Library {
         // Keep in OIK1 order with tools/bedroom/generate.cjs.
-        private static final String[] NAMES = {"linen", "piping", "stitch", "shade", "silver", "bronze",
-                // Paired cloth and border swatches follow the Bedding order.
-                "modern_cloth", "modern_border", "georgian_cloth", "georgian_border", "gothic_cloth", "gothic_border",
-                "ivory_cloth", "ivory_border", "duck_egg_cloth", "duck_egg_border", "charcoal_cloth", "charcoal_border",
-                "blush_cloth", "blush_border", "ochre_cloth", "ochre_border"};
+        private static final String[] NAMES = {"linen", "piping", "stitch", "shade", "silver", "bronze"};
         private final FurnitureMeshes shapes;
-        private final FurnitureMeshes.Finish[] finishes = new FurnitureMeshes.Finish[NAMES.length];
+        private final FurnitureMeshes.Finish[] finishes = new FurnitureMeshes.Finish[NAMES.length + 2 * SilkColour.values().length];
 
         Library(Renderer renderer, Function<String, Sprite> textures) {
             var solid = renderer.materialFinder().blendMode(BlendMode.SOLID).find();
@@ -49,6 +46,12 @@ final class BedroomModel extends ForwardingBakedModel {
                 Sprite sprite = textures.apply(name.equals("bronze") ? "lights/bronze" : "bedroom/" + name);
                 if (name.equals("silver")) MirrorShader.silver(sprite);
                 finishes[i] = new FurnitureMeshes.Finish(sprite, solid);
+            }
+            // The bank still encodes cloth/border pairs. Only their parity defines the cut.
+            for (var colour : SilkColour.values()) {
+                int i = NAMES.length + 2 * colour.ordinal();
+                finishes[i] = new FurnitureMeshes.Finish(textures.apply(colour.path(false)), solid);
+                finishes[i + 1] = new FurnitureMeshes.Finish(textures.apply(colour.path(true)), solid);
             }
             shapes = new FurnitureMeshes(renderer, "/assets/oikos/bedroom/meshes.bin.gz",
                     null, textures.apply("cabinet/brass"), finishes);
@@ -63,6 +66,7 @@ final class BedroomModel extends ForwardingBakedModel {
     private final Sprite[] boards, inlay;
     private final Mesh[] parts, returns;
     private final Direction front;
+    private final int defaultBedding;
     private final List<BakedQuad> icon;
 
     BedroomModel(BakedModel fallback, Library library, Sprite[] boards, Sprite[] inlay, Key key) {
@@ -74,6 +78,7 @@ final class BedroomModel extends ForwardingBakedModel {
         var state = key.state();
         boolean item = state == null;
         boolean bed = piece instanceof FourPosterBedBlock;
+        defaultBedding = bed ? FIRST_CLOTH + 2 * SilkColour.forStyle(piece.style()).ordinal() : 0;
         boolean dresser = piece instanceof DressingTableBlock;
         boolean mirror = piece instanceof MirrorBlock;
         var facing = item ? Direction.NORTH : state.get(HorizontalFacingBlock.FACING);
@@ -131,7 +136,7 @@ final class BedroomModel extends ForwardingBakedModel {
         int mask = wall ? Synapheia.mirrorMask(world, pos, state, front, inset)
                 : parts.length == 1 || returns != null ? 0 : BedroomFurniture.run(world, pos, state).ordinal();
         int bedding = state != null && state.getBlock() instanceof FourPosterBedBlock
-                ? FIRST_CLOTH + 2 * state.get(FourPosterBedBlock.BEDDING).ordinal() : 0;
+                ? FIRST_CLOTH + 2 * state.get(FourPosterBedBlock.BEDDING).ordinal() : defaultBedding;
         draw(parts[mask], pos, inset, bedding, out, result);
         if (wall) for (int i = 0; i < 4; i++) {
             if (Synapheia.mirrorReturn(world, pos, state, front, inset, mask, i)) {
@@ -155,12 +160,7 @@ final class BedroomModel extends ForwardingBakedModel {
                 sprite = library.sprite(tag);
                 if (tag != q.tag()) {
                     out.tag(tag);
-                    var original = library.sprite(q.tag());
-                    float du = (sprite.getMaxU() - sprite.getMinU()) / (original.getMaxU() - original.getMinU());
-                    float dv = (sprite.getMaxV() - sprite.getMinV()) / (original.getMaxV() - original.getMinV());
-                    for (int i = 0; i < 4; i++) out.uv(i,
-                            sprite.getMinU() + du * (q.u(i) - original.getMinU()),
-                            sprite.getMinV() + dv * (q.v(i) - original.getMinV()));
+                    SilkSprites.remap(q, out, library.sprite(q.tag()), sprite);
                 }
             } else {
                 sprite = library.sprite(q.tag());

@@ -13,14 +13,12 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import net.minecraft.state.StateManager;
 import net.minecraft.state.property.EnumProperty;
 import net.minecraft.state.property.IntProperty;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.DyeColor;
 import net.minecraft.util.Hand;
-import net.minecraft.util.StringIdentifiable;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
@@ -42,13 +40,7 @@ import static com.oliver.oikos.BedroomFurniture.matches;
 /** One two-by-three vertical slice per sleeping place. The frame is shared at any width. */
 public final class FourPosterBedBlock extends BedBlock implements BedroomFurniture {
     public static final IntProperty SECTION = IntProperty.of("section", 0, 2);
-    public enum Bedding implements StringIdentifiable {
-        SAGE, BLUE, WINE, IVORY, DUCK_EGG, CHARCOAL, BLUSH, OCHRE;
-
-        public String asString() { return name().toLowerCase(java.util.Locale.ROOT); }
-    }
-
-    public static final EnumProperty<Bedding> BEDDING = EnumProperty.of("bedding", Bedding.class);
+    public static final EnumProperty<SilkColour> BEDDING = SilkColour.legacyProperty("bedding");
     private static final Map<String, VoxelShape[][][][]> PROFILES = new ConcurrentHashMap<>();
     private final String wood, style;
     private final VoxelShape[][][][] shapes;
@@ -58,11 +50,7 @@ public final class FourPosterBedBlock extends BedBlock implements BedroomFurnitu
                 .pistonBehavior(PistonBehavior.DESTROY));
         this.wood = wood;
         this.style = style;
-        setDefaultState(getDefaultState().with(SECTION, 0).with(BEDDING, switch (style) {
-            case "modern" -> Bedding.SAGE;
-            case "georgian" -> Bedding.BLUE;
-            default -> Bedding.WINE;
-        }));
+        setDefaultState(getDefaultState().with(SECTION, 0).with(BEDDING, SilkColour.forStyle(style)));
         shapes = PROFILES.computeIfAbsent(style, FourPosterBedBlock::profiles);
     }
 
@@ -252,9 +240,7 @@ public final class FourPosterBedBlock extends BedBlock implements BedroomFurnitu
     @Override
     public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
                               Hand hand, BlockHitResult hit) {
-        if (player.getStackInHand(hand).isOf(asItem()) || player.getStackInHand(hand).isOf(Items.DEBUG_STICK)) {
-            return ActionResult.PASS;
-        }
+        if (!PrimaryUse.available(state, player, hand)) return ActionResult.PASS;
         var base = pos.down(state.get(SECTION));
         var mattress = world.getBlockState(base);
         if (!matches(state.with(SECTION, 0), mattress)) return ActionResult.PASS;

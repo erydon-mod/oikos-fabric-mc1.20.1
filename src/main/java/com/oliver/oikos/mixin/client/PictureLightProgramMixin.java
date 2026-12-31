@@ -1,6 +1,7 @@
 package com.oliver.oikos.mixin.client;
 
 import com.oliver.oikos.client.PictureLightShader;
+import com.oliver.oikos.client.ShotSilk;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,6 +23,14 @@ abstract class PictureLightProgramMixin {
     private static void oikos$pictureLight(Args args) {
         String fragment = args.get(5);
         String patched = PictureLightShader.adapt(args.get(0), fragment, args.get(6));
+        // A geometry or tessellation stage would have to relay the flat varying too.
+        if ((patched != fragment || !PictureLightShader.conflict(fragment)) && args.get(2) == null && args.get(3) == null && args.get(4) == null) {
+            var silk = ShotSilk.adapt(args.get(0), args.get(1), patched);
+            if (silk != null) {
+                args.set(1, silk.vertex());
+                patched = silk.fragment();
+            }
+        }
         if (patched != fragment) args.set(5, patched);
     }
 }

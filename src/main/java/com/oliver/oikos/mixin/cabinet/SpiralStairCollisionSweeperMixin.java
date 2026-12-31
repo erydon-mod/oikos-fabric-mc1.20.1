@@ -1,6 +1,7 @@
 package com.oliver.oikos.mixin.cabinet;
 
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
+import com.oliver.oikos.SinkProjection;
 import com.oliver.oikos.SpiralStairBlock;
 import net.minecraft.block.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class SpiralStairCollisionSweeperMixin {
     @ModifyReturnValue(method = "canInteractWithBlock", at = @At("RETURN"), remap = false)
     private static boolean oikos$reachTimberStair(boolean accepted, BlockState state, int outsideAxes) {
-        return accepted || outsideAxes == 2 && state.getBlock() instanceof SpiralStairBlock;
+        return accepted || outsideAxes == 2
+                && (state.getBlock() instanceof SpiralStairBlock || SinkProjection.diagonal(state));
     }
 }

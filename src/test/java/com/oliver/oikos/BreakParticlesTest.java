@@ -34,7 +34,9 @@ class BreakParticlesTest {
                     assertEquals(0, count, state::toString);
                     continue;
                 }
-                assertTrue(count > 0 && count <= (block instanceof ChairBlock ? 8 : 16), state::toString);
+                boolean paired = block instanceof ChairBlock || block instanceof DressingTableBlock
+                        || block instanceof BathroomBlock && BathroomBlock.isPaired(state);
+                assertTrue(count > 0 && count <= (paired ? 8 : 16), state::toString);
             }
         }
     }

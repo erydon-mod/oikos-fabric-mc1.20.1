@@ -224,8 +224,8 @@ class BedroomBlockTest {
             for (int i = 0; i < 36; i++) {
                 var at = first.east(i);
                 var foot = bed.placement(room, at, Direction.NORTH, i == 0 ? Direction.UP : Direction.EAST);
-                if (i == 0) foot = foot.with(BEDDING, Bedding.DUCK_EGG);
-                assertEquals(Bedding.DUCK_EGG, foot.get(BEDDING));
+                if (i == 0) foot = foot.with(BEDDING, SilkColour.DUCK_EGG);
+                assertEquals(SilkColour.DUCK_EGG, foot.get(BEDDING));
                 room.bed(at, foot);
             }
             for (int i = 0; i < 36; i++) {
@@ -238,7 +238,7 @@ class BedroomBlockTest {
             var centre = first.east(17);
             room.put(centre, room.getBlockState(centre).with(OCCUPIED, true));
             var canopy = centre.north().up(2);
-            var chosen = room.getBlockState(canopy).with(BEDDING, Bedding.OCHRE);
+            var chosen = room.getBlockState(canopy).with(BEDDING, SilkColour.IVORY);
             var original = Map.copyOf(room.blocks);
             assertFalse(dress(room.world(null), canopy, chosen, at -> !at.equals(first)));
             assertEquals(original, room.blocks);
@@ -247,11 +247,11 @@ class BedroomBlockTest {
             assertTrue(dress(room.world(null), canopy, chosen, at -> true));
             assertTrue(room.getBlockState(centre).get(OCCUPIED));
             assertTrue(room.getBlockState(centre.north()).get(OCCUPIED));
-            room.blocks.forEach((p,s) -> assertEquals(Bedding.OCHRE, s.get(BEDDING)));
+            room.blocks.forEach((p,s) -> assertEquals(SilkColour.IVORY, s.get(BEDDING)));
             room.put(centre, Blocks.AIR.getDefaultState());
             assertEquals(35 * 6, room.blocks.size());
-            assertTrue(dress(room.world(null), first, room.getBlockState(first).with(BEDDING, Bedding.BLUSH), at -> true));
-            room.blocks.forEach((p,s) -> assertEquals(p.getX() < 0 ? Bedding.BLUSH : Bedding.OCHRE, s.get(BEDDING)));
+            assertTrue(dress(room.world(null), first, room.getBlockState(first).with(BEDDING, SilkColour.BURGUNDY), at -> true));
+            room.blocks.forEach((p,s) -> assertEquals(p.getX() < 0 ? SilkColour.BURGUNDY : SilkColour.IVORY, s.get(BEDDING)));
             assertEquals(Run.RIGHT, run(room, centre.west(), room.getBlockState(centre.west())));
             assertEquals(Run.LEFT, run(room, centre.east(), room.getBlockState(centre.east())));
         }

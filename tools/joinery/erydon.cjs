@@ -24,14 +24,14 @@ function rotate(point, rotation) {
 
 // ErydonRawModelLoadingPlugin also accepts explicit vertices for mitres and
 // non-rectangular faces. The element's enclosing box is not their geometry.
-function faces(model) {
+function faces(model, name = 'model') {
   function checkGroup(group) {
     assert(!group.rotation, 'New group rotation needs importing');
     for (const child of group.children || []) checkGroup(child);
   }
   for (const group of model.groups || []) checkGroup(group);
   const result = [];
-  for (const element of model.elements) {
+  for (const [index, element] of model.elements.entries()) {
     const {from:[x,y,z],to:[u,v,w],rotation} = element;
     assert(!rotation?.rescale);
     const box = {
@@ -43,13 +43,11 @@ function faces(model) {
       down: [[x,y,w],[x,y,z],[u,y,z],[u,y,w]]
     };
     for (const [side,face] of Object.entries(element.faces)) {
-      let vertices = (face.erydon_vertices || box[side]).map(p => rotate(p,rotation));
-      if (face.erydon_normal_offset) {
-        const n = normal(...vertices);
-        const offset = face.erydon_normal_offset / Math.hypot(...n);
-        if (Number.isFinite(offset)) vertices=vertices.map(p=>p.map((a,i)=>a+n[i]*offset));
+      if (Object.hasOwn(face, 'erydon_normal_offset') && face.erydon_normal_offset !== 0) {
+        throw Error(name + ' element ' + index + '/' + side + ': legacy erydon_normal_offset ' +
+            face.erydon_normal_offset + ' cannot be imported. Use the fitted surface mesh.');
       }
-      result.push(vertices);
+      result.push((face.erydon_vertices || box[side]).map(p => rotate(p,rotation)));
     }
   }
   return result;
@@ -130,6 +128,9 @@ module.exports = function source(root) {
       components.set(id,result);
       return result;
     }
+    if (form === 'arch' || form === 'alcove' || form === 'surround') {
+      require('../frozen-geometry.cjs')('joinery');
+    }
     const raw = form==='alcove' || (form==='arch' && style!=='modern');
     const dir = (raw ? 'authoring_models' : 'models')+'/block/'+form+
         (form==='alcove' ? '' : '/'+style);
@@ -153,7 +154,7 @@ module.exports = function source(root) {
       }
     }
     assert(shape,key);
-    const result = {id,faces:!model.elements && !shape.length ? [] : faces(model),boxes:shape};
+    const result = {id,faces:!model.elements && !shape.length ? [] : faces(model, id),boxes:shape};
     if (form==='arch' && style==='gothic') spandrel(suffix,result.faces);
     faceCount+=result.faces.length;
     components.set(id,result);

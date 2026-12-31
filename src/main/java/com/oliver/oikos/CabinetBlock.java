@@ -6,7 +6,6 @@ import net.minecraft.block.HorizontalFacingBlock;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.state.StateManager;
@@ -230,7 +229,7 @@ public class CabinetBlock extends HorizontalFacingBlock {
     static BooleanProperty interaction(BlockState state, Direction face, boolean sneaking,
                                        ItemStack mainHand, ItemStack offHand) {
         // Minecraft tries the main hand first, even when the stick is in the offhand.
-        if (mainHand.isOf(Items.DEBUG_STICK) || offHand.isOf(Items.DEBUG_STICK)) return null;
+        if (PrimaryUse.reserved(mainHand) || PrimaryUse.reserved(offHand)) return null;
         if (sneaking) {
             return face.getAxis().isHorizontal() && state.contains(INLAY) && mainHand.isEmpty() && offHand.isEmpty()
                     ? INLAY : null;

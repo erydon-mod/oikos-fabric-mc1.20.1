@@ -3,7 +3,7 @@
   "textures": {
     "particle": "oikos:block/lights/brass",
     "brass": "oikos:block/lights/brass",
-    "porcelain": "oikos:block/lights/porcelain_lit"
+    "porcelain": "oikos:block/silk/ivory"
   },
   "elements": [
     {

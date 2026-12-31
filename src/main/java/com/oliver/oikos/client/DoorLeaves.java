@@ -159,7 +159,6 @@ final class DoorLeaves {
     private static final class Hinge implements Consumer<QuadView> {
         private final QuadEmitter out;
         private final int mask;
-        private final Direction hingeCap;
         private final float ox, oz, xx, xz, zx, zz, bookScale;
         private final boolean books;
 
@@ -182,9 +181,8 @@ final class DoorLeaves {
             zx = sign * (ix * sin - nx * cos);
             zz = sign * (iz * sin - nz * cos);
             float edge = left != reversed ? width : 0;
-            // A leaf opened from behind puts its opposite cap against the wall.
-            // Recess just the hinge end at 90 degrees, leaving the free edge flush.
-            hingeCap = size == DoorSwing.NARROW && !books ? (edge == 0 ? Direction.WEST : Direction.EAST) : null;
+            // At 90 degrees the cap lies exactly on the wall plane. It faces
+            // into the jamb, opposite the outward faces of the frame.
             float rear = reversed ? 0 : depth;
             ox = .5f + nx * .5f + ix * (RIM - .5f) - zx * rear - xx * edge;
             oz = .5f + nz * .5f + iz * (RIM - .5f) - zz * rear - xz * edge;
@@ -198,9 +196,8 @@ final class DoorLeaves {
             out.copyFrom(q).cullFace(null).nominalFace(null);
             Direction normal = q.lightFace();
             float ax = normal.getOffsetX(), az = normal.getOffsetZ();
-            float inset = hingeCap != null && q.cullFace() == hingeCap ? -ax / 1024f : 0;
             for (int i = 0; i < 4; i++) {
-                float x = q.x(i) + inset, z = q.z(i);
+                float x = q.x(i), z = q.z(i);
                 if (books) x = RIM + (x - RIM) * bookScale;
                 out.pos(i, ox + xx * x + zx * z, q.y(i), oz + xz * x + zz * z);
                 out.normal(i, xx * ax + zx * az, normal.getOffsetY(), xz * ax + zz * az);

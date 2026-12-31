@@ -41,13 +41,14 @@ def cut(wood, origin_x, origin_y, along, across, seed, variation=1, *, flush=Fal
     return sample
 
 
-def finish(boards, joint, *, grain_normal=None):
+def finish(boards, joint, *, grain_normal=None, joint_height=255):
     # Only the filler darkens the albedo. The shader lights the polished
     # edges from the normals. Compute slopes before cutting, including wrap.
     diffuse = boards[:, :, :3] * (1 - .24*joint[:, :, None])
     spec = np.full((N, N, 4), (198, 10, 4, 255), dtype=float)
     spec[:, :, 0] = boards[:, :, 3] - 70*joint
     normal = np.full((N, N, 4), (128, 128, 255, 255), dtype=float)
+    normal[joint, 3] = joint_height
     if grain_normal is not None:
         normal[:, :, :2] = grain_normal
     else:
@@ -76,7 +77,9 @@ def herringbone(wood):
         # without carving a reflective bevel across each end of the stave.
         xy = boards[:, :, 4:6]
         grain_normal = np.where(horizontal[:, :, None], xy, xy[:, :, ::-1])
-    return finish(boards, (along == 0) | (across == 0), grain_normal=grain_normal)
+    # LabPBR height 251 gives roughly 0.3 texel of relief in Complementary
+    # at depth 1.95. Only the existing one-texel filler sits below the polish.
+    return finish(boards, (along == 0) | (across == 0), grain_normal=grain_normal, joint_height=251)
 
 
 def basketweave():

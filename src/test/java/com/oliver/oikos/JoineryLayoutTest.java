@@ -8,6 +8,8 @@ import net.minecraft.fluid.FluidState;
 import net.minecraft.nbt.NbtHelper;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.registry.Registries;
+import net.minecraft.util.BlockMirror;
+import net.minecraft.util.BlockRotation;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
@@ -23,14 +25,23 @@ import java.util.List;
 import java.util.Map;
 
 import static net.minecraft.block.HorizontalFacingBlock.FACING;
+import static net.minecraft.state.property.Properties.LAYERS;
 import static org.junit.jupiter.api.Assertions.*;
 
-class JoineryLayoutTest {
+public class JoineryLayoutTest {
     private static final BlockPos BASE = new BlockPos(-16,64,15);
     private static final List<PanelDoorBlock.Mount> ARCH_OFFSETS = List.of(
             PanelDoorBlock.Mount.ARCH, PanelDoorBlock.Mount.REVEAL, PanelDoorBlock.Mount.ARCH_CENTRE);
 
     @BeforeAll static void register() { BookshelfBlockTest.registerFurniture(); }
+
+    public static Map<BlockPos, BlockState> arch(String name, Direction front) {
+        return new Wall(name, front, 2, 3).cells;
+    }
+
+    public static Map<BlockPos, BlockState> alcove(String name, Direction front, int width, int height) {
+        return new Wall(name, front, width, height).cells;
+    }
 
     private static class Wall implements BlockView, BookshelfDoorBlock.PanelAccess {
         final Map<BlockPos,BlockState> cells = new HashMap<>();
@@ -233,8 +244,83 @@ class JoineryLayoutTest {
         assertEquals(initial, wall.cells);
     }
 
+    @Test void anArchLayerExtendsOnItsEdgesAndGrowsOnlyAtTheTarget() {
+        for (String wood : Oikos.WOODS) for (String style : List.of("modern","georgian","gothic")) {
+            String name = wood + "_" + style + "_arch";
+            var solid = Oikos.JOINERY.get(name);
+            var frame = (JoineryBlock) Oikos.JOINERY.get(name + "_layer");
+            var item = frame.asItem().getDefaultStack();
+            assertFalse(solid.getDefaultState().contains(LAYERS));
+            assertFalse(Oikos.JOINERY.get(wood + "_" + style + "_alcove").getDefaultState().contains(LAYERS));
+            assertFalse(ArchDoorFit.isArch(frame.getDefaultState()));
+            for (var front : Direction.Type.HORIZONTAL) {
+                var initial = frame.placement(front, front.rotateYClockwise(), Blocks.STONE.getDefaultState());
+                assertEquals(1, initial.get(LAYERS));
+                assertEquals(front, initial.get(FACING));
+                var state = initial;
+                for (int i = 1; i < 8; i++) {
+                    var next = initial.with(LAYERS, i + 1);
+                    for (var side : Direction.values()) {
+                        assertSame(side == front ? next : null, frame.grow(state, side, item, true, false));
+                        assertNull(frame.grow(state, side, item, true, true));
+                        assertNull(frame.grow(state, side, item, false, true));
+                        assertNull(frame.grow(state, side, item, false, false));
+                        assertNull(frame.grow(state, side, solid.asItem().getDefaultStack(), true, false));
+                        if (side.getAxis() != front.getAxis()) assertSame(initial, frame.placement(side, front, state));
+                    }
+                    state = next;
+                }
+                assertNull(frame.grow(state, front, item, true, false));
+                assertNull(frame.grow(state, front, item, true, true));
+            }
+        }
+    }
+
+    @Test void eachSectionKeepsItsThicknessThroughLayoutEditsAndStructureTransforms() {
+        for (var style : List.of("modern", "gothic", "georgian")) for (var front : Direction.Type.HORIZONTAL) {
+            for (int width = 1; width <= 6; width++) {
+                var full = new Wall("oak_" + style + "_arch", front, width, 6);
+                var wall = new Wall("oak_" + style + "_arch_layer", front, width, 6);
+                for (int x = 0; x < width; x++) for (int y = 0; y < 6; y++)
+                    wall.cells.put(wall.pos(x,y), wall.old.with(LAYERS, (x + y) % 8 + 1));
+                var edit = new SynapheiaColumns(wall.getBottomY(), wall.getHeight());
+                edit.markJoinery(BASE);
+                edit.applyJoinery(wall, wall.cells::put);
+                for (int x = 0; x < width; x++) for (int y = 0; y < 6; y++) {
+                    var at = wall.pos(x,y);
+                    var state = wall.state(at);
+                    int depth = (x + y) % 8 + 1;
+                    assertEquals(depth, state.get(LAYERS));
+                    assertEquals(full.names(x,y), wall.names(x,y));
+                    var rotated = state.rotate(BlockRotation.CLOCKWISE_90);
+                    assertSame(state.with(FACING, front.rotateYClockwise()), rotated);
+                    for (var mirror : List.of(BlockMirror.FRONT_BACK, BlockMirror.LEFT_RIGHT)) {
+                        var reflected = state.mirror(mirror);
+                        assertEquals(mirror.apply(front), reflected.get(FACING));
+                        assertEquals(wall.names(width - 1 - x,y), List.of(wall.frame.meshes(wall.frame.index(reflected))));
+                        assertSame(state, reflected.mirror(mirror));
+                    }
+                    for (boolean shadow : List.of(false,true)) {
+                        var baseline = shadow ? JoineryBlock.shadow(full.state(at), full, at)
+                                : full.state(at).getCollisionShape(full, at);
+                        var actual = shadow ? JoineryBlock.shadow(state, wall, at) : state.getCollisionShape(wall, at);
+                        if (!shadow) assertSame(actual, state.getCullingShape(wall, at));
+                        assertEquals(baseline.isEmpty(), actual.isEmpty());
+                        if (actual.isEmpty()) continue;
+                        var axis = front.getAxis();
+                        double anchor = front.getDirection() == Direction.AxisDirection.POSITIVE ? 0 : 1;
+                        assertEquals(anchor + (baseline.getMin(axis)-anchor)*depth/8, actual.getMin(axis), 1.e-8);
+                        assertEquals(anchor + (baseline.getMax(axis)-anchor)*depth/8, actual.getMax(axis), 1.e-8);
+                        assertEquals(baseline.getMax(Direction.Axis.Y), actual.getMax(Direction.Axis.Y));
+                        if (depth == 8) assertSame(baseline, actual);
+                    }
+                }
+            }
+        }
+    }
+
     @Test void aTurnReversesTheWholeArchAndPreflightsTheFarJamb() {
-        for (var front : Direction.Type.HORIZONTAL) for (String form : List.of("arch","surround","alcove")) {
+        for (var front : Direction.Type.HORIZONTAL) for (String form : List.of("arch","arch_layer","surround","alcove")) {
             var wall = new Wall("walnut_gothic_"+form,front,3,5);
             var original = Map.copyOf(wall.cells);
             var old = wall.names(2,4);

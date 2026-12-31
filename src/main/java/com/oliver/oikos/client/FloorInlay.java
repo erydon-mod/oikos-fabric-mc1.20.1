@@ -15,11 +15,24 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
-/** An independent top-face pass. Plain timber can complete a run without drawing any trim itself. */
+/** Independent borders on each exposed plane. Plain timber can complete a run without drawing any trim itself. */
 final class FloorInlay {
     static final int TILES = 47;
     private static final int CENTRE = 26;
+    // Compatibility for the original 108 floor IDs only. Their cutout
+    // textures reveal the world-selected grain on the uncut tread below.
+    private static final Pattern LEGACY = Pattern.compile(
+            "(oak|walnut|ebony)_(polished|herringbone|basketweave|floorboards)_(modern|gothic|georgian)_(block|layer|stairs)");
+
+    static void requireLegacy(String path, String trim) {
+        var match = LEGACY.matcher(path);
+        if (!match.matches() || !trim.equals(match.group(1) + "_" + match.group(3))) {
+            throw new IllegalArgumentException("Unsupported cutout floor inlay " + path + " (" + trim
+                    + "). Fit the border and grain on one surface before registering this design.");
+        }
+    }
 
     // Project each upward face into the same 1x1 cell as the 6x6 grain.
     // Corners are NW, NE, SW, SE. Heights and the underside are in eighths.
@@ -81,6 +94,12 @@ final class FloorInlay {
     static final class Library {
         private final RenderMaterial material;
         private final Sprite[] tiles;
+        private final Map<PolishedGeometry.Face, InlayFace> fitted = new HashMap<>();
+
+        private synchronized InlayFace face(PolishedGeometry.Face face) {
+            if (face.side() == Direction.UP || face.side() != Direction.DOWN && face.cull() == null) return null;
+            return fitted.computeIfAbsent(face, f -> new InlayFace(f, tiles));
+        }
         private final Map<List<PolishedGeometry.Face>, List<List<BakedQuad>>> shapes = new HashMap<>();
 
         Library(Renderer renderer, Sprite[] tiles) {
@@ -88,7 +107,7 @@ final class FloorInlay {
             this.tiles = tiles;
         }
 
-        synchronized List<List<BakedQuad>> variants(List<PolishedGeometry.Face> treads) {
+        private synchronized List<List<BakedQuad>> variants(List<PolishedGeometry.Face> treads) {
             return shapes.computeIfAbsent(treads, faces -> {
                 var result = new ArrayList<List<BakedQuad>>(TILES);
                 for (int i = 0; i < TILES; i++) {
@@ -111,7 +130,7 @@ final class FloorInlay {
                 int v = 8*i;
                 var p = corners[i];
                 data[v] = Float.floatToRawIntBits(p.x());
-                // Two Sodium position steps above the substrate, also safe on Indigo.
+                // Existing cutout overlays only. See requireLegacy at registration.
                 data[v+1] = Float.floatToRawIntBits(p.y() + 1/1024f);
                 data[v+2] = Float.floatToRawIntBits(p.z());
                 data[v+3] = -1;
@@ -138,6 +157,10 @@ final class FloorInlay {
         cull = !self.stepped && self.top[0] == 8 ? Direction.UP : null;
         variants = library.variants(self.treads);
         icon = new Selection(variants.get(0), false);
+    }
+
+    InlayFace face(PolishedGeometry.Face face) {
+        return library.face(face);
     }
 
     RenderMaterial material() {
@@ -169,8 +192,46 @@ final class FloorInlay {
         return self.joins(level, edge, 0) ? level : null;
     }
 
-    Selection select(BlockView world, BlockPos pos) {
-        if (world == null || pos == null) return icon;
+    // Horizontal corner indices of the left and right ends in texture space.
+    private record Ends(int left, int right) {}
+    private static final Ends[] ENDS = {null, null, new Ends(1,0), new Ends(2,3), new Ends(0,2), new Ends(3,1)};
+
+    private boolean wallJoin(Floor other, Ends ends, int du, int dy) {
+        if (du == 0) {
+            return vertical(other, ends.left, ends.left, dy) && vertical(other, ends.right, ends.right, dy);
+        }
+        int here = du < 0 ? ends.left : ends.right;
+        int there = du < 0 ? ends.right : ends.left;
+        if (dy != 0) return vertical(other, here, there, dy);
+        // Join only when the entire seam meets, never through an air gap or
+        // across the step between a suspended layer and the surface below.
+        return self.top[here] == other.top[there] && self.base[here] == other.base[there];
+    }
+
+    private boolean vertical(Floor other, int here, int there, int dy) {
+        return dy > 0 ? self.top[here] == 8 && other.base[there] == 0
+                : self.base[here] == 0 && other.top[there] == 8;
+    }
+
+    private Floor neighbour(BlockView world, BlockPos pos, BlockPos.Mutable at, Direction side, int index) {
+        if (side == Direction.DOWN) {
+            // Viewed from below, increasing V points north.
+            var edge = RING[(8-index)&7];
+            var other = layouts.floors.get(world.getBlockState(at.set(pos, edge.dx, 0, edge.dz)));
+            return self.matches(other) && self.base[edge.a] == other.base[edge.a ^ edge.flip]
+                    && self.base[edge.b] == other.base[edge.b ^ edge.flip] ? other : null;
+        }
+        var edge = RING[index];
+        var other = layouts.floors.get(world.getBlockState(at.set(pos,
+                edge.dx * side.getOffsetZ(), -edge.dz, -edge.dx * side.getOffsetX())));
+        return self.matches(other) && wallJoin(other, ENDS[side.ordinal()], edge.dx, -edge.dz) ? other : null;
+    }
+
+    record Finish(int tile, boolean carryHerringbone) {}
+    private static final Finish ISOLATED = new Finish(0, false);
+
+    Finish finish(BlockView world, BlockPos pos, Direction side) {
+        if (world == null || pos == null) return ISOLATED;
         var at = new BlockPos.Mutable();
         int mask = 0;
         // Reuse the connection probes. A corner of a one-block rim only
@@ -183,7 +244,8 @@ final class FloorInlay {
                     int edges = (1 << (i-1)) | (1 << ((i+1) & 7));
                     if ((mask & edges) != edges) continue;
                 }
-                var adjacent = neighbour(world, pos, at, RING[i]);
+                var adjacent = side == Direction.UP ? neighbour(world, pos, at, RING[i])
+                        : neighbour(world, pos, at, side, i);
                 if (adjacent == null) continue;
                 mask |= 1 << i;
                 if (adjacent.trim == null) {
@@ -192,7 +254,13 @@ final class FloorInlay {
                 }
             }
         }
-        var trim = variants.get(Synapheia.connectedTileIndex(mask));
-        return new Selection(trim, !trim.isEmpty() && herringbone && !otherFinish);
+        int tile = Synapheia.connectedTileIndex(mask);
+        return new Finish(tile, tile != CENTRE && herringbone && !otherFinish);
+    }
+
+    Selection select(BlockView world, BlockPos pos) {
+        if (world == null || pos == null) return icon;
+        var finish = finish(world, pos, Direction.UP);
+        return new Selection(variants.get(finish.tile), finish.carryHerringbone);
     }
 }

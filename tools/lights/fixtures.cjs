@@ -49,6 +49,9 @@ const names = {
 const groups = new Map();
 // Three sixteenths from the soffit to the flat field, in model units.
 const rise = 12;
+// Each shallower coffer raises the rose another eighth. One and two
+// layers share a deck height because the single layer has a finer carving.
+const higher = [20, 28, 36, 44, 52, 60];
 const lift = ([x, y, z]) => [x, y + rise, z];
 
 function addGroup(id, y0, z0) {
@@ -126,6 +129,7 @@ function fitting(style, build, type) {
   // Share fittings between lit/unlit states and, for the urn, all silk colours.
   const profiles = type === 'spot' ? [''] : type === 'table' && style === 'modern'
     ? ['', '/round', '/large', '/large/round'] : ['', '/large'];
+  if (style === 'gothic' && type === 'desk') profiles.push('/grand');
   for (const prefix of profiles) {
     const large = prefix.startsWith('/large');
     const body = [],
@@ -134,7 +138,8 @@ function fitting(style, build, type) {
     // Share shades, candles, bowls and rims. Only the suspension above
     // them changes length when a rose moves into a coffer.
     const stays = type === 'pendant' ? [] : null;
-    for (const face of build(type, 'body', false, large, { stays, round: prefix.endsWith('/round') })) {
+    for (const face of build(type, 'body', false, large, { stays, round: prefix.endsWith('/round'),
+      grand: prefix === '/grand' })) {
       if (face.kind === 'flame' || face.kind === 'heart') flames.push(face);
       else if (diffusers.has(face.kind)) shades.push(face);
       else body.push(face);
@@ -165,6 +170,11 @@ function fitting(style, build, type) {
       const longer = [];
       build(type, 'body', false, large, { rise, stays: longer });
       group(prefix + '/raised_stays', longer);
+      for (const h of higher) {
+        const extended = [];
+        build(type, 'body', false, large, { rise: h, stays: extended });
+        group(prefix + '/raised_stays_' + h, extended);
+      }
     } else if (type === 'flush' && !large) {
       group('/raised', body, false, lift);
       group('/raised/off', shades, false, lift);
@@ -200,12 +210,14 @@ function fitting(style, build, type) {
       const first = part === 'rod' ? 0 : style === 'gothic' ? 2 : 1;
       const metal = style === 'gothic' ? 'iron' : 'bronze';
       if (part === 'top') {
-        group(
-          '/raised_top',
-          style === 'modern'
-            ? build(type, part, false, false, { rise })
-            : gothic('chain', { first: first - rise / 4, metal })
-        );
+        for (const h of [rise, ...higher]) {
+          group(
+            h === rise ? '/raised_top' : '/raised_top_' + h,
+            style === 'modern'
+              ? build(type, part, false, false, { rise: h })
+              : gothic('chain', { first: first - h / 4, metal })
+          );
+        }
       }
       group(
         '/' + part,
@@ -233,4 +245,5 @@ for (const rim of ['brass', 'silver', 'black', 'white']) {
 }
 
 // The sixteen-light wheel and its drip trays span just over two blocks.
-write(path.join(__dirname, '../../src/main/resources/assets/oikos/fixtures'), groups, (quad) => quad, 36);
+// Extended stays reach almost a block above the owning cell.
+write(path.join(__dirname, '../../src/main/resources/assets/oikos/fixtures'), groups, (quad) => quad, 60);

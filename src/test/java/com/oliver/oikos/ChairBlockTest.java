@@ -197,8 +197,10 @@ class ChairBlockTest {
                 var item = other.asItem().getDefaultStack();
                 for (var face : Direction.values()) {
                     assertEquals(other == table && face == Direction.UP, TableBlock.canRaise(low, item, face, true, false));
-                    assertEquals(other == table, TableBlock.canRaise(low, item, face, true, true));
+                    assertFalse(TableBlock.canRaise(low, item, face, true, true));
+                    assertFalse(TableBlock.canRaise(low, item, face, false, false));
                     assertFalse(TableBlock.canRaise(low, item, face, false, true));
+                    assertFalse(TableBlock.canRaise(full, item, face, true, false));
                     assertFalse(TableBlock.canRaise(full, item, face, true, true));
                 }
             }

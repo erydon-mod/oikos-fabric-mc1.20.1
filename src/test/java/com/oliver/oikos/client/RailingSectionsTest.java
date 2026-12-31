@@ -1,7 +1,11 @@
 package com.oliver.oikos.client;
 
 import com.oliver.oikos.Oikos;
+import com.oliver.oikos.LightFixture;
+import com.oliver.oikos.PictureLightBlock;
+import com.oliver.oikos.options.OptionPolicy;
 import com.oliver.oikos.RailingBlock;
+import com.oliver.oikos.SofaBlock;
 import net.minecraft.Bootstrap;
 import net.minecraft.SharedConstants;
 import net.minecraft.block.BlockState;
@@ -52,6 +56,31 @@ class RailingSectionsTest {
         }
     }
 
+    @Test void grandCandelabraUsesOneOwnerForTheCrownAndOverhangingCandles() {
+        var world = new Scene();
+        var block = Oikos.LIGHTS.stream().filter(l -> l.fixture() == LightFixture.GOTHIC_DESK)
+                .findFirst().orElseThrow();
+        var single = block.getDefaultState();
+        var property = PictureLightBlock.CANDLE_SIZE;
+        var large = single.cycle(property);
+        var grand = large.cycle(property);
+        assertTrue(PictureLightBlock.large(large));
+        assertTrue(PictureLightBlock.grand(grand));
+        assertSame(single, grand.cycle(property));
+        world.rail(P, grand);
+        assertEquals(java.util.List.of(single, large, grand), OptionPolicy.choices(world, P, grand, property));
+        assertTrue(block.projects(grand, -1, 0));
+        assertFalse(block.projects(large, -1, 0));
+        for (var hit : new BlockHitResult[]{world.pick(.5, 1.2), world.pick(.5 + 13d/64, 1.1),
+                world.pick(.5 + 40d/64, .8), world.pick(.5 - 40d/64, .8)}) {
+            assertEquals(HitResult.Type.BLOCK, hit.getType());
+            assertEquals(P, hit.getBlockPos());
+            assertEquals(P, DoorTargeting.interactionHit(world, hit).getBlockPos());
+        }
+        assertEquals(HitResult.Type.MISS, world.pick(.5 + 34d/64, .92).getType());
+        assertEquals(1, world.cells.size());
+    }
+
     @Test void aLoweredTwoByOneSpanCanBePickedOutsideBothOwnerCells() {
         var world = new Scene();
         var slab = Oikos.RAILINGS.get(0).getDefaultState().with(RailingBlock.PROFILE,RailingBlock.Profile.HALF);
@@ -87,6 +116,44 @@ class RailingSectionsTest {
             assertEquals(HitResult.Type.BLOCK,hit.getType());
             assertEquals(P,hit.getBlockPos());
             assertEquals(P.getY(), DoorTargeting.interactionHit(world,hit).getPos().y);
+        }
+    }
+
+    @Test void onlyHighSofaBacksCanBePickedAcrossASectionBoundary() {
+        var owner = P.down();
+        for (String style : new String[]{"modern", "gothic", "georgian"}) {
+            var sofa = Oikos.SOFAS.stream().filter(b -> b.style().equals(style)).findFirst().orElseThrow();
+            var world = new Scene();
+            for (var front : Direction.Type.HORIZONTAL) {
+                var state = sofa.getDefaultState().with(SofaBlock.FACING, front);
+                world.cells.put(owner, state);
+                RailingSections.sofaChanged(world, owner, state);
+                assertFalse(RailingSections.near(world, P)); // no diagonal searches for a sofa
+                assertFalse(RailingSections.sofaBelow(world, P.east()));
+                assertEquals(!style.equals("georgian"), RailingSections.sofaBelow(world, P));
+                var target = Vec3d.ofCenter(P).withAxis(Direction.Axis.Y,
+                        P.getY() + (style.equals("gothic") ? 34 : 1) / 64.0);
+                var eye = target.offset(front, 2);
+                var end = target.offset(front, -2);
+                var miss = BlockHitResult.createMissed(end, front.getOpposite(), BlockPos.ofFloored(end));
+                var hit = DoorTargeting.pick(world, eye, miss, null);
+                if (style.equals("georgian")) {
+                    assertSame(miss, hit);
+                    continue;
+                }
+                assertEquals(HitResult.Type.BLOCK, hit.getType());
+                assertEquals(owner, hit.getBlockPos());
+                assertEquals(P, BlockPos.ofFloored(hit.getPos()));
+                assertEquals(front, hit.getSide());
+                assertEquals(target.y, hit.getPos().y);
+                var packet = DoorTargeting.interactionHit(world, hit);
+                assertEquals(owner, packet.getBlockPos());
+                assertEquals(front, packet.getSide());
+                assertEquals((double) P.getY(), packet.getPos().y);
+                assertSame(packet, DoorTargeting.interactionHit(world, packet));
+                var wall = new BlockHitResult(target.offset(front, .5), front, P, false);
+                assertSame(wall, DoorTargeting.pick(world, eye, wall, null));
+            }
         }
     }
 

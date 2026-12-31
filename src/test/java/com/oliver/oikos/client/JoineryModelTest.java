@@ -1,27 +1,39 @@
 package com.oliver.oikos.client;
 
+import com.google.gson.Gson;
 import com.oliver.oikos.BlindBlock;
 import com.oliver.oikos.DebugStickProperties;
 import com.oliver.oikos.JoineryBlock;
+import com.oliver.oikos.JoineryLayoutTest;
 import com.oliver.oikos.Oikos;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.enums.SlabType;
 import net.minecraft.client.render.block.BlockModels;
+import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.util.ModelIdentifier;
+import net.minecraft.state.property.Properties;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Direction;
 import net.minecraft.world.EmptyBlockView;
 import net.minecraft.world.WorldAccess;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static com.oliver.oikos.client.BookshelfDoorPreviewTest.render;
+import static com.oliver.oikos.client.BookshelfPreviewTest.SLOTS;
 import static com.oliver.oikos.client.BookshelfPreviewTest.bake;
+import static com.oliver.oikos.client.BookshelfPreviewTest.timberOffset;
 import static com.oliver.oikos.client.BookshelfPreviewTest.withAtlas;
 import static net.minecraft.block.HorizontalFacingBlock.FACING;
 import static org.junit.jupiter.api.Assertions.*;
@@ -41,7 +53,8 @@ class JoineryModelTest {
                     assertTrue(SodiumTerrain.furniture(model));
                     boolean fixed = false;
                     if (block instanceof JoineryBlock frame) {
-                        assertEquals(List.of(FACING), DebugStickProperties.visible(block.getStateManager().getProperties(),
+                        assertEquals(state.contains(JoineryBlock.LAYERS) ? List.of(FACING, JoineryBlock.LAYERS)
+                                : List.of(FACING), DebugStickProperties.visible(block.getStateManager().getProperties(),
                                 state, EmptyBlockView.INSTANCE, P));
                         fixed = frame.index(state) >= 0;
                         if (!fixed && state != block.getDefaultState().with(FACING, state.get(FACING))) continue;
@@ -60,7 +73,7 @@ class JoineryModelTest {
                         // ERYDON's carved relief crosses the seam. In particular,
                         // the Georgian cap and the sides of an alcove project.
                         float lip = block instanceof BlindBlock ? 0 : path.endsWith("surround") ? .03f
-                                : path.endsWith("arch") ? .31f : .53f;
+                                : path.contains("_arch") ? .31f : .53f;
                         int[] count = {0};
                         render(wall,P,model).forEach(q -> {
                             ++count[0];
@@ -74,12 +87,88 @@ class JoineryModelTest {
                         });
                         boolean blank = fixed ? state.getCollisionShape(EmptyBlockView.INSTANCE, P).isEmpty()
                                 : masks == 2 ? m == 1 && state.get(BlindBlock.POSITION) == BlindBlock.Position.RAISED
-                                : m == 15 && !path.endsWith("alcove") || m == 7 && path.endsWith("arch");
+                                : m == 15 && !path.endsWith("alcove") || m == 7 && path.contains("_arch");
                         assertEquals(blank, count[0]==0, state+" mask "+m);
                     }
                 }
             });
         });
+    }
+
+    @Test void layeredArchesKeepTheirProfileAndReprojectTheGrainAtEveryDepth() throws IOException {
+        var drawings = new LinkedHashMap<String,List<float[]>>();
+        withAtlas(sprites -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            for (var path : List.of("oak_gothic_arch_layer", "walnut_georgian_arch_layer", "ebony_modern_arch_layer")) {
+                String wood = path.split("_")[0];
+                var fallback = bake(path, Direction.NORTH, sprites[0]);
+                for (var front : Direction.Type.HORIZONTAL) {
+                    var cells = JoineryLayoutTest.arch(path, front);
+                    for (var pos : cells.keySet()) {
+                        var delta = pos.subtract(new BlockPos(-16,64,15));
+                        var original = new ArrayList<float[]>();
+                        for (int layers = 8; layers > 0; layers--) {
+                            var state = cells.get(pos).with(JoineryBlock.LAYERS, layers);
+                            cells.put(pos, state);
+                            var model = models.wrap(fallback, BlockModels.getModelId(state), null, id -> {
+                                var parts = id.getTextureId().getPath().split("/");
+                                return sprites[timberOffset(parts[1]) + Integer.parseInt(parts[2])];
+                            });
+                            var terrain = new SodiumTerrain(null,pos,new SodiumTerrain.Scratch());
+                            var slots = new ArrayList<Integer>();
+                            terrain.preview(() -> model.getQuads(state, null, null).forEach(q ->
+                                    slots.add(Math.round(q.getSprite().getMinU() * SLOTS))));
+                            int[] next = {0};
+                            var axis = front.getAxis() == Direction.Axis.X ? 0 : 2;
+                            float anchor = front.getDirection() == Direction.AxisDirection.POSITIVE ? 0 : 1;
+                            int depth = layers;
+                            render(cells,pos,model).forEach(q -> {
+                                int index = next[0]++;
+                                int slot = slots.get(index);
+                                var face = q.lightFace();
+                                int dx = (int)Math.floor((q.x(0)+q.x(1)+q.x(2)+q.x(3))/4);
+                                int dy = (int)Math.floor((q.y(0)+q.y(1)+q.y(2)+q.y(3))/4);
+                                int dz = (int)Math.floor((q.z(0)+q.z(1)+q.z(2)+q.z(3))/4);
+                                int tile = Synapheia.repeatTileIndex(pos.getX()+dx,pos.getY()+dy,pos.getZ()+dz,face);
+                                boolean inlay = slot != timberOffset(wood) + tile;
+                                if (inlay) {
+                                    assertEquals("oak", wood);
+                                    assertEquals(timberOffset(Oikos.inlayWood(wood)) + tile, slot);
+                                }
+                                var row = new float[22];
+                                row[0] = inlay ? 1 : 0;
+                                row[1] = tile;
+                                for (int i=0; i<4; i++) {
+                                    float u = q.u(i)*SLOTS - slot, v = q.v(i);
+                                    assertEquals(Synapheia.u(face,q.x(i)-dx,q.z(i)-dz), u, .002);
+                                    assertEquals(Synapheia.v(face,q.y(i)-dy,q.z(i)-dz), v, .002);
+                                    int k = 2+5*i;
+                                    row[k] = q.x(i); row[k+1] = q.y(i); row[k+2] = q.z(i);
+                                    row[k+3] = 16*u; row[k+4] = 16*v;
+                                    if (depth < 8) for (int j=0; j<3; j++) {
+                                        float full = original.get(index)[k+j];
+                                        float expected = j == axis ? anchor + (full - anchor)*depth/8 : full;
+                                        assertEquals(expected, row[k+j], 1e-6);
+                                    }
+                                }
+                                if (depth == 8) original.add(row.clone());
+                                if (front == Direction.NORTH && (depth == 1 || depth == 3 || depth == 8)) {
+                                    for (int k=2; k<22; k+=5) {
+                                        row[k] += delta.getX();
+                                        row[k+1] += delta.getY();
+                                    }
+                                    drawings.computeIfAbsent(path+"/"+depth, ignored -> new ArrayList<>()).add(row);
+                                }
+                            });
+                            assertEquals(original.size(), next[0]);
+                            assertEquals(slots.size(), next[0]);
+                        }
+                    }
+                }
+            }
+        });
+        assertEquals(9, drawings.size());
+        Files.writeString(Path.of("arch-layers.json"),new Gson().toJson(drawings));
     }
 
     @Test void gothicArchHasMatchingInlaidSpandrelsOnBothFacesOnlyAboveTheOpening() {
@@ -111,6 +200,103 @@ class JoineryModelTest {
                     });
                     assertTrue(count[0] >= 24, "Four carved lobes plus the inlaid diamonds");
                     assertEquals(count[0], count[1]);
+                }
+            }
+        });
+    }
+
+    @Test void modernAlcovesCloseTheUndersideOnlyAtExposedBottomCells() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var slab = Blocks.OAK_SLAB.getDefaultState();
+            for (var wood : Oikos.WOODS) {
+                String path = wood + "_modern_alcove";
+                var fallback = bake(path, Direction.NORTH, atlas[0]);
+                for (var front : Direction.Type.HORIZONTAL) {
+                    for (int width = 1; width <= 3; width++) for (int height = 1; height <= 3; height++) {
+                        var cells = JoineryLayoutTest.alcove(path, front, width, height);
+                        int bottom = cells.keySet().stream().mapToInt(BlockPos::getY).min().orElseThrow();
+                        cells.forEach((pos, state) -> {
+                            var model = models.wrap(fallback, BlockModels.getModelId(state), null, id -> atlas[0]);
+                            checkBase(cells, pos, model, pos.getY() == bottom);
+                            if (pos.getY() != bottom) return;
+                            var supported = new HashMap<>(cells);
+                            supported.put(pos.down(), Blocks.STONE.getDefaultState());
+                            checkBase(supported, pos, model, false);
+                            supported.put(pos.down(), slab.with(Properties.SLAB_TYPE, SlabType.TOP));
+                            checkBase(supported, pos, model, false);
+                            supported.put(pos.down(), slab.with(Properties.SLAB_TYPE, SlabType.BOTTOM));
+                            checkBase(supported, pos, model, true);
+                            supported.put(pos.down(), Blocks.OAK_STAIRS.getDefaultState().with(FACING, front));
+                            checkBase(supported, pos, model, true, front);
+                        });
+                    }
+                }
+            }
+        });
+    }
+
+    private static void checkBase(Map<BlockPos, BlockState> cells, BlockPos pos,
+                                  BakedModel model, boolean exposed) {
+        checkBase(cells, pos, model, exposed, null);
+    }
+
+    private static void checkBase(Map<BlockPos, BlockState> cells, BlockPos pos,
+                                  BakedModel model, boolean exposed, Direction highStep) {
+        float x0 = highStep == Direction.WEST ? .5f : 0, x1 = highStep == Direction.EAST ? .5f : 1;
+        float z0 = highStep == Direction.NORTH ? .5f : 0, z1 = highStep == Direction.SOUTH ? .5f : 1;
+        var faces = new ArrayList<Direction>();
+        render(cells, pos, model).forEach(q -> {
+            if (q.y(0) != 0 || q.y(1) != 0 || q.y(2) != 0 || q.y(3) != 0) return;
+            faces.add(q.lightFace());
+            assertNull(q.cullFace(), "The support has already clipped the exposed area");
+            int corners = 0;
+            for (int i = 0; i < 4; i++) {
+                assertTrue(q.x(i) == x0 || q.x(i) == x1);
+                assertTrue(q.z(i) == z0 || q.z(i) == z1);
+                corners |= 1 << ((q.x(i) == x1 ? 1 : 0) + (q.z(i) == z1 ? 2 : 0));
+                assertEquals(Synapheia.u(q.lightFace(), q.x(i), q.z(i)), q.u(i)*SLOTS, .002);
+                assertEquals(Synapheia.v(q.lightFace(), q.y(i), q.z(i)), q.v(i), .002);
+            }
+            assertEquals(15, corners);
+            assertEquals(q.lightFace().getOffsetY(), q.faceNormal().y(), 1e-6);
+        });
+        assertEquals(exposed ? List.of(Direction.UP, Direction.DOWN) : List.of(), faces,
+                () -> cells.get(pos) + " above " + cells.get(pos.down()));
+    }
+
+    @Test void gothicAlcovesUseTheArchInlayOnTheFrontOfEveryCrownOnly() {
+        withAtlas(atlas -> {
+            for (var wood : Oikos.WOODS) {
+                var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+                String path = wood + "_gothic_alcove";
+                var frame = (JoineryBlock) Oikos.JOINERY.get(path);
+                var fallback = bake(path, Direction.NORTH, atlas[0]);
+                for (var front : Direction.Type.HORIZONTAL) {
+                    for (int section = 0; section < frame.sections(); section++) {
+                        int index = section;
+                        var state = frame.getStateManager().getStates().stream()
+                                .filter(s -> s.get(FACING) == front && frame.index(s) == index)
+                                .findFirst().orElseThrow();
+                        var model = models.wrap(fallback, BlockModels.getModelId(state), null, id ->
+                                atlas[id.getTextureId().getPath().split("/")[1].equals(wood) ? 0 : 4]);
+                        int[] inlays = {0};
+                        render(Map.of(P,state), P, model).forEach(q -> {
+                            if (q.u(0) < atlas[4].getMinU()) return;
+                            assertEquals(front, q.lightFace());
+                            for (int i = 0; i < 4; i++) {
+                                float depth = .5f - front.getOffsetX()*(q.x(i)-.5f) - front.getOffsetZ()*(q.z(i)-.5f);
+                                assertTrue(depth < 0 && depth >= -.04f);
+                            }
+                            inlays[0]++;
+                        });
+                        int expected = switch (section) {
+                            case 0 -> 48;             // two small roses
+                            case 2, 3, 6, 8 -> 32;   // one rose and two diamonds
+                            default -> 0;
+                        };
+                        assertEquals(expected, inlays[0], path + " " + front + " section " + section);
+                    }
                 }
             }
         });

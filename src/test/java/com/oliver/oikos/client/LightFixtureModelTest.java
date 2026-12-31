@@ -2,11 +2,13 @@ package com.oliver.oikos.client;
 
 import com.oliver.oikos.BedsideBlock;
 import com.oliver.oikos.CeilingLightBlock;
+import com.oliver.oikos.CofferedCeilingBlock;
 import com.oliver.oikos.DressingTableBlock;
 import com.oliver.oikos.LightFixture;
 import com.oliver.oikos.Oikos;
 import com.oliver.oikos.PanellingBlock;
 import com.oliver.oikos.PictureLightBlock;
+import com.oliver.oikos.SilkColour;
 import com.oliver.oikos.WoodLayerBlock;
 import net.fabricmc.fabric.api.renderer.v1.material.BlendMode;
 import net.fabricmc.fabric.impl.client.indigo.renderer.IndigoRenderer;
@@ -48,6 +50,7 @@ class LightFixtureModelTest {
     private static LightFixtureModel wrap(OikosClient.Models models, BakedModel base, ModelIdentifier id, Sprite[] atlas) {
         return assertInstanceOf(LightFixtureModel.class, models.wrap(base, id, null, texture -> {
             var path = texture.getTextureId().getPath();
+            if (path.startsWith("block/silk/")) return atlas[3];
             assertTrue(path.startsWith("block/lights/"));
             if (path.endsWith("_lit") || path.contains("/flame") || path.contains("/heart")) return atlas[1];
             if (path.endsWith("/wick")) return atlas[2];
@@ -85,14 +88,16 @@ class LightFixtureModelTest {
                     boolean lit = end && state.get(PictureLightBlock.LIT);
                     boolean candles = fixture.flames != null && end;
                     assertEquals(candles, quads.stream().anyMatch(q -> q.getSprite() == atlas[2]));
-                    assertEquals(lit, quads.stream().anyMatch(q -> q.getSprite() == atlas[1]));
+                    assertEquals(lit, quads.stream().anyMatch(q -> q.getSprite() == atlas[1]
+                            || q.getSprite() == atlas[3] && !q.hasShade()));
                     int[] count = {0};
                     render(Map.of(POS, state), POS, model).forEach(q -> {
                         if (q.material().blendMode() == BlendMode.CUTOUT) {
                             assertTrue(lit && candles && q.material().emissive());
                         } else assertEquals(BlendMode.SOLID, q.material().blendMode());
                         assertEquals(1, q.faceNormal().length(), .015);
-                        assertEquals(quads.get(count[0]++).getSprite() == atlas[1], q.material().emissive());
+                        var sprite = quads.get(count[0]++).getSprite();
+                        assertEquals(sprite == atlas[1] || lit && sprite == atlas[3], q.material().emissive());
                         if (q.material().emissive()) assertEquals(0xf000f0, q.lightmap(0));
                     });
                     assertEquals(quads.size(), count[0]);
@@ -230,8 +235,9 @@ class LightFixtureModelTest {
                 var base = bake(fixture.id, Direction.NORTH, atlas[0]);
                 if (fixture.spotlight()) continue;
                 double small = 0;
-                for (var size : PictureLightBlock.Size.values()) {
-                    var state = block.getDefaultState().with(PictureLightBlock.SIZE, size);
+                var property = PictureLightBlock.sizeProperty(fixture);
+                for (var size : property.getValues()) {
+                    var state = block.getDefaultState().with(property, size);
                     var model = models.wrap(base, BlockModels.getModelId(state), null, texture -> atlas[0]);
                     var world = (BlockRenderView) Proxy.newProxyInstance(getClass().getClassLoader(),
                             new Class<?>[]{BlockRenderView.class}, (proxy, method, args) -> Blocks.AIR.getDefaultState());
@@ -314,26 +320,32 @@ class LightFixtureModelTest {
     }
 
     @Test
-    void silkChangesOnlyThePleatedClothAtBothSizesAndInBothSwitchStates() {
+    void silkChangesOnlyTheClothAtEverySizeProfileAndSwitchState() {
         withAtlas(atlas -> {
             var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
-            var block = Oikos.LIGHTS.stream().filter(b -> b.fixture() == LightFixture.GOTHIC_TABLE)
-                    .findFirst().orElseThrow();
-            var base = bake(block.fixture().id, Direction.NORTH, atlas[0]);
-            var silk = new java.util.EnumMap<PictureLightBlock.Silk, Sprite>(PictureLightBlock.Silk.class);
-            for (var colour : PictureLightBlock.Silk.values()) silk.put(colour, atlas[colour.ordinal() + 1]);
-            for (var state : block.getStateManager().getStates()) {
-                var model = models.wrap(base, BlockModels.getModelId(state), null, texture -> {
-                    var path = texture.getTextureId().getPath();
-                    for (var entry : silk.entrySet()) {
-                        if (path.contains("/silk_" + entry.getKey().asString())) return entry.getValue();
-                    }
-                    return atlas[0];
-                });
-                var quads = model.getQuads(state, null, null);
-                var selected = silk.get(state.get(PictureLightBlock.SILK));
-                assertTrue(quads.stream().anyMatch(q -> q.getSprite() == selected));
-                assertTrue(quads.stream().allMatch(q -> q.getSprite() == selected || q.getSprite() == atlas[0]));
+            for (var block : Oikos.LIGHTS) {
+                var fixture = block.fixture();
+                if (!fixture.tableLamp()) continue;
+                var base = bake(fixture.id, Direction.NORTH, atlas[0]);
+                for (var state : block.getStateManager().getStates()) {
+                    var model = models.wrap(base, BlockModels.getModelId(state), null, texture -> {
+                        String path = texture.getTextureId().getPath();
+                        for (var dye : SilkColour.values()) {
+                            if (path.equals("block/" + dye.path(false))) return atlas[1 + 2 * dye.ordinal()];
+                            if (path.equals("block/" + dye.path(true))) return atlas[2 + 2 * dye.ordinal()];
+                        }
+                        return atlas[0];
+                    });
+                    var quads = model.getQuads(state, null, null);
+                    var colour = state.get(PictureLightBlock.silkProperty(fixture));
+                    var selected = atlas[1 + 2 * colour.ordinal()];
+                    var edge = atlas[2 + 2 * colour.ordinal()];
+                    assertTrue(quads.stream().anyMatch(q -> q.getSprite() == selected), state::toString);
+                    assertEquals(fixture == LightFixture.MODERN_TABLE, quads.stream().anyMatch(q -> q.getSprite() == edge));
+                    assertTrue(quads.stream().anyMatch(q -> q.getSprite() == atlas[0]));
+                    assertTrue(quads.stream().allMatch(q -> q.getSprite() == selected || q.getSprite() == edge
+                            || q.getSprite() == atlas[0]), state::toString);
+                }
             }
         });
     }
@@ -349,7 +361,7 @@ class LightFixtureModelTest {
                 var model = models.wrap(base, BlockModels.getModelId(state), null, texture -> {
                     var path = texture.getTextureId().getPath();
                     if (path.equals("block/lights/bronze")) return atlas[1];
-                    if (path.startsWith("block/lights/oyster")) return atlas[2];
+                    if (path.startsWith("block/silk/") && !path.endsWith("_border")) return atlas[2];
                     return atlas[0];
                 });
                 var quads = model.getQuads(state, null, null);
@@ -458,6 +470,53 @@ class LightFixtureModelTest {
     }
 
     @Test
+    void thinnerCoffersKeepEveryRoseSeatedAndThePendantBowlAtItsOriginalHeight() {
+        withAtlas(atlas -> {
+            var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
+            var full = Oikos.COFFERS.get(0).getDefaultState();
+            for (var block : Oikos.LIGHTS) {
+                var fixture = block.fixture();
+                if (fixture.mount != LightFixture.Mount.CEILING) continue;
+                var base = bake(fixture.id, Direction.NORTH, atlas[0]);
+                for (var state : block.getStateManager().getStates()) {
+                    if (!state.get(PictureLightBlock.LIT) || PictureLightBlock.facing(state) != Direction.NORTH) continue;
+                    if (fixture.pendant() && switch (state.get(CeilingLightBlock.PART)) {
+                        case ROD, BOTTOM -> true;
+                        default -> false;
+                    }) continue;
+                    var model = wrap(models, base, BlockModels.getModelId(state), atlas);
+                    boolean bridge = !fixture.pendant() && PictureLightBlock.large(state);
+                    var flat = new DoubleSummaryStatistics();
+                    render(Map.of(POS, state), POS, model).forEach(q -> {
+                        for (int i = 0; i < 4; i++) flat.accept(q.y(i));
+                    });
+                    for (int n = 1; n < 8; n++) {
+                        double seat = bridge ? CofferedCeilingBlock.rim(n) : CofferedCeilingBlock.deck(n);
+                        var cells = Map.of(POS, state, POS.up(), full.with(CofferedCeilingBlock.LAYERS, n));
+                        var world = (BlockRenderView) Proxy.newProxyInstance(getClass().getClassLoader(),
+                                new Class<?>[]{BlockRenderView.class}, (proxy, method, args) ->
+                                        cells.getOrDefault(args[0], Blocks.AIR.getDefaultState()));
+                        var sodium = new ArrayList<BakedQuad>();
+                        new SodiumTerrain(world, POS).render(() -> sodium.addAll(model.getQuads(state, null, null)));
+                        var heights = new DoubleSummaryStatistics();
+                        int[] index = {0};
+                        render(cells, POS, model).forEach(q -> {
+                            var data = sodium.get(index[0]++).getVertexData();
+                            for (int i = 0; i < 4; i++) {
+                                assertEquals(q.y(i), Float.intBitsToFloat(data[i * 8 + 1]));
+                                heights.accept(q.y(i));
+                            }
+                        });
+                        assertEquals(sodium.size(), index[0]);
+                        assertEquals(1 + seat, heights.getMax(), 1e-5, state::toString);
+                        assertEquals(flat.getMin() + (fixture.pendant() ? 0 : seat), heights.getMin(), 1e-5, state::toString);
+                    }
+                }
+            }
+        });
+    }
+
+    @Test
     void fabricAndSodiumLowerBothTheLampAndItsEmissiveSurfacesWithTheDesk() {
         withAtlas(atlas -> {
             var models = new OikosClient.Models(IndigoRenderer.INSTANCE);
@@ -491,7 +550,10 @@ class LightFixtureModelTest {
                         var original = full.get(index[0]);
                         var moved = sodium.get(index[0]++);
                         assertSame(original.getSprite(), moved.getSprite());
-                        assertEquals(original.getSprite() == atlas[1], q.material().emissive());
+                        // The same dye is used on both switch states. Light is carried by the material.
+                        assertEquals(original.getSprite() == atlas[1] || original.getSprite() == atlas[3]
+                                && lamp.get(PictureLightBlock.LIT), q.material().emissive());
+                        assertEquals(q.material().emissive(), moved.getVertexData()[6] == 0xf000f0);
                         for (int i = 0; i < 4; i++) {
                             assertEquals(Float.intBitsToFloat(original.getVertexData()[8*i + 1]) + shift, q.y(i));
                             assertEquals(q.y(i), Float.intBitsToFloat(moved.getVertexData()[8*i + 1]));
@@ -515,7 +577,7 @@ class LightFixtureModelTest {
                 if (!block.wallMounted()) continue;
                 var base = bake(block.fixture().id, Direction.NORTH, atlas[0]);
                 for (var front : Direction.Type.HORIZONTAL) {
-                    for (var size : PictureLightBlock.Size.values()) {
+                    for (var size : PictureLightBlock.SIZE.getValues()) {
                         var lamp = block.getDefaultState().with(PictureLightBlock.FACING, front).with(PictureLightBlock.SIZE, size);
                         for (int offset : new int[]{0, 4, 7}) {
                             var state = lamp.with(PictureLightBlock.OFFSET, offset);

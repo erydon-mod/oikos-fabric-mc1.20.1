@@ -22,3 +22,7 @@ Fabric 1.20.1 builds include [Indium 1.0.36](https://modrinth.com/mod/indium/ver
 by comp500 as an unmodified nested client mod. Its Apache License 2.0 and
 upstream notices remain inside the nested JAR. See the
 [Indium source](https://github.com/comp500/Indium).
+
+## Cinzel
+
+The options UI includes the unmodified Cinzel Regular font, copyright 2020 The Cinzel Project Authors and copyright 2012 Natanael Gama. The [full SIL Open Font License and attribution](src/main/resources/META-INF/licenses/Cinzel-OFL-1.1.txt) accompany the font in this mod.

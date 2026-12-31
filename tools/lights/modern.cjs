@@ -354,7 +354,15 @@ module.exports = function build(type, part = 'body', icon = false, large = false
       const anchor = rise ? Math.sign(x) * 15 : x;
       if (part === 'body' || part === 'top') {
         const start = faces.length;
-        tube([anchor, rise - 3.36, 0], [x, -section[part][1][0], 0], 0.24, A);
+        if (rise > 12) {
+          // The new sloping stays join vertical sockets and rods. Use
+          // their horizontal end rings exactly, with no internal caps.
+          const ring = (centre, y) => Array.from({length: 10}, (_, i) =>
+            [centre + .24 * sin(tau * i / 10), y, -.24 * cos(tau * i / 10)]);
+          strip(ring(anchor, rise - 3.36), ring(x, -section[part][1][0]), A);
+        } else {
+          tube([anchor, rise - 3.36, 0], [x, -section[part][1][0], 0], 0.24, A);
+        }
         if (stays) stays.push(...faces.splice(start));
         if (part === 'top') continue;
         section.body.shift();

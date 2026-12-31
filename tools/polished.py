@@ -11,8 +11,19 @@ def board(start, end):
             "faces": {face: {"texture": "#wood"} for face in (*DIRECTIONS, "up", "down")}}
 
 
+def verify_legacy_borders(woods, styles):
+    """Keep the old cutout renderer restricted to the original floors."""
+    for values, known in ((woods, {"oak", "walnut", "ebony"}),
+                          (styles, {"modern", "gothic", "georgian"}),
+                          (FLOOR_SHAPES, {"stairs", "block", "layer"})):
+        new = set(values) - known
+        if new:
+            raise ValueError(f"Unsupported cutout floor inlay {sorted(new)}. Fit the border to the grain first.")
+
+
 def inlaid_models(woods, styles, floor_states, register, model):
     """The renderer adds the border, so reuse the plain floor geometry."""
+    verify_legacy_borders(woods, styles)
     by_style = {style: [] for style in styles}
     for style, ids in by_style.items():
         for wood in woods:

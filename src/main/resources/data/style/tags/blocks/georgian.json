@@ -25,9 +25,15 @@
     "oikos:walnut_georgian_table",
     "oikos:oak_georgian_table",
     "oikos:ebony_georgian_table",
+    "oikos:walnut_georgian_sofa",
+    "oikos:oak_georgian_sofa",
+    "oikos:ebony_georgian_sofa",
     "oikos:walnut_georgian_arch",
     "oikos:oak_georgian_arch",
     "oikos:ebony_georgian_arch",
+    "oikos:walnut_georgian_arch_layer",
+    "oikos:oak_georgian_arch_layer",
+    "oikos:ebony_georgian_arch_layer",
     "oikos:walnut_georgian_alcove",
     "oikos:oak_georgian_alcove",
     "oikos:ebony_georgian_alcove",
@@ -93,6 +99,11 @@
     "oikos:ebony_floorboards_georgian_layer",
     "oikos:ebony_floorboards_georgian_stairs",
     "oikos:bronze_georgian_railing",
-    "oikos:iron_georgian_railing"
+    "oikos:iron_georgian_railing",
+    "oikos:georgian_shower_cubicle",
+    "oikos:georgian_bath",
+    "oikos:georgian_sink",
+    "oikos:georgian_toilet",
+    "oikos:georgian_bidet"
   ]
 }

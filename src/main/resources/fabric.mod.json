@@ -13,8 +13,9 @@
   "license": "LicenseRef-Oliver-Restricted-1.0",
   "environment": "*",
   "entrypoints": {
-    "main": ["com.oliver.oikos.Oikos"],
+    "main": ["com.oliver.oikos.options.Options", "com.oliver.oikos.Oikos"],
     "client": [
+      "com.oliver.oikos.options.OptionsClient",
       "com.oliver.oikos.client.RendererNotice",
       "com.oliver.oikos.client.OikosClient"
     ]

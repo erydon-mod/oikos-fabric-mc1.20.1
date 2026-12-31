@@ -42,7 +42,7 @@ class OikosLightingTest {
             var block = Registries.BLOCK.get(id);
             if (!(block instanceof PictureLightBlock || block instanceof MirrorBlock
                     || block instanceof SwitchBlock || block instanceof CorniceBlock
-                    || block instanceof ChairBlock || block instanceof TableBlock
+                    || block instanceof ChairBlock || block instanceof TableBlock || block instanceof BathroomBlock
                     || block instanceof JoineryBlock || block instanceof BedsideBlock
                     || block instanceof DressingTableBlock || block instanceof FourPosterBedBlock
                     || block instanceof CofferedCeilingBlock)) continue;
@@ -51,7 +51,8 @@ class OikosLightingTest {
                 var view = new NoChunkReads(state);
                 assertEquals(!Block.isShapeFullCube(original) && state.getFluidState().isEmpty(),
                         state.isTransparent(view, CHUNK_CORNER), state::toString);
-                assertEquals(block instanceof CofferedCeilingBlock ? view.getMaxLightLevel() : 0,
+                assertEquals(block instanceof CofferedCeilingBlock && state.get(CofferedCeilingBlock.LAYERS) == 8
+                                ? view.getMaxLightLevel() : 0,
                         state.getOpacity(view, CHUNK_CORNER), state::toString);
             }
         }

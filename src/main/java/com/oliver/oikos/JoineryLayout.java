@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.zip.GZIPInputStream;
 
 /** Generated alongside the meshes. One immutable design per style, shared by
- * both timbers. The server never needs the client renderer to load a shape. */
+ * all timbers. The server never needs the client renderer to load a shape. */
 final class JoineryLayout {
     private record Section(String[] meshes, double[][] collision, double[][] shadow) {}
     private record Design(int limit, Section[] sections, int[] lookup) {}
@@ -27,16 +27,22 @@ final class JoineryLayout {
     private final Design design;
     private final AtomicReferenceArray<VoxelShape> shapes;
 
-    private final int[] jambs;
+    private final int[] jambs, reflections;
 
     private JoineryLayout(Design design, boolean arch) {
         this.design = design;
-        shapes = new AtomicReferenceArray<>(design.sections.length * 8);
+        shapes = new AtomicReferenceArray<>(design.sections.length * 8 * (arch ? 8 : 1));
         jambs = new int[design.sections.length];
+        reflections = new int[design.sections.length];
         if (!arch) return;
+        int n = design.limit;
+        // A mirror reverses the columns as viewed from the reflected front.
+        for (int w = 1; w <= n; w++) for (int h = 1; h <= n; h++) {
+            for (int x = 0; x < w; x++) for (int y = 0; y < h; y++)
+                reflections[select(w, h, x, y, true)] = select(w, h, w - 1 - x, y, true);
+        }
         // An arch's crown curves over the opening. Mount every hinge in its
         // column at the inner edge of the straight jamb, measured at the foot.
-        int n = design.limit;
         for (int width = 2; width <= n; width++) {
             var base = design.sections[select(width, n, 0, n-1, true)];
             int rim = 0;
@@ -49,6 +55,7 @@ final class JoineryLayout {
     }
 
     int jamb(int index) { return index < 0 ? 0 : jambs[index]; }
+    int reflected(int index) { return reflections[index]; }
 
     int baseJamb(int width) {
         return jamb(select(width, design.limit, 0, design.limit-1, true));
@@ -97,12 +104,17 @@ final class JoineryLayout {
         return design.lookup[slot * 2 + (hearth ? 0 : 1)];
     }
 
-    VoxelShape shape(int section, Direction front, boolean shadow) {
-        int key = section * 8 + front.getHorizontal() + (shadow ? 4 : 0);
+    VoxelShape shape(int section, Direction front, boolean shadow, int depth) {
+        int key = ((8 - depth) * design.sections.length + section) * 8 + front.getHorizontal() + (shadow ? 4 : 0);
         var shape = shapes.get(key);
         if (shape == null) {
-            var part = design.sections[section];
-            shape = grid(shadow ? part.shadow : part.collision, front);
+            if (depth == 8) {
+                var part = design.sections[section];
+                shape = grid(shadow ? part.shadow : part.collision, front);
+            } else {
+                var original = shape(section, front, shadow, 8);
+                shape = original instanceof Grid grid ? grid.atDepth(front, depth) : original;
+            }
             if (!shapes.compareAndSet(key, null, shape)) return shapes.get(key);
         }
         return shape;
@@ -143,8 +155,26 @@ final class JoineryLayout {
     }
 
     private static final class Grid extends ArrayVoxelShape {
+        private final BitSetVoxelSet cells;
+        private final double[][] axes;
+
         Grid(BitSetVoxelSet cells, double[][] axes) {
             super(cells, axes[0], axes[1], axes[2]);
+            this.cells = cells;
+            this.axes = axes;
+        }
+
+        // Only the depth coordinates change. Share the carved section's
+        // immutable occupancy grid and its two other axes across all depths.
+        Grid atDepth(Direction front, int layers) {
+            int axis = front.getAxis() == Direction.Axis.X ? 0 : 2;
+            double anchor = front.getDirection() == Direction.AxisDirection.POSITIVE ? 0 : 1;
+            double[][] adjusted = axes.clone();
+            adjusted[axis] = axes[axis].clone();
+            for (int i = 0; i < adjusted[axis].length; i++) {
+                adjusted[axis][i] = anchor + (axes[axis][i] - anchor) * layers / 8;
+            }
+            return new Grid(cells, adjusted);
         }
     }
 }

@@ -39,7 +39,7 @@ public final class SpotlightMount {
 
     static double rise(BlockView world, BlockPos pos, BlockState support) {
         if (support == null || support.isAir()) return -1;
-        if (support.getBlock() instanceof CofferedCeilingBlock) return CofferedCeilingBlock.RECESS;
+        if (support.getBlock() instanceof CofferedCeilingBlock) return CofferedCeilingBlock.deck(support.get(Properties.LAYERS));
         if (support.getBlock() instanceof PanellingBlock) return veneer(support);
         if (support.contains(Properties.LAYERS) && support.contains(WoodLayerBlock.TOP)) {
             return support.get(WoodLayerBlock.TOP) ? (8 - support.get(Properties.LAYERS)) / 8d : 0;

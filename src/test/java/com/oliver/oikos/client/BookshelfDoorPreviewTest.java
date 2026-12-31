@@ -207,9 +207,32 @@ class BookshelfDoorPreviewTest {
         Leaf left = new Leaf(width), right = new Leaf(width);
         int[] counts = new int[6]; // frame, bank, seam, near pull, far pull, backing
         BitSet[] frame = { new BitSet(), new BitSet() };
+        int[] hingeCaps = {0};
         mesh.forEach(q -> {
             if (open && x > 0 && x < width - 1 && y == 1) fail("interior door piece");
             int slot = binding.slot(q);
+            // The complete hinge cap is exactly on the wall plane at 90°.
+            // Its inward normal keeps it distinct from the outward rail.
+            if (open && width == 1 && q.lightFace() == opening.getOpposite()
+                    && depth(front, q, 0) == (opening == front ? 0 : 64)) {
+                assertNull(q.cullFace());
+                assertTrue(slot < BOOKS);
+                var span = new DoubleSummaryStatistics();
+                var height = new DoubleSummaryStatistics();
+                for (int i = 0; i < 4; i++) {
+                    assertEquals(opening == front ? 0 : 64, depth(front, q, i));
+                    float u = across(front, q, i);
+                    span.accept(opening == front ? u : 64 - u);
+                    height.accept(q.y(i));
+                    assertEquals(1 - q.y(i), q.v(i), .00001);
+                }
+                assertEquals(-13, span.getMin(), .00001, "The case projects over the adjacent wall");
+                assertEquals(3, span.getMax(), .00001, "Meet the inner jamb edge");
+                assertEquals(0, height.getMin());
+                assertEquals(1, height.getMax());
+                hingeCaps[0]++;
+                return;
+            }
             if (outside(q, front)) {
                 assertTrue(open, "closed door extends outside its block");
                 boolean atLeft = width == 1 ? across(front, q, 0) < 32 : x == 0;
@@ -280,6 +303,7 @@ class BookshelfDoorPreviewTest {
                 counts[slot < JOINTS ? 1 : 2]++;
             }
         });
+        assertEquals(open && width == 1 ? 1 : 0, hingeCaps[0]);
         int pullPerFace = y == 0 ? handleFaces / 2 : 0;
         int fixed = !open && x == width - 1 ? pullPerFace : 0;
         assertEquals(fixed, counts[3]);
@@ -405,6 +429,14 @@ class BookshelfDoorPreviewTest {
         Direction join = onLeft ? front.rotateYCounterclockwise() : front.rotateYClockwise();
         mesh.forEach(q -> {
             int slot = binding.slot(q);
+            // The narrow leaf projects 13 texels into this neighbouring
+            // cell. No shelf face at either wall plane can face inward too.
+            if (q.lightFace().getAxis() == front.getAxis()) {
+                float plane = q.lightFace() == front ? 64 : 0;
+                assertFalse(depth(front, q, 0) == plane && depth(front, q, 1) == plane
+                        && depth(front, q, 2) == plane && depth(front, q, 3) == plane,
+                        "An inward shelf face competes with the open case");
+            }
             if (join == q.cullFace()) {
                 assertTrue(slot < BOOKS, "only the outer wood face may remain against the jamb");
                 edges[2]++;

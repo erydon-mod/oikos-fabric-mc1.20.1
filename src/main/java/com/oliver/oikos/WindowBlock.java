@@ -10,7 +10,6 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemPlacementContext;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
@@ -135,7 +134,7 @@ public abstract class WindowBlock extends HorizontalFacingBlock {
 
     BlockState corner(BlockView world, BlockPos pos, BlockState state, Direction side, Direction preferred,
                       boolean direct, boolean sneaking) {
-        if (secondaryFacing(state) != null || direct && (side.getAxis().isVertical() || sneaking)) return null;
+        if (sneaking || secondaryFacing(state) != null || direct && side.getAxis().isVertical()) return null;
         Direction requested = !direct && side.getAxis().isHorizontal() ? side : preferred;
         var face = state.get(FACING);
         if (requested.getAxis() == face.getAxis() || matches(read(world, pos.offset(requested)), this, face)) return null;
@@ -230,8 +229,8 @@ public abstract class WindowBlock extends HorizontalFacingBlock {
 
     @Override public ActionResult onUse(BlockState state, World world, BlockPos pos, PlayerEntity player,
                                          Hand hand, BlockHitResult hit) {
-        if (hand != Hand.MAIN_HAND || player.isSneaking() || hit.getSide().getAxis().isVertical()
-                || player.isHolding(Items.DEBUG_STICK) || player.isHolding(asItem())) return ActionResult.PASS;
+        if (player.isSneaking() || hit.getSide().getAxis().isVertical()
+                || !PrimaryUse.available(state, player, hand)) return ActionResult.PASS;
         if (world.isClient) return ActionResult.SUCCESS;
         boolean open = !state.get(OPEN);
         if (player.isSpectator() || !player.canModifyBlocks()

@@ -17,13 +17,13 @@ function read(name,flight=false) {
     folder,'block/wall/georgian/wall_georgian_'+name+'.json');
   const model=JSON.parse(fs.readFileSync(file,'utf8'));
   files++;
-  return model.elements.flatMap(element=>{
+  return model.elements.flatMap((element, index)=>{
     const {rotation,from,to}=element;
     const centre=source.rotate(from.map((v,i)=>(v+to[i])/2),rotation);
     const rail=Math.abs(to[2]-from[2])>8;
     const slope=rotation.axis==='x'&&rotation.angle!==0;
     const halfWidth=Math.min(3,Math.abs(to[0]-from[0])/2);
-    const faces=source.faces({elements:[element]});
+    const faces=source.faces({elements:[element]}, file + '[' + index + ']');
     originalFaces+=faces.length;
     return faces.map(pts=>({pts,centre,rail,slope,halfWidth}));
   });

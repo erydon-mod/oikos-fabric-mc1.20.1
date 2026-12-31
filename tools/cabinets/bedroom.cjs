@@ -1,6 +1,7 @@
 // All dimensions are in texels. Cloth, enamel and braid use flat swatches.
 // The two shelf origins are Y=0 and Y=28.
 module.exports = function bedroom(variant, box) {
+  if (variant === 0 || variant === 2) require('../frozen-geometry.cjs')('cabinets');
   const linen = '#f0dfbd',
     milk = '#fff2d9',
     honey = '#deb77b',

@@ -346,7 +346,7 @@ class PanellingBlockTest {
     }
 
     @Test
-    void sneakingWithBothHandsEmptyAtEitherFaceOfACarvedPanelTogglesIt() {
+    void carvedFacesToggleWithOtherItemsButKeepTheMatchingPanelForLayering() {
         var empty = ItemStack.EMPTY;
         var stick = new ItemStack(Items.DEBUG_STICK);
         for (var panel : Oikos.PANELLING) {
@@ -356,7 +356,11 @@ class PanellingBlockTest {
                     boolean target = state.contains(INLAY) && (covers(state, face) || covers(state, face.getOpposite()))
                             && (panel.style().equals("gothic") || part != DADO && part != EXTRA);
                     assertEquals(target, canToggle(state, face, true, empty, empty));
-                    assertFalse(canToggle(state, face, false, empty, empty));
+                    assertEquals(target, canToggle(state, face, false, empty, empty));
+                    assertEquals(target, canToggle(state, face, false, new ItemStack(Items.STONE), empty));
+                    assertFalse(canToggle(state, face, false, new ItemStack(panel), empty));
+                    assertFalse(canToggle(state, face, false, new ItemStack(Items.WATER_BUCKET), empty));
+                    assertFalse(canToggle(state, face, true, new ItemStack(Items.STONE), empty));
                     assertFalse(canToggle(state, face, true, stick, empty));
                     assertFalse(canToggle(state, face, true, empty, stick));
                 }

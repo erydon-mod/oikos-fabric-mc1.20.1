@@ -63,7 +63,7 @@ final class CofferModel extends ForwardingBakedModel {
 
     private final class Group {
         final Direction normal, cull;
-        final AtomicReferenceArray<List<BakedQuad>> tiles = new AtomicReferenceArray<>(Synapheia.TILES);
+        final AtomicReferenceArray<List<BakedQuad>> tiles = new AtomicReferenceArray<>(8 * Synapheia.TILES);
 
         Group(Direction normal, Direction cull, List<BakedQuad> base) {
             this.normal = normal;
@@ -71,30 +71,41 @@ final class CofferModel extends ForwardingBakedModel {
             tiles.set(0, base);
         }
 
-        List<BakedQuad> at(BlockPos pos) {
-            int tile = Synapheia.repeatTileIndex(pos.getX(), pos.getY(), pos.getZ(), normal);
-            var result = tiles.get(tile);
+        List<BakedQuad> at(BlockPos pos, int layers, boolean mount) {
+            int tile = pos == null ? 0 : Synapheia.repeatTileIndex(pos.getX(), pos.getY(), pos.getZ(), normal);
+            int index = (8 - layers) * Synapheia.TILES + tile;
+            var result = tiles.get(index);
             if (result == null) {
-                result = tiles.get(0).stream().map(q -> retexture(q, tile)).toList();
-                tiles.set(tile, result);
+                result = tiles.get(0).stream().map(q -> fit(q, tile, layers, mount)).toList();
+                if (!tiles.compareAndSet(index, null, result)) return tiles.get(index);
             }
             return result;
         }
     }
 
     // Keep the UVs of mitred mouldings, dentils and rotated inlay instead of projecting a flat face.
-    private BakedQuad retexture(BakedQuad quad, int tile) {
+    private BakedQuad fit(BakedQuad quad, int tile, int layers, boolean mount) {
         Sprite old = quad.getSprite();
         Sprite next;
         if (old == main[0]) next = main[tile];
         else if (old == inlay[0]) next = inlay[tile];
-        else return quad;
+        else next = old;
         int[] data = quad.getVertexData().clone();
         float u = (next.getMaxU()-next.getMinU()) / (old.getMaxU()-old.getMinU());
         float v = (next.getMaxV()-next.getMinV()) / (old.getMaxV()-old.getMinV());
         for (int i = 0; i < data.length; i += data.length / 4) {
             float du = Float.intBitsToFloat(data[i+4]) - old.getMinU();
             float dv = Float.intBitsToFloat(data[i+5]) - old.getMinV();
+            if (layers < 8) {
+                float y = Float.intBitsToFloat(data[i+1]);
+                // The outer board reaches the fixed ceiling. An external
+                // fitting stays put, so lengthen only its timber shaft.
+                float target = mount
+                        ? y < 1/16f ? y : y + (float)(CofferedCeilingBlock.deck(layers) - CofferedCeilingBlock.RECESS)
+                        : y == 1 ? 1 : (float)CofferedCeilingBlock.rim(layers) + (layers == 1 ? y/3 : y);
+                data[i+1] = Float.floatToRawIntBits(target);
+                if (quad.getFace().getAxis().isHorizontal()) dv += (y - target) * (old.getMaxV() - old.getMinV());
+            }
             data[i+4] = Float.floatToRawIntBits(next.getMinU() + du*u);
             data[i+5] = Float.floatToRawIntBits(next.getMinV() + dv*v);
         }
@@ -108,30 +119,40 @@ final class CofferModel extends ForwardingBakedModel {
     public void emitBlockQuads(BlockRenderView world, BlockState state, BlockPos pos, Supplier<Random> random,
                                RenderContext context) {
         var mount = CofferedCeilingBlock.mount(world.getBlockState(pos.down()));
-        emit(parts.get(Mount.NONE), pos, context, null);
-        if (mount != Mount.NONE) emit(parts.get(mount), pos, context, null);
+        int layers = state.get(CofferedCeilingBlock.LAYERS);
+        emit(Mount.NONE, layers, pos, context, null);
+        if (mount != Mount.NONE) emit(mount, layers, pos, context, null);
     }
 
     @Override
     public List<BakedQuad> getQuads(BlockState state, Direction side, Random random) {
         var terrain = SodiumTerrain.current();
-        if (terrain == null || state == null) return wrapped.getQuads(state, side, random);
+        if (state == null) return wrapped.getQuads(null, side, random);
+        int layers = state.get(CofferedCeilingBlock.LAYERS);
+        if (terrain == null || terrain.world == null) {
+            if (layers == 8) return wrapped.getQuads(state, side, random);
+            var result = new ArrayList<BakedQuad>();
+            for (var group : parts.get(Mount.NONE))
+                if (group.cull == side) result.addAll(group.at(null, layers, false));
+            return result;
+        }
         if (side != null) return List.of();
         var mount = CofferedCeilingBlock.mount(terrain.world.getBlockState(terrain.pos.down()));
         var result = new ArrayList<BakedQuad>(320);
-        emit(parts.get(Mount.NONE), terrain.pos, null, result);
-        if (mount != Mount.NONE) emit(parts.get(mount), terrain.pos, null, result);
+        emit(Mount.NONE, layers, terrain.pos, null, result);
+        if (mount != Mount.NONE) emit(mount, layers, terrain.pos, null, result);
         return result;
     }
 
-    private void emit(List<Group> groups, BlockPos pos, RenderContext context, List<BakedQuad> result) {
+    private void emit(Mount mount, int layers, BlockPos pos, RenderContext context, List<BakedQuad> result) {
+        var groups = parts.get(mount);
         if (result != null) {
-            for (var group : groups) result.addAll(group.at(pos));
+            for (var group : groups) result.addAll(group.at(pos, layers, mount != Mount.NONE));
         } else {
             var out = context.getEmitter();
             for (var group : groups) {
                 if (group.cull != null && context.isFaceCulled(group.cull)) continue;
-                for (var q : group.at(pos)) out.fromVanilla(q, material, group.cull).emit();
+                for (var q : group.at(pos, layers, mount != Mount.NONE)) out.fromVanilla(q, material, group.cull).emit();
             }
         }
     }

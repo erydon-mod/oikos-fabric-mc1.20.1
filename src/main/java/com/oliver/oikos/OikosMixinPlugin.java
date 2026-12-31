@@ -55,10 +55,25 @@ public final class OikosMixinPlugin implements IMixinConfigPlugin {
                     "PictureLightUniformMixin", "PictureLightSamplerMixin"));
             hooks.add("MirrorProgramMixin");
         }
-        if (loader.isModLoaded("indium")) return hooks;
-        boolean supported = loader.getModContainer("sodium").map(mod ->
-                mod.getMetadata().getVersion().getFriendlyString().equals("0.5.13+mc1.20.1")).orElse(false);
-        if (supported) hooks.addAll(List.of("SodiumCabinetMixin", "SodiumMeshingMixin", "SodiumGlassMixin"));
+        hooks.addAll(terrainHooks(version(loader, "sodium"), version(loader, "indium"), version(loader, "iris"),
+                loader.getModContainer("daedalon").flatMap(mod -> mod.findPath(
+                        "com/oliver/daedalon/client/model/obj/ContainedWaterShaderIds.class")).isPresent()));
+        return hooks;
+    }
+
+    private static String version(FabricLoader loader, String mod) {
+        return loader.getModContainer(mod).map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse(null);
+    }
+
+    static List<String> terrainHooks(String sodium, String indium, String iris, boolean daedalonWater) {
+        if (!"0.5.13+mc1.20.1".equals(sodium)) return List.of();
+        if (indium == null) return List.of("SodiumCabinetMixin", "SodiumMeshingMixin", "SodiumGlassMixin");
+        if (!"1.0.36+mc1.20.1".equals(indium) || !"1.7.6+mc1.20.1".equals(iris)) return List.of();
+        // The fabric normals use Indium's vertex order and Iris's packed normal.
+        // Daedalon supplies only the shared stationary-water hooks.
+        var hooks = new ArrayList<>(List.of("IndiumSofaNormalsMixin", "IrisSofaNormalsMixin"));
+        if (!daedalonWater) hooks.addAll(List.of("IndiumWaterMixin", "IrisWaterIdsMixin",
+                "IrisWaterVertexMixin", "IrisWaterProgramMixin"));
         return hooks;
     }
 
