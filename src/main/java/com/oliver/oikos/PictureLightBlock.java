@@ -620,7 +620,7 @@ public class PictureLightBlock extends HorizontalFacingBlock {
             while (pieces.size() > 1) {
                 pieces.add(VoxelShapes.combine(pieces.remove(), pieces.remove(), BooleanBiFunction.OR));
             }
-            shape = pieces.remove();
+            shape = SelectionOutline.lamp(pieces.remove());
         }
 
         private void stays(int count, double phase, double topRadius, double radius, double top, double bottom) {
